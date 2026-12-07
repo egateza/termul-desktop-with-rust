@@ -2,5 +2,25 @@
   "identifier": "main",
   "description": "Izin minimal untuk window utama",
   "windows": ["main"],
-  "permissions": ["allow-app-info"]
+  "permissions": [
+    "allow-app-info",
+    "allow-window-ready",
+    "allow-window-action",
+    "allow-window-max-button-bounds",
+    "allow-window-backdrop",
+    "allow-window-color-scheme",
+    "allow-theme-state",
+    "allow-theme-select",
+    "allow-theme-duplicate",
+    "allow-ssh-open",
+    "allow-ssh-input",
+    "allow-ssh-resize",
+    "allow-ssh-ack",
+    "allow-ssh-close",
+    "allow-stress-open",
+    "allow-stress-close",
+    "allow-stress-flood",
+    "allow-stress-ack",
+    "allow-stress-input"
+  ]
 }

@@ -1,6 +1,6 @@
 # Plan: TermUL versi Rust
 
-- Status: draf
+- Status: Fase 0 berjalan. Kodenya selesai; menunggu penilaian user di layar, server staging, dan salinan vault
 - Tanggal: 2026-12-07
 - Versi Java (acuan perilaku): `D:\IdeaProjects\my-personal-terminal`
 
@@ -79,21 +79,53 @@ Arah dependensi: `desktop → sftp → ssh → core`, `desktop → vault → cor
 Kode prototipe boleh dibuang. Batas waktunya **5 hari aktif**, tidak diperpanjang.
 
 **Persiapan**
-- [ ] Pasang Rust (`rustup`, toolchain MSVC) dan Visual Studio Build Tools. Di PC ini `rustc` dan `cargo` belum ditemukan;
-  Node 24 sudah ada
-- [ ] Catat angka pembanding versi Java: startup, RAM idle, RAM 5 tab, RAM dan CPU saat output deras
+- [x] Pasang Rust (`rustup`, toolchain MSVC) dan Visual Studio Build Tools: Rust 1.100.1, Visual Studio 2022, Node 24
+- [~] Catat angka pembanding versi Java: startup, RAM idle, RAM 5 tab, RAM dan CPU saat output deras.
+  Diukur dengan `tools/ukur.ps1`; baru RAM saat dipakai yang tercatat. Jangan menjalankan instance kedua untuk mengukur:
+  saat start, versi Java menulis ulang menu Explorer di registry walaupun `termul.home` diisi
 
 **A. Window (dikerjakan pertama)**
-- [ ] Title bar sendiri, resize dari tepi, seret, Snap Layouts saat hover tombol maximize
-- [ ] Latar terminal tembus dengan teks solid, ditambah blur/acrylic/mica
-- [ ] Maximize, restore, dan Snap tanpa kedip
-- [ ] Pindah monitor 100% ↔ 125%
-- [ ] xterm.js menerima output deras dari generator lokal, sambil window di-resize
+
+Kodenya sudah ada; `[~]` di bawah ini menunggu penilaian user di layar.
+
+- [~] Title bar sendiri, resize dari tepi, seret, Snap Layouts saat hover tombol maximize.
+  Tombol maximize sudah melapor sebagai `HTMAXBUTTON`; menu Snap-nya sendiri belum dilihat
+- [~] Latar terminal tembus dengan teks solid, ditambah blur/acrylic/mica.
+  Blur sempat berkedip saat window digeser: `Effect::Blur` dari Tauri memakai `AccentFlags = 2`. Sekarang blur dipasang
+  `termul-platform` dengan flag 0 seperti versi Java: 465–490 lompatan per 4 detik menjadi 0, diukur per frame. Acrylic
+  dan Mica tidak berkedip, tetapi acrylic tampil abu-abu rata selama window tidak aktif
+- [~] Maximize, restore, dan Snap tanpa kedip. Ukuran maximize dan restore sudah tepat
+- [~] Pindah monitor 100% ↔ 125%. Ukuran logis dan area tombol tetap tepat; baru diuji dengan memindah window lewat API
+- [~] xterm.js menerima output deras dari generator lokal, sambil window di-resize
+
+Hasil ukur prototipe, build release, 2026-12-07 (RAM = working set privat semua proses, termasuk WebView2):
+
+| Keadaan | Rust | Java |
+|---|---|---|
+| Startup sampai UI siap, dihitung dari `main` | 0,7–1,0 detik | belum diukur |
+| RAM 1 tab kosong | 105 MB | belum diukur |
+| RAM 5 tab kosong | 111–135 MB | belum diukur |
+| RAM saat dipakai, jumlah tab tidak dicatat | - | 128 MB |
+| Output deras | 12–14 MB/s, 141–144 fps, frame terlama 14 ms | belum diukur |
+| Output deras sambil di-resize | 6–12 MB/s, 83–135 fps, frame terlama 28 ms | belum diukur |
+| RAM dan CPU saat output deras | 413 MB, sekitar 3 core | belum diukur |
+| RAM 1 tab uji + 1 tab SSH | 112 MB | belum diukur |
+| Output deras lewat SSH (container lokal) | 10–11 MB/s, 144 fps, 233 MB, sekitar 2,6 core | belum diukur |
+
+Prototipe belum punya vault dan profil, jadi RAM-nya masih akan naik. Angka RAM saat output deras adalah risiko G3.
 
 **B. SSH dan vault**
-- [ ] `russh` ke container OpenSSH dan server staging: key, password, keyboard-interactive, satu jump host
-- [ ] Buka **salinan** `vault.bin` dengan master password, dan salinan `vault.bin.dpapi` lewat DPAPI
-- [ ] Dialog secret native: password diterima Rust tanpa melewati webview
+
+Keputusannya dicatat di ADR 0003.
+
+- [~] `russh` ke container OpenSSH dan server staging: key, password, keyboard-interactive, satu jump host.
+  Semua skenario lolos di container, termasuk host key berubah, Ctrl+C saat output deras, dan server membeku:
+  `cargo test -p termul-ssh --test openssh -- --ignored` (butuh Docker). **Server staging menunggu user**, lewat tombol
+  Sambungkan SSH di aplikasi
+- [~] Buka **salinan** `vault.bin` dengan master password, dan salinan `vault.bin.dpapi` lewat DPAPI.
+  Lolos dengan vault berisi secret palsu yang dibuat kode versi Java. **Salinan vault asli menunggu user**:
+  `cargo run --example cek_vault -- <folder salinan>\vault.bin`
+- [x] Dialog secret native: password diterima Rust tanpa melewati webview
 
 **Syarat lanjut (semua harus lolos)**
 
@@ -149,28 +181,38 @@ Setiap langkah menghasilkan sesuatu yang bisa dijalankan.
 - [ ] Log ke file, tanpa secret dan tanpa isi terminal
 
 **M2. Satu terminal SSH**
-- [ ] Koneksi dengan auth key/password dan verifikasi host key sejak awal (tidak ada mode "terima semua", termasuk saat dev)
-- [ ] Output SSH → xterm.js dengan backpressure: Rust berhenti membaca saat UI tertinggal
-- [ ] Input, resize, dan penutupan channel yang rapi
-- [ ] Integration test ke container OpenSSH
+
+Sebagian besar sudah dibuat di Fase 0 bagian B, karena prototipenya perlu dicoba ke server staging. Dirapikan setelah
+syarat lanjut Fase 0 lolos.
+
+- [~] Koneksi dengan auth key/password dan verifikasi host key sejak awal (tidak ada mode "terima semua", termasuk saat dev)
+- [~] Output SSH → xterm.js dengan backpressure: Rust berhenti membaca saat UI tertinggal
+- [~] Input, resize, dan penutupan channel yang rapi
+- [~] Integration test ke container OpenSSH. Sudah ada; belum dijalankan di CI
 
 **M3. Host dan tab**
 - [ ] Model profil dengan arti field yang sama seperti versi Java, ditulis atomic
 - [ ] Impor `profiles.json` dan `known_hosts`; profil FTP dilewati dan disebutkan
 - [ ] Panel host, form profil, multi-tab
-- [ ] Satu koneksi dipakai bersama beberapa tab, jump host, keep-alive, reconnect
+- [ ] Satu koneksi dipakai bersama beberapa tab, jump host, keep-alive, reconnect.
+  Jump host dan keep-alive sudah ada. Selesaikan dulu masalah satu tab yang tertinggal menahan semua tab di koneksi yang
+  sama (ADR 0003)
 
 > **Titik pakai pertama:** mulai sini aplikasi dipakai ke server staging, dengan password diketik manual.
 
 **M4. Vault dan inject**
-- [ ] Baca/tulis format `vault.bin` versi 1, dengan test memakai vault buatan versi Java (berisi secret palsu)
+- [~] Baca/tulis format `vault.bin` versi 1, dengan test memakai vault buatan versi Java (berisi secret palsu).
+  Membaca sudah; menulis belum
 - [ ] Impor vault sebagai salinan. "Ingat di PC ini" dinyalakan ulang oleh user, tidak ikut diimpor
-- [ ] Dialog secret native untuk master password, password login, sudo, root, dan passphrase
+- [~] Dialog secret native untuk master password, password login, sudo, root, dan passphrase.
+  Dialognya sudah ada dan dipakai untuk password login dan passphrase
 - [ ] Auth dari vault, hotkey inject, auto-lock. Kunci manual tidak dibuka lagi oleh DPAPI sampai user memintanya
 
 **M5. Siap dipakai harian**
 - [ ] Warna environment, bingkai host sensitif, konfirmasi paste
-- [ ] Pengaturan font, tema, scrollback, transparansi
+- [~] Pengaturan font, tema, scrollback, transparansi.
+  Tema gelap dan terang sudah ada, dikerjakan lebih awal atas permintaan user (tambahannya di luar plan ada di
+  `CHANGELOG.md`). Font terminal, scrollback, dan penyimpanan transparansi belum
 - [ ] Single instance
 - [ ] Installer Windows
 
@@ -255,11 +297,12 @@ sungguhan. MVP meniru perilaku itu supaya profil lama tetap jalan.
 |---|---|---|---|
 | D1 | Framework UI | React, kecuali kamu lebih nyaman dengan yang lain | Sebelum M1 |
 | D2 | Folder data | `%APPDATA%\TermUL-Rust` sampai versi Java diarsipkan | Sebelum M3 |
-| D3 | Bentuk dialog secret native | Ditentukan dari hasil prototipe | Akhir Fase 0 |
+| D3 | Bentuk dialog secret native | Diputuskan: dialog Win32 sendiri (ADR 0003) | Selesai |
 | D4 | Lisensi dan visibilitas repo | Privat dulu | Sebelum rilis pertama |
 
 ## Langkah berikutnya
 
 1. Tinjau daftar **Masuk MVP**: adakah fitur harian yang kurang?
-2. Pasang Rust dan Build Tools.
-3. Ukur versi Java, lalu mulai Fase 0 bagian A.
+2. Nilai prototipe window di layar, berdampingan dengan versi Java (G1).
+3. Coba SSH ke server staging dan periksa salinan vault (Fase 0 bagian B).
+4. Lengkapi angka versi Java, putuskan G1–G5, lalu tulis ADR 0001.

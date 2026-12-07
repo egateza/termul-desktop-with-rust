@@ -11,6 +11,9 @@ publish = false
 # Arah yang diizinkan: desktop -> sftp -> ssh -> core, desktop -> vault -> core, desktop -> platform.
 # Crate lain didaftarkan di sini saat pertama kali dipakai crate lain.
 termul-core = { path = "crates/termul-core" }
+termul-platform = { path = "crates/termul-platform" }
+termul-ssh = { path = "crates/termul-ssh" }
+termul-vault = { path = "crates/termul-vault" }
 
 aes-gcm = { version = "0.11", features = ["zeroize"] }
 argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"] }

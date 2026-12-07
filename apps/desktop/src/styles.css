@@ -1,14 +1,463 @@
+/*
+ * Warna dan bentuk selalu lewat variabel dan atribut data-* yang dipasang theme.ts dari file tema (docs/TEMA.md).
+ * Nilai di :root dipakai kalau tema gagal dimuat.
+ */
 :root {
+  --accent: #4b9eff;
+  --on-accent: #000000;
+  --background: #16181d;
+  --foreground: #e6e6e6;
+  --selection: #264f78;
+  --on-selection: #ffffff;
+  --border: #30343d;
+  --surface: #16181d;
+  --secondary: #30343d;
+  --on-secondary: #ffffff;
+  --danger: #f14c4c;
+  --on-danger: #000000;
+  --terminal-background: #0c0e12;
+
+  --radius: 6px;
+  --border-width: 1px;
+  --font: "Segoe UI Variable Text";
+  --weight: 400;
+
+  --control-height: 28px;
+  --control-padding: 10px;
+  --titlebar-height: 36px;
+  --gap: 14px;
+  --shadow: none;
+  --shadow-pressed: none;
+  --press-shift: 0;
+
+  --chrome: color-mix(in srgb, var(--background) 88%, transparent);
+  --hover: color-mix(in srgb, var(--foreground) 10%, transparent);
+  --pressed: color-mix(in srgb, var(--foreground) 6%, transparent);
+  --danger-text: color-mix(in srgb, var(--danger) 75%, var(--foreground));
+
   color-scheme: dark;
-  font-family: "Segoe UI", system-ui, sans-serif;
-  color: #e6e6e6;
-  background: #16181d;
+  font-family: var(--font), "Segoe UI", system-ui, sans-serif;
+  font-size: 13px;
+  color: var(--foreground);
+  /* Latar window tembus; setiap bagian menggambar latarnya sendiri. */
+  background: transparent;
+}
+
+/* Kerapatan */
+
+:root[data-density="compact"] {
+  --control-height: 24px;
+  --control-padding: 8px;
+  --titlebar-height: 32px;
+  --gap: 10px;
+  font-size: 12px;
+}
+
+:root[data-density="spacious"] {
+  --control-height: 36px;
+  --control-padding: 16px;
+  --titlebar-height: 44px;
+  --gap: 16px;
+  font-size: 14px;
+}
+
+/* Bayangan */
+
+:root[data-shadow="soft"] {
+  --shadow: 0 1px 3px rgb(0 0 0 / 35%);
+  --shadow-pressed: 0 0 1px rgb(0 0 0 / 35%);
+}
+
+:root[data-shadow="hard"] {
+  --shadow: 3px 3px 0 var(--border);
+  --shadow-pressed: 1px 1px 0 var(--border);
+  --press-shift: 2px;
+}
+
+*,
+*::before {
+  box-sizing: border-box;
 }
 
 body {
   margin: 0;
+  overflow: hidden;
+  user-select: none;
 }
 
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+input[type="range"] {
+  accent-color: var(--accent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* Kursor terminal sudah menandai fokusnya. */
+.xterm :focus-visible {
+  outline: none;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+/* Title bar */
+
+.titlebar {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  height: var(--titlebar-height);
+  flex: none;
+  background: var(--chrome);
+  app-region: drag;
+}
+
+.titlebar button {
+  app-region: no-drag;
+  border: 0;
+  background: transparent;
+}
+
+.brand {
+  align-self: center;
+  padding: 0 12px;
+  font-family: "Cascadia Mono", Consolas, monospace;
+}
+
+.window-buttons {
+  display: flex;
+  margin-left: auto;
+}
+
+.window-buttons button {
+  width: 46px;
+  font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets";
+  font-size: 10px;
+}
+
+.window-buttons button:hover,
+.window-buttons .max.hover {
+  background: var(--hover);
+}
+
+.window-buttons .max.pressed {
+  background: var(--pressed);
+}
+
+.window-buttons .close:hover {
+  color: #fff;
+  background: #c42b1c;
+}
+
+/* Tab: bentuk dasarnya pill */
+
+.tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: calc(var(--titlebar-height) - 10px);
+  flex: none;
+  white-space: nowrap;
+  font-weight: var(--weight);
+  border-radius: var(--radius);
+}
+
+.tab button,
+.add {
+  height: 100%;
+  padding: 0 8px;
+}
+
+.add {
+  height: calc(var(--titlebar-height) - 10px);
+  border-radius: var(--radius);
+}
+
+.tab.active {
+  color: var(--on-selection);
+  background: var(--selection);
+}
+
+.tab:not(.active):hover,
+.add:hover {
+  background: var(--hover);
+}
+
+:root:is([data-tabs="underline"], [data-tabs="block"], [data-tabs="folder"]) .titlebar {
+  box-shadow: inset 0 calc(-1 * var(--border-width)) var(--border);
+}
+
+:root:is([data-tabs="underline"], [data-tabs="block"]) .tabs {
+  gap: 0;
+}
+
+:root:is([data-tabs="underline"], [data-tabs="block"]) .tab {
+  height: 100%;
+  padding: 0 calc(var(--control-padding) - 4px);
+  border-radius: 0;
+}
+
+/* Garis aksen di bawah tab aktif, seperti Carbon. */
+:root[data-tabs="underline"] .tab.active {
+  color: inherit;
+  background: transparent;
+}
+
+:root[data-tabs="underline"] .tab.active::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: max(2px, var(--border-width));
+  background: var(--accent);
+}
+
+/* Kotak penuh dengan garis pemisah. */
+:root[data-tabs="block"] .tab {
+  border: solid var(--border);
+  border-width: 0 var(--border-width) var(--border-width) 0;
+}
+
+:root[data-tabs="block"] .tab:first-child {
+  border-left-width: var(--border-width);
+}
+
+/* Map dengan sudut atas membulat yang menyatu dengan bagian bawahnya, seperti nav-tabs Bootstrap. */
+:root[data-tabs="folder"] .tabs {
+  align-items: flex-end;
+}
+
+:root[data-tabs="folder"] .tab {
+  height: calc(100% - 5px);
+  padding: 0 calc(var(--control-padding) - 6px);
+  border: var(--border-width) solid transparent;
+  border-bottom-color: var(--border);
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+
+:root[data-tabs="folder"] .tab.active {
+  border-color: var(--border);
+  border-bottom-color: var(--selection);
+}
+
+:root[data-tabs="folder"] .add {
+  margin-bottom: 4px;
+}
+
+/* Pekat seperti tab aktifnya, supaya keduanya menyatu. */
+:root[data-tabs="folder"] .toolbar {
+  color: var(--on-selection);
+  background: var(--selection);
+}
+
+/* Toolbar dan footer */
+
+.toolbar,
+footer {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px var(--gap);
+  padding: 6px 12px;
+  background: var(--chrome);
+}
+
+.toolbar {
+  border-bottom: var(--border-width) solid var(--border);
+}
+
+footer {
+  border-top: var(--border-width) solid var(--border);
+}
+
+/* Form SSH uji, diganti panel host di M3 */
+
+.ssh-form {
+  flex: none;
+  padding: 10px 12px;
+  border-bottom: var(--border-width) solid var(--border);
+  background: var(--background);
+}
+
+.ssh-form div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px var(--gap);
+  margin-bottom: 10px;
+}
+
+.ssh-form label:not(.check) {
+  display: grid;
+  gap: 4px;
+}
+
+.ssh-form input[name="port"] {
+  width: 90px;
+}
+
+.toolbar label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+footer [role="alert"] {
+  color: var(--danger-text);
+}
+
+footer .notice {
+  user-select: text;
+}
+
+/* Tombol: bentuk dasarnya outline */
+
+.button {
+  --fill: var(--secondary);
+  --on-fill: var(--on-secondary);
+  --line: var(--border);
+
+  height: var(--control-height);
+  padding: 0 var(--control-padding);
+  font-weight: var(--weight);
+  border: max(1px, var(--border-width)) solid var(--line);
+  border-radius: var(--radius);
+  background: var(--background);
+  box-shadow: var(--shadow);
+}
+
+.button.primary {
+  --fill: var(--accent);
+  --on-fill: var(--on-accent);
+  --line: var(--accent);
+}
+
+.button.danger {
+  --fill: var(--danger);
+  --on-fill: var(--on-danger);
+  --line: var(--danger);
+}
+
+.button:disabled {
+  opacity: 45%;
+}
+
+.button:hover {
+  background: color-mix(in srgb, var(--fill) 22%, var(--background));
+}
+
+.button:active {
+  box-shadow: var(--shadow-pressed);
+  translate: var(--press-shift) var(--press-shift);
+}
+
+:root[data-buttons="solid"] .button {
+  color: var(--on-fill);
+  border-color: transparent;
+  background: var(--fill) border-box;
+}
+
+:root[data-buttons="solid"] .button:hover {
+  background: color-mix(in srgb, var(--fill) 86%, var(--on-fill)) border-box;
+}
+
+/* Garis tebal adalah bagian dari gayanya, jadi tetap tampil di tombol berisi. */
+:root[data-buttons="solid"][data-thick] .button {
+  border-color: var(--border);
+}
+
+:root[data-buttons="solid"] .button:focus-visible {
+  outline-color: var(--on-fill);
+  outline-offset: -4px;
+}
+
+:root[data-buttons="soft"] .button {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--fill) 24%, var(--background)) border-box;
+}
+
+:root[data-buttons="soft"] .button:hover {
+  background: color-mix(in srgb, var(--fill) 38%, var(--background)) border-box;
+}
+
+/* Kolom: bentuk dasarnya box. Panahnya digambar dengan gradient karena CSP melarang gambar data: */
+
+.field {
+  appearance: none;
+  height: var(--control-height);
+  padding: 0 calc(var(--control-padding) + 18px) 0 var(--control-padding);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius);
+  background:
+    linear-gradient(45deg, transparent 50%, currentColor 50%) right 14px center / 5px 5px no-repeat,
+    linear-gradient(-45deg, transparent 50%, currentColor 50%) right 9px center / 5px 5px no-repeat,
+    var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.field:hover {
+  border-color: var(--accent);
+}
+
+input.field {
+  padding-right: var(--control-padding);
+  background: var(--surface);
+}
+
+/* Daftar pilihannya digambar browser, yang tidak mewarisi warna dari gradient di atas. */
+.field option,
+.field optgroup {
+  color: var(--foreground);
+  background: var(--surface);
+}
+
+:root[data-fields="underline"] .field {
+  border-color: transparent;
+  border-bottom-color: color-mix(in srgb, var(--foreground) 55%, var(--surface));
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+
+/* Terminal */
+
 main {
-  padding: 24px;
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: color-mix(in srgb, var(--terminal-background) var(--terminal-opacity), transparent);
+}
+
+.terminal-pane {
+  position: absolute;
+  inset: 8px;
+}
+
+.terminal-host {
+  width: 100%;
+  height: 100%;
+}
+
+/* Sisa CSS xterm.js 5: di versi 6 elemen ini kosong, tetapi masih berlatar hitam dan punya scrollbar sendiri. */
+.xterm .xterm-viewport {
+  background-color: transparent;
+  overflow-y: hidden;
 }

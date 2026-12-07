@@ -4364,9 +4364,14 @@ name = "termul-desktop"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
  "termul-core",
+ "termul-platform",
+ "termul-ssh",
+ "termul-vault",
+ "tokio",
 ]
 
 [[package]]

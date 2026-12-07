@@ -12,6 +12,14 @@ tauri-build.workspace = true
 serde.workspace = true
 tauri.workspace = true
 termul-core.workspace = true
+termul-platform.workspace = true
+termul-ssh.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+
+[dev-dependencies]
+serde_json.workspace = true
+termul-vault.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [lints]
 workspace = true
