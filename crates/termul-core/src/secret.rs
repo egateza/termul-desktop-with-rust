@@ -21,6 +21,11 @@ impl Secret {
         &self.0
     }
 
+    /// Untuk mengisi buffer yang panjangnya sudah tetap, misalnya hasil penurunan key.
+    pub fn expose_mut(&mut self) -> &mut [u8] {
+        &mut self.0
+    }
+
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
@@ -32,6 +37,12 @@ impl Secret {
         bytes.extend_from_slice(&self.0);
         bytes.push(suffix);
         Self::new(bytes)
+    }
+}
+
+impl From<Zeroizing<Vec<u8>>> for Secret {
+    fn from(bytes: Zeroizing<Vec<u8>>) -> Self {
+        Self(bytes)
     }
 }
 

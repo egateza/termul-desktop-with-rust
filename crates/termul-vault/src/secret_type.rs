@@ -16,6 +16,16 @@ impl SecretType {
     pub const fn code(self) -> u8 {
         self as u8
     }
+
+    /// Nama di AAD `vault.bin`, sama dengan nama enum versi Java.
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::LoginPassword => "LOGIN_PASSWORD",
+            Self::KeyPassphrase => "KEY_PASSPHRASE",
+            Self::SudoPassword => "SUDO_PASSWORD",
+            Self::RootPassword => "ROOT_PASSWORD",
+        }
+    }
 }
 
 impl TryFrom<u8> for SecretType {
