@@ -16,6 +16,8 @@ serde = { version = "1", features = ["derive"] }
 tauri = { version = "2", features = [] }
 tauri-build = { version = "2", features = [] }
 thiserror = "2"
+# Versi yang sama dengan yang dibawa Tauri, supaya tidak dikompilasi dua kali.
+windows = "0.62"
 zeroize = "1"
 
 # termul-platform punya lint sendiri karena hanya crate itu yang boleh memakai unsafe.
