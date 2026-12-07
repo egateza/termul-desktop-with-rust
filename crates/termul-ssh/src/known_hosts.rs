@@ -1,0 +1,324 @@
+//! `known_hosts` milik aplikasi, berformat OpenSSH.
+//!
+//! Tidak memakai pemeriksa bawaan `russh`: di sana file yang gagal dibaca dianggap kosong, dan key dengan algoritma lain
+//! dianggap host baru. Di sini keduanya menghentikan koneksi.
+
+use std::fs;
+use std::io;
+use std::path::PathBuf;
+use std::sync::{Mutex, PoisonError};
+
+use hmac::{Hmac, KeyInit, Mac};
+use russh::keys::ssh_key::known_hosts::{Entry, HostPatterns, Marker};
+use russh::keys::{Algorithm, HashAlg, PublicKey};
+use sha1::Sha1;
+use termul_core::files::write_atomic;
+
+#[derive(Debug, thiserror::Error)]
+pub enum KnownHostsError {
+    #[error("known_hosts tidak bisa dibaca, koneksi dihentikan")]
+    Read(#[source] io::Error),
+    #[error("known_hosts tidak bisa ditulis, koneksi dihentikan")]
+    Write(#[source] io::Error),
+    #[error("Nama host tidak valid")]
+    InvalidHost,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Lookup {
+    Match,
+    /// Host tercatat, tetapi tidak ada key yang sama. Berisi fingerprint yang tersimpan.
+    Mismatch(Vec<String>),
+    Revoked,
+    Unknown,
+}
+
+/// Satu nilai ini dipakai bersama semua koneksi, supaya penulisannya tidak saling menimpa.
+pub struct KnownHosts {
+    path: PathBuf,
+    write_lock: Mutex<()>,
+}
+
+impl KnownHosts {
+    pub fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            write_lock: Mutex::default(),
+        }
+    }
+
+    pub(crate) fn check(
+        &self,
+        host: &str,
+        port: u16,
+        key: &PublicKey,
+    ) -> Result<Lookup, KnownHostsError> {
+        let mut matched = false;
+        let mut known = Vec::new();
+        for entry in self.entries_for(host, port)? {
+            let same = entry.public_key().key_data() == key.key_data();
+            match entry.marker() {
+                Some(Marker::Revoked) if same => return Ok(Lookup::Revoked),
+                // Sertifikat host tidak didukung, jadi @cert-authority tidak menjamin apa pun.
+                Some(_) => {}
+                None => {
+                    matched |= same;
+                    known.push(fingerprint(entry.public_key()));
+                }
+            }
+        }
+        Ok(if matched {
+            Lookup::Match
+        } else if known.is_empty() {
+            Lookup::Unknown
+        } else {
+            Lookup::Mismatch(known)
+        })
+    }
+
+    /// Algoritma key yang tercatat. Harus ditawarkan lebih dulu: server biasanya punya beberapa host key, dan key
+    /// lain miliknya akan terbaca sebagai key yang berubah.
+    pub(crate) fn algorithms(
+        &self,
+        host: &str,
+        port: u16,
+    ) -> Result<Vec<Algorithm>, KnownHostsError> {
+        Ok(self
+            .entries_for(host, port)?
+            .iter()
+            .filter(|entry| entry.marker().is_none())
+            .map(|entry| entry.public_key().algorithm())
+            .collect())
+    }
+
+    /// Mencatat host yang baru dipercaya user.
+    pub(crate) fn add(
+        &self,
+        host: &str,
+        port: u16,
+        key: &PublicKey,
+    ) -> Result<(), KnownHostsError> {
+        // Karakter yang berarti khusus di known_hosts bisa membuat satu entry berlaku untuk host lain.
+        let special = |c: char| c.is_whitespace() || c.is_control() || "*?!,|#@".contains(c);
+        if host.is_empty() || host.contains(special) {
+            return Err(KnownHostsError::InvalidHost);
+        }
+        let name = host_name(host, port);
+        let key = PublicKey::new(key.key_data().clone(), "")
+            .to_openssh()
+            .map_err(|error| KnownHostsError::Write(io::Error::other(error)))?;
+
+        let _guard = self
+            .write_lock
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let mut text = self.read()?;
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str(&format!("{name} {}\n", key.trim_end()));
+        write_atomic(&self.path, text.as_bytes()).map_err(KnownHostsError::Write)
+    }
+
+    fn entries_for(&self, host: &str, port: u16) -> Result<Vec<Entry>, KnownHostsError> {
+        let name = host_name(host, port);
+        Ok(self
+            .read()?
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+            .filter_map(|line| line.parse::<Entry>().ok())
+            .filter(|entry| matches(entry.host_patterns(), &name))
+            .collect())
+    }
+
+    fn read(&self) -> Result<String, KnownHostsError> {
+        match fs::read_to_string(&self.path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+            result => result.map_err(KnownHostsError::Read),
+        }
+    }
+}
+
+pub(crate) fn fingerprint(key: &PublicKey) -> String {
+    key.fingerprint(HashAlg::Sha256).to_string()
+}
+
+/// Nama host tidak membedakan huruf besar, jadi disamakan seperti yang dilakukan OpenSSH.
+fn host_name(host: &str, port: u16) -> String {
+    let host = host.to_ascii_lowercase();
+    if port == 22 {
+        host
+    } else {
+        format!("[{host}]:{port}")
+    }
+}
+
+fn matches(patterns: &HostPatterns, name: &str) -> bool {
+    match patterns {
+        HostPatterns::Patterns(patterns) => {
+            let mut matched = false;
+            for pattern in patterns {
+                let pattern = pattern.to_ascii_lowercase();
+                match pattern.strip_prefix('!') {
+                    Some(excluded) if glob(excluded.as_bytes(), name.as_bytes()) => return false,
+                    Some(_) => {}
+                    None => matched |= glob(pattern.as_bytes(), name.as_bytes()),
+                }
+            }
+            matched
+        }
+        HostPatterns::HashedName { salt, hash } => Hmac::<Sha1>::new_from_slice(salt)
+            .is_ok_and(|mac| mac.chain_update(name).verify_slice(hash).is_ok()),
+    }
+}
+
+/// `*` cocok dengan teks apa pun, `?` dengan satu karakter.
+fn glob(pattern: &[u8], text: &[u8]) -> bool {
+    let (mut p, mut t) = (0, 0);
+    let mut star = None;
+    while t < text.len() {
+        match pattern.get(p) {
+            Some(b'*') => {
+                star = Some((p, t));
+                p += 1;
+            }
+            Some(c) if *c == b'?' || *c == text[t] => {
+                p += 1;
+                t += 1;
+            }
+            _ => {
+                let Some((star_p, star_t)) = star else {
+                    return false;
+                };
+                star = Some((star_p, star_t + 1));
+                p = star_p + 1;
+                t = star_t + 1;
+            }
+        }
+    }
+    pattern[p..].iter().all(|c| *c == b'*')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const KEY_A: &str =
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJdD7y3aLq454yWBdwLWbieU1ebz9/cu7/QEXn9OIeZJ";
+    const KEY_B: &str =
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA6rWI3G1sz07DnfFlrouTcysQlj2P+jpNSOEWD9OJ3X";
+    const ECDSA: &str = "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEmKSENjQEezOmxkZMy7opKgwFB9nkt5YRrYMjNuG5N87uRgg6CLrbo5wAdT/y6v0mKV0U2w0WZ2YB/++Tpockg=";
+    /// `example.com` yang di-hash, dari test `russh`.
+    const HASHED_NAME: &str = "|1|O33ESRMWPVkMYIwJ1Uw+n877jTo=|nuuC5vEqXlEZ/8BXQR7m619W6Ak=";
+
+    fn key(text: &str) -> PublicKey {
+        text.parse().unwrap()
+    }
+
+    fn store(content: &str) -> (tempfile::TempDir, KnownHosts) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("known_hosts");
+        fs::write(&path, content).unwrap();
+        (dir, KnownHosts::new(path))
+    }
+
+    /// Hasil pemeriksaan `KEY_A` terhadap isi file.
+    fn check(content: &str, host: &str, port: u16) -> Lookup {
+        store(content).1.check(host, port, &key(KEY_A)).unwrap()
+    }
+
+    #[test]
+    fn host_baru_dicatat_lalu_dikenali() {
+        let dir = tempfile::tempdir().unwrap();
+        let known = KnownHosts::new(dir.path().join("baru").join("known_hosts"));
+        let (a, b) = (key(KEY_A), key(KEY_B));
+        assert_eq!(known.check("srv", 2222, &a).unwrap(), Lookup::Unknown);
+
+        known.add("srv", 2222, &a).unwrap();
+
+        assert_eq!(known.check("SRV", 2222, &a).unwrap(), Lookup::Match);
+        assert_eq!(known.check("srv", 22, &a).unwrap(), Lookup::Unknown);
+        assert_eq!(
+            known.check("srv", 2222, &b).unwrap(),
+            Lookup::Mismatch(vec![fingerprint(&a)])
+        );
+    }
+
+    #[test]
+    fn menambah_host_tidak_merusak_isi_lama() {
+        let (_dir, known) = store(&format!("# komentar\nlama {KEY_B}"));
+
+        known.add("srv", 22, &key(KEY_A)).unwrap();
+
+        let content = fs::read_to_string(&known.path).unwrap();
+        assert_eq!(content, format!("# komentar\nlama {KEY_B}\nsrv {KEY_A}\n"));
+    }
+
+    /// Host yang sudah dikenal tidak boleh dianggap baru hanya karena server mengirim algoritma lain.
+    #[test]
+    fn algoritma_lain_untuk_host_yang_dikenal_dianggap_berubah() {
+        let result = check(&format!("srv {ECDSA}\n"), "srv", 22);
+
+        assert_eq!(result, Lookup::Mismatch(vec![fingerprint(&key(ECDSA))]));
+    }
+
+    #[test]
+    fn nama_yang_di_hash_dikenali() {
+        let content = format!("{HASHED_NAME} {KEY_A}\n");
+
+        assert_eq!(check(&content, "example.com", 22), Lookup::Match);
+        assert_eq!(check(&content, "example.org", 22), Lookup::Unknown);
+        assert_eq!(check(&content, "example.com", 2222), Lookup::Unknown);
+    }
+
+    #[test]
+    fn pola_dan_pengecualian() {
+        let content = format!("*.lokal,10.0.0.?,!rahasia.lokal\t{KEY_A}\n");
+
+        assert_eq!(check(&content, "web.lokal", 22), Lookup::Match);
+        assert_eq!(check(&content, "10.0.0.7", 22), Lookup::Match);
+        assert_eq!(check(&content, "10.0.0.77", 22), Lookup::Unknown);
+        assert_eq!(check(&content, "rahasia.lokal", 22), Lookup::Unknown);
+    }
+
+    #[test]
+    fn key_yang_dicabut_ditolak_walau_juga_tercatat() {
+        let content = format!("srv {KEY_A}\n@revoked * {KEY_A}\n");
+
+        assert_eq!(check(&content, "srv", 22), Lookup::Revoked);
+    }
+
+    #[test]
+    fn cert_authority_tidak_memercayai_key_biasa() {
+        let content = format!("@cert-authority * {KEY_A}\n");
+
+        assert_eq!(check(&content, "srv", 22), Lookup::Unknown);
+    }
+
+    /// File yang gagal dibaca tidak boleh membuat semua host dianggap baru.
+    #[test]
+    fn file_yang_tidak_bisa_dibaca_menghentikan_koneksi() {
+        let dir = tempfile::tempdir().unwrap();
+        let known = KnownHosts::new(dir.path().to_path_buf());
+
+        let result = known.check("srv", 22, &key(KEY_A));
+
+        assert!(matches!(result, Err(KnownHostsError::Read(_))));
+    }
+
+    #[test]
+    fn nama_host_yang_berarti_khusus_tidak_dicatat() {
+        let (_dir, known) = store("");
+
+        for host in [
+            "", "*", "a,b", "a b", "a\nb", "!a", "|1|a", "#a", "@revoked",
+        ] {
+            let result = known.add(host, 22, &key(KEY_A));
+            assert!(
+                matches!(result, Err(KnownHostsError::InvalidHost)),
+                "{host:?}"
+            );
+        }
+    }
+}

@@ -1,0 +1,25 @@
+# Satu sshd per cara login. Port 2299 tidak dipetakan ke host, jadi hanya terjangkau lewat jump host.
+set -e
+
+# mulai <port> <password> <keyboard-interactive> <publickey> [baris config tambahan]
+mulai() {
+    cat > "/tmp/sshd_$1" <<EOF
+UsePAM yes
+PidFile none
+PasswordAuthentication $2
+KbdInteractiveAuthentication $3
+PubkeyAuthentication $4
+$5
+EOF
+    /usr/sbin/sshd -f "/tmp/sshd_$1" -p "$1"
+}
+
+mulai 2201 yes no no
+mulai 2202 no yes no
+mulai 2203 no no yes
+mulai 2204 yes no yes "AuthenticationMethods publickey,password"
+mulai 2205 yes no no "AllowTcpForwarding no"
+mulai 2299 no no yes
+
+echo siap
+exec sleep infinity

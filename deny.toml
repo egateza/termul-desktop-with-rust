@@ -8,7 +8,7 @@ version = 2
 [licenses]
 version = 2
 # GPL/AGPL tidak ditambahkan tanpa persetujuan user.
-allow = ["MIT", "Apache-2.0", "BSD-3-Clause", "Unicode-3.0", "Zlib"]
+allow = ["MIT", "Apache-2.0", "BSD-3-Clause", "ISC", "Unicode-3.0", "Zlib"]
 private = { ignore = true }
 # MPL-2.0 (copyleft per file) hanya untuk crate yang dibawa Tauri dan dipakai tanpa diubah.
 exceptions = [

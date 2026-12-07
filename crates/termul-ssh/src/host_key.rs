@@ -1,4 +1,8 @@
-//! Hasil verifikasi host key. Tidak ada varian "terima semua".
+//! Alasan sebuah host key tidak diterima. Tidak ada jalan untuk menerima semua key.
+
+use russh::keys::PublicKey;
+
+use crate::known_hosts::fingerprint;
 
 /// Host key yang dikirim server, untuk ditampilkan ke user.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -13,6 +17,15 @@ pub struct HostKeyInfo {
 }
 
 impl HostKeyInfo {
+    pub(crate) fn new(host: &str, port: u16, key: &PublicKey) -> Self {
+        Self {
+            host: host.to_owned(),
+            port,
+            algorithm: key.algorithm().to_string(),
+            fingerprint: fingerprint(key),
+        }
+    }
+
     pub fn host_label(&self) -> String {
         if self.port == 22 {
             self.host.clone()
@@ -22,27 +35,24 @@ impl HostKeyInfo {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum HostKeyVerdict {
-    /// Cocok dengan `known_hosts`, atau host baru yang dikonfirmasi user (TOFU).
-    Trusted {
-        presented: HostKeyInfo,
-        newly_added: bool,
-    },
-    /// Host sudah dikenal tetapi key-nya berbeda. Selalu ditolak.
+/// Koneksi selalu dihentikan. Tidak satu pun bisa dilewati dari UI.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum HostKeyRejection {
+    /// Host sudah dikenal tetapi key-nya berbeda.
+    #[error(
+        "HOST KEY {} BERUBAH, koneksi ditolak. Tersimpan: {}. Dikirim server: {} {}",
+        presented.host_label(), known_fingerprints.join(", "), presented.algorithm, presented.fingerprint
+    )]
     Changed {
         presented: HostKeyInfo,
         known_fingerprints: Vec<String>,
     },
-    /// Host baru yang ditolak user, atau tidak ada UI untuk konfirmasi.
-    RejectedByUser { presented: HostKeyInfo },
-}
-
-impl HostKeyVerdict {
-    /// Koneksi hanya boleh dilanjutkan kalau nilainya `true`.
-    pub const fn is_trusted(&self) -> bool {
-        matches!(self, Self::Trusted { .. })
-    }
+    /// Key ini ditandai `@revoked` untuk host tersebut.
+    #[error("Host key {} sudah dicabut, koneksi ditolak: {}", .0.host_label(), .0.fingerprint)]
+    Revoked(HostKeyInfo),
+    /// Host baru yang tidak dikonfirmasi user.
+    #[error("Host key {} tidak dipercaya, koneksi dibatalkan", .0.host_label())]
+    RejectedByUser(HostKeyInfo),
 }
 
 #[cfg(test)]
@@ -54,7 +64,7 @@ mod tests {
             host: "server.example".into(),
             port,
             algorithm: "ssh-ed25519".into(),
-            fingerprint: "SHA256:palsu".into(),
+            fingerprint: "SHA256:baru".into(),
         }
     }
 
@@ -65,21 +75,13 @@ mod tests {
     }
 
     #[test]
-    fn key_berubah_dan_host_yang_ditolak_tidak_dipercaya() {
-        let trusted = HostKeyVerdict::Trusted {
-            presented: info(22),
-            newly_added: false,
-        };
-        let changed = HostKeyVerdict::Changed {
+    fn pesan_key_berubah_menyebut_fingerprint_lama_dan_baru() {
+        let message = HostKeyRejection::Changed {
             presented: info(22),
             known_fingerprints: vec!["SHA256:lama".into()],
-        };
-        let rejected = HostKeyVerdict::RejectedByUser {
-            presented: info(22),
-        };
+        }
+        .to_string();
 
-        assert!(trusted.is_trusted());
-        assert!(!changed.is_trusted());
-        assert!(!rejected.is_trusted());
+        assert!(message.contains("SHA256:lama") && message.contains("SHA256:baru"));
     }
 }

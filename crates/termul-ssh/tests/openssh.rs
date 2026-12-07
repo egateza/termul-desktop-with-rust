@@ -1,0 +1,480 @@
+//! Integration test ke OpenSSH sungguhan di container. Butuh Docker, jadi tidak ikut `cargo test` biasa:
+//!
+//! ```text
+//! cargo test -p termul-ssh --test openssh -- --ignored
+//! ```
+
+#![allow(clippy::unwrap_used)] // Pengecualian di clippy.toml tidak mencakup fungsi pembantu di folder tests.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+use tempfile::TempDir;
+use termul_core::Secret;
+use termul_ssh::host_key::{HostKeyInfo, HostKeyRejection};
+use termul_ssh::{
+    Answer, AuthMethod, Connection, KnownHosts, Prompter, PtySize, ShellEvent, SshError, Target,
+    connect,
+};
+use tokio::time::{Instant, timeout};
+
+const IMAGE: &str = "termul-openssh-test";
+const PASSWORD: &str = "password-palsu";
+const PASSPHRASE: &str = "passphrase-palsu";
+const PORTS: [u16; 5] = [
+    BY_PASSWORD,
+    INTERACTIVE,
+    BY_KEY,
+    KEY_THEN_PASSWORD,
+    NO_FORWARD,
+];
+const SIZE: PtySize = PtySize {
+    columns: 100,
+    rows: 30,
+};
+
+const BY_PASSWORD: u16 = 2201;
+const INTERACTIVE: u16 = 2202;
+const BY_KEY: u16 = 2203;
+const KEY_THEN_PASSWORD: u16 = 2204;
+const NO_FORWARD: u16 = 2205;
+/// Tidak dipetakan ke host.
+const INTERNAL: u16 = 2299;
+
+fn docker(args: &[&str]) -> String {
+    let output = Command::new("docker").args(args).output().unwrap();
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "docker {args:?}: {error}");
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
+
+/// Container, folder data, dan jawaban user untuk satu test. Container dihapus saat di-drop.
+struct Server {
+    container: String,
+    dir: TempDir,
+    known_hosts: Arc<KnownHosts>,
+}
+
+impl Server {
+    async fn start() -> Self {
+        static BUILT: OnceLock<()> = OnceLock::new();
+        BUILT.get_or_init(|| {
+            let context = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/openssh");
+            docker(&["build", "-q", "-t", IMAGE, context]);
+        });
+        let mapped = PORTS.map(|port| format!("127.0.0.1::{port}"));
+        let mut args = vec!["run", "-d", "--rm"];
+        for port in &mapped {
+            args.extend(["-p", port]);
+        }
+        args.push(IMAGE);
+        let dir = tempfile::tempdir().unwrap();
+        let server = Self {
+            container: docker(&args),
+            known_hosts: Arc::new(KnownHosts::new(dir.path().join("known_hosts"))),
+            dir,
+        };
+        let started = Instant::now();
+        while docker(&["logs", &server.container]) != "siap" {
+            assert!(started.elapsed() < Duration::from_secs(30));
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        server
+    }
+
+    fn exec(&self, command: &str) -> String {
+        docker(&["exec", &self.container, "sh", "-c", command])
+    }
+
+    fn target(&self, port: u16, auth: AuthMethod) -> Target {
+        let mapped = docker(&["port", &self.container, &port.to_string()]);
+        Target {
+            host: "127.0.0.1".into(),
+            port: mapped.rsplit(':').next().unwrap().parse().unwrap(),
+            username: "dev".into(),
+            auth,
+            jump: None,
+        }
+    }
+
+    fn key(&self, name: &str) -> AuthMethod {
+        let path = self.dir.path().join(name);
+        std::fs::write(&path, self.exec(&format!("cat /keys/{name}")) + "\n").unwrap();
+        AuthMethod::Key(path)
+    }
+
+    async fn connect(&self, target: &Target, user: &User) -> Result<Connection, SshError> {
+        connect(target, &self.known_hosts, user).await
+    }
+
+    fn known_hosts_file(&self) -> PathBuf {
+        self.dir.path().join("known_hosts")
+    }
+
+    /// Jumlah proses sshd yang melayani koneksi.
+    fn sessions(&self) -> String {
+        self.exec("pgrep -fc '^sshd: dev' || true")
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = Command::new("docker")
+            .args(["rm", "-f", &self.container])
+            .output();
+    }
+}
+
+/// User yang jawabannya sudah ditentukan, dan mencatat semua pertanyaan.
+struct User {
+    trust: bool,
+    answers: Mutex<Vec<&'static str>>,
+    asked: Mutex<Vec<String>>,
+}
+
+impl User {
+    fn answering(answers: &[&'static str]) -> Self {
+        Self {
+            trust: true,
+            answers: Mutex::new(answers.iter().rev().copied().collect()),
+            asked: Mutex::default(),
+        }
+    }
+
+    fn next(&self, question: String) -> Answer<'_, Option<Secret>> {
+        self.asked.lock().unwrap().push(question);
+        let answer = self.answers.lock().unwrap().pop();
+        Box::pin(async move { answer.map(|text| Secret::new(text.into())) })
+    }
+
+    /// Pertanyaan selain konfirmasi host key.
+    fn secrets_asked(&self) -> Vec<String> {
+        let asked = self.asked.lock().unwrap();
+        asked.iter().filter(|q| *q != "host").cloned().collect()
+    }
+}
+
+impl Prompter for User {
+    fn trust_new_host<'a>(&'a self, host_key: &'a HostKeyInfo) -> Answer<'a, bool> {
+        assert!(host_key.fingerprint.starts_with("SHA256:"));
+        self.asked.lock().unwrap().push("host".into());
+        Box::pin(async { self.trust })
+    }
+
+    fn password<'a>(&'a self, _target: &'a Target, attempt: u32) -> Answer<'a, Option<Secret>> {
+        self.next(format!("password {attempt}"))
+    }
+
+    fn key_passphrase<'a>(
+        &'a self,
+        _target: &'a Target,
+        _key_file: &'a Path,
+        attempt: u32,
+    ) -> Answer<'a, Option<Secret>> {
+        self.next(format!("passphrase {attempt}"))
+    }
+}
+
+/// Menjalankan perintah di shell interaktif sampai shell-nya selesai.
+async fn run(connection: &Connection, command: &str) -> (String, Option<u32>) {
+    let (mut output, input) = connection.open_shell(SIZE).await.unwrap();
+    let line = format!("{command}; exit 7\n");
+    input.write(line.into_bytes()).await.unwrap();
+    let (mut text, mut code) = (Vec::new(), None);
+    let reading = async {
+        while let Some(event) = output.next().await {
+            match event {
+                ShellEvent::Output(bytes) => text.extend(bytes),
+                ShellEvent::Exit(status) => code = Some(status),
+                ShellEvent::Refused => panic!("shell ditolak"),
+            }
+        }
+    };
+    timeout(Duration::from_secs(20), reading).await.unwrap();
+    (String::from_utf8_lossy(&text).into_owned(), code)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn password_diulang_setelah_salah_dan_pty_berukuran_benar() {
+    let server = Server::start().await;
+    let target = server.target(BY_PASSWORD, AuthMethod::Password);
+    let user = User::answering(&["salah", PASSWORD]);
+
+    let connection = server.connect(&target, &user).await.unwrap();
+    let (text, code) = run(&connection, "stty size; echo $TERM").await;
+
+    assert!(text.contains("30 100"), "{text}");
+    assert!(text.contains("xterm-256color"), "{text}");
+    assert_eq!(code, Some(7));
+    assert_eq!(user.secrets_asked(), ["password 1", "password 2"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn password_salah_berhenti_setelah_tiga_kali() {
+    let server = Server::start().await;
+    let target = server.target(BY_PASSWORD, AuthMethod::Password);
+    let user = User::answering(&["salah"; 5]);
+
+    let result = server.connect(&target, &user).await;
+
+    assert!(matches!(result.err(), Some(SshError::AuthFailed { .. })));
+    assert_eq!(user.secrets_asked().len(), 3);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn batal_mengetik_password_membatalkan_koneksi() {
+    let server = Server::start().await;
+    let target = server.target(BY_PASSWORD, AuthMethod::Password);
+
+    let result = server.connect(&target, &User::answering(&[])).await;
+
+    assert!(matches!(result.err(), Some(SshError::Cancelled)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn keyboard_interactive() {
+    let server = Server::start().await;
+    let target = server.target(INTERACTIVE, AuthMethod::Password);
+    let user = User::answering(&["salah", PASSWORD]);
+
+    let connection = server.connect(&target, &user).await.unwrap();
+
+    assert!(run(&connection, "id -un").await.0.contains("dev"));
+    assert_eq!(user.secrets_asked(), ["password 1", "password 2"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn semua_jenis_key() {
+    let server = Server::start().await;
+    for name in ["ed25519", "ecdsa", "rsa", "rsa_pem"] {
+        let target = server.target(BY_KEY, server.key(name));
+        let user = User::answering(&[]);
+
+        let result = server.connect(&target, &user).await;
+
+        assert!(result.is_ok(), "{name}: {:?}", result.err());
+        assert!(user.secrets_asked().is_empty(), "{name}");
+    }
+
+    let target = server.target(BY_KEY, server.key("ed25519_terkunci"));
+    let user = User::answering(&["salah", PASSPHRASE]);
+    server.connect(&target, &user).await.unwrap();
+    assert_eq!(user.secrets_asked(), ["passphrase 1", "passphrase 2"]);
+
+    let target = server.target(BY_KEY, server.key("asing"));
+    let result = server.connect(&target, &User::answering(&[])).await;
+    assert!(matches!(result.err(), Some(SshError::AuthFailed { .. })));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn server_yang_meminta_key_lalu_password() {
+    let server = Server::start().await;
+    let target = server.target(KEY_THEN_PASSWORD, server.key("ed25519"));
+    let user = User::answering(&[PASSWORD]);
+
+    server.connect(&target, &user).await.unwrap();
+
+    assert_eq!(user.secrets_asked(), ["password 1"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn jump_host() {
+    let server = Server::start().await;
+    let internal = |jump| Target {
+        host: "localhost".into(),
+        port: INTERNAL,
+        username: "dev".into(),
+        auth: server.key("ed25519"),
+        jump: Some(Box::new(jump)),
+    };
+    let user = User::answering(&[PASSWORD]);
+    let target = internal(server.target(BY_PASSWORD, AuthMethod::Password));
+
+    let connection = server.connect(&target, &user).await.unwrap();
+    let (text, _) = run(&connection, "echo port=${SSH_CONNECTION##* }").await;
+
+    assert!(text.contains("port=2299"), "{text}");
+    // Host key tujuan dicatat dengan alamat aslinya, bukan alamat jump host.
+    let known = std::fs::read_to_string(server.known_hosts_file()).unwrap();
+    assert!(known.contains("[localhost]:2299 "), "{known}");
+    assert_eq!(known.lines().count(), 2);
+
+    let target = internal(server.target(NO_FORWARD, AuthMethod::Password));
+    let result = server.connect(&target, &User::answering(&[PASSWORD])).await;
+    assert!(matches!(result.err(), Some(SshError::JumpFailed { .. })));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn host_baru_ditanyakan_sekali_dan_penolakan_tidak_dicatat() {
+    let server = Server::start().await;
+    let target = server.target(BY_KEY, server.key("ed25519"));
+    let mut user = User::answering(&[]);
+    user.trust = false;
+
+    let rejected = server.connect(&target, &user).await.err();
+    assert!(matches!(
+        rejected,
+        Some(SshError::HostKey(HostKeyRejection::RejectedByUser(_)))
+    ));
+    assert!(!server.known_hosts_file().exists());
+
+    let user = User::answering(&[]);
+    server.connect(&target, &user).await.unwrap();
+    server.connect(&target, &user).await.unwrap();
+    assert_eq!(*user.asked.lock().unwrap(), ["host"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn host_key_yang_berubah_ditolak_sebelum_secret_diminta() {
+    let server = Server::start().await;
+    let target = server.target(BY_PASSWORD, AuthMethod::Password);
+    let other = server.exec("cut -d' ' -f1,2 /keys/asing.pub");
+    let line = format!("[127.0.0.1]:{} {other}\n", target.port);
+    std::fs::write(server.known_hosts_file(), &line).unwrap();
+    let user = User::answering(&[PASSWORD]);
+
+    let result = server.connect(&target, &user).await.err();
+
+    assert!(matches!(
+        result,
+        Some(SshError::HostKey(HostKeyRejection::Changed { .. }))
+    ));
+    assert!(user.asked.lock().unwrap().is_empty());
+    let after = std::fs::read_to_string(server.known_hosts_file()).unwrap();
+    assert_eq!(after, line);
+}
+
+/// Server punya host key ed25519, ecdsa, dan rsa; yang tercatat (misalnya hasil impor) hanya salah satunya.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn host_key_tercatat_dikenali_apa_pun_algoritmanya() {
+    let server = Server::start().await;
+    let target = server.target(BY_KEY, server.key("ed25519"));
+    for name in ["rsa", "ecdsa", "ed25519"] {
+        let key = server.exec(&format!("cut -d' ' -f1,2 /etc/ssh/ssh_host_{name}_key.pub"));
+        let line = format!("[127.0.0.1]:{} {key}\n", target.port);
+        std::fs::write(server.known_hosts_file(), line).unwrap();
+        let user = User::answering(&[]);
+
+        let result = server.connect(&target, &user).await;
+
+        assert!(result.is_ok(), "{name}: {:?}", result.err());
+        assert!(user.asked.lock().unwrap().is_empty(), "{name}");
+    }
+}
+
+/// Pembaca yang lambat menahan server (backpressure), dan Ctrl+C tetap sampai.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn ctrl_c_menghentikan_output_deras() {
+    let server = Server::start().await;
+    let target = server.target(BY_KEY, server.key("ed25519"));
+    let connection = server
+        .connect(&target, &User::answering(&[]))
+        .await
+        .unwrap();
+    let (mut output, input) = connection.open_shell(SIZE).await.unwrap();
+    input.write(b"yes banjir\n".to_vec()).await.unwrap();
+
+    let mut flood = 0;
+    while flood < 5 * 1024 * 1024 {
+        if let Some(ShellEvent::Output(bytes)) = output.next().await {
+            flood += bytes.len();
+        }
+    }
+    // UI berhenti membaca sebentar, lalu user menekan Ctrl+C.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let sent = Instant::now();
+    let interrupt = input.write(b"\x03echo sele''sai\n".to_vec());
+    let mut tail = Vec::new();
+    let reading = async {
+        while !tail.ends_with(b"selesai\r\n") && !contains(&tail, b"selesai\r\n") {
+            match output.next().await {
+                Some(ShellEvent::Output(bytes)) => tail.extend(bytes),
+                other => panic!("{other:?}"),
+            }
+        }
+    };
+    let (written, read) = tokio::join!(interrupt, timeout(Duration::from_secs(10), reading));
+
+    written.unwrap();
+    read.unwrap();
+    println!(
+        "Ctrl+C: {} KB tersisa, {:?}",
+        tail.len() / 1024,
+        sent.elapsed()
+    );
+    assert!(tail.len() < 4 * 1024 * 1024, "{} byte", tail.len());
+}
+
+fn contains(text: &[u8], part: &[u8]) -> bool {
+    let start = text.len().saturating_sub(64 * 1024);
+    text[start..].windows(part.len()).any(|w| w == part)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn koneksi_yang_ditutup_tidak_tertinggal_di_server() {
+    let server = Server::start().await;
+    let target = Target {
+        jump: Some(Box::new(server.target(BY_KEY, server.key("ed25519")))),
+        host: "localhost".into(),
+        port: INTERNAL,
+        username: "dev".into(),
+        auth: server.key("ed25519"),
+    };
+    for polite in [true, false] {
+        let user = User::answering(&[]);
+        let connection = server.connect(&target, &user).await.unwrap();
+        let shell = connection.open_shell(SIZE).await.unwrap();
+        assert_ne!(server.sessions(), "0");
+
+        if polite {
+            connection.close().await;
+        } else {
+            drop(connection);
+        }
+        drop(shell);
+
+        let started = Instant::now();
+        while server.sessions() != "0" {
+            assert!(
+                started.elapsed() < Duration::from_secs(10),
+                "sopan: {polite}"
+            );
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn server_yang_membeku_dianggap_putus() {
+    let server = Server::start().await;
+    let target = server.target(BY_KEY, server.key("ed25519"));
+    let connection = server
+        .connect(&target, &User::answering(&[]))
+        .await
+        .unwrap();
+    let (mut output, _input) = connection.open_shell(SIZE).await.unwrap();
+
+    docker(&["pause", &server.container]);
+    let ended = timeout(Duration::from_secs(60), async {
+        while output.next().await.is_some() {}
+    })
+    .await;
+    docker(&["unpause", &server.container]);
+
+    assert!(ended.is_ok());
+}

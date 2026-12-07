@@ -5,5 +5,18 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[dependencies]
+hmac.workspace = true
+russh.workspace = true
+sha1.workspace = true
+termul-core.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["net", "rt", "time"] }
+zeroize.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
 [lints]
 workspace = true
