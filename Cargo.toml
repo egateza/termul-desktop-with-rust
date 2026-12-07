@@ -1,0 +1,28 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "apps/desktop/src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+# Arah yang diizinkan: desktop -> sftp -> ssh -> core, desktop -> vault -> core, desktop -> platform.
+# Crate lain didaftarkan di sini saat pertama kali dipakai crate lain.
+termul-core = { path = "crates/termul-core" }
+
+serde = { version = "1", features = ["derive"] }
+tauri = { version = "2", features = [] }
+tauri-build = { version = "2", features = [] }
+thiserror = "2"
+zeroize = "1"
+
+# termul-platform punya lint sendiri karena hanya crate itu yang boleh memakai unsafe.
+# Kalau mengubah lint di sini, samakan juga di crates/termul-platform/Cargo.toml.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"

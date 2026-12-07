@@ -1,0 +1,31 @@
+[graph]
+# Platform yang didukung. Tambahkan Linux/Android saat fasenya dimulai.
+targets = ["x86_64-pc-windows-msvc", "aarch64-apple-darwin", "x86_64-apple-darwin"]
+
+[advisories]
+version = 2
+
+[licenses]
+version = 2
+# GPL/AGPL tidak ditambahkan tanpa persetujuan user.
+allow = ["MIT", "Apache-2.0", "BSD-3-Clause", "Unicode-3.0", "Zlib"]
+private = { ignore = true }
+# MPL-2.0 (copyleft per file) hanya untuk crate yang dibawa Tauri dan dipakai tanpa diubah.
+exceptions = [
+    { crate = "cssparser", allow = ["MPL-2.0"] },
+    { crate = "cssparser-macros", allow = ["MPL-2.0"] },
+    { crate = "dtoa-short", allow = ["MPL-2.0"] },
+    { crate = "option-ext", allow = ["MPL-2.0"] },
+    { crate = "selectors", allow = ["MPL-2.0"] },
+]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+# Hanya apps/desktop yang boleh memakai Tauri. Plugin Tauri resmi ditambahkan ke wrappers saat dipakai.
+deny = [{ crate = "tauri", wrappers = ["termul-desktop"] }]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

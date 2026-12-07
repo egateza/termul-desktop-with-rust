@@ -1,0 +1,6 @@
+{
+  "identifier": "main",
+  "description": "Izin minimal untuk window utama",
+  "windows": ["main"],
+  "permissions": ["allow-app-info"]
+}

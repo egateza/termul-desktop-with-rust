@@ -1,0 +1,9 @@
+[package]
+name = "termul-ssh"
+description = "Koneksi SSH TermUL"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,24 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      // Butuh extension C/C++ (ms-vscode.cpptools). Breakpoint Rust aktif.
+      "name": "TermUL: debug Rust",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/target/debug/termul-desktop.exe",
+      "cwd": "${workspaceFolder}",
+      "environment": [{ "name": "RUST_BACKTRACE", "value": "1" }],
+      "console": "integratedTerminal",
+      "preLaunchTask": "termul: siapkan debug"
+    },
+    {
+      // Tanpa breakpoint Rust, tetapi otomatis build ulang saat kode berubah.
+      "name": "TermUL: tauri dev",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "npm run tauri dev",
+      "cwd": "${workspaceFolder}/apps/desktop"
+    }
+  ]
+}

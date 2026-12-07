@@ -1,0 +1,35 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "termul: siapkan debug",
+      "dependsOn": ["termul: vite", "termul: cargo build"],
+      "problemMatcher": []
+    },
+    {
+      "label": "termul: cargo build",
+      "type": "process",
+      "command": "cargo",
+      "args": ["build", "-p", "termul-desktop"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": "$rustc"
+    },
+    {
+      // Build debug memuat UI dari devUrl, jadi Vite harus sudah jalan.
+      "label": "termul: vite",
+      "type": "shell",
+      "command": "npm run dev",
+      "options": { "cwd": "${workspaceFolder}/apps/desktop" },
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "vite",
+        "pattern": { "regexp": "^__tidak_dipakai__(.*)$", "file": 1, "message": 1 },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "> vite",
+          "endsPattern": "Local:|ready in"
+        }
+      }
+    }
+  ]
+}

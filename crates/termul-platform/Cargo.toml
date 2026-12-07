@@ -1,0 +1,15 @@
+[package]
+name = "termul-platform"
+description = "Kode khusus OS untuk TermUL"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# Tidak memakai lint workspace: hanya crate ini yang boleh berisi unsafe.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "warn"
+expect_used = "warn"

@@ -1,0 +1,13 @@
+[package]
+name = "termul-vault"
+description = "Vault credential TermUL"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+termul-core.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
