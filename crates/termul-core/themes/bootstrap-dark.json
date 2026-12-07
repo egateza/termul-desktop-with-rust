@@ -1,0 +1,14 @@
+{
+  "id": "bootstrap-dark",
+  "name": "Bootstrap Dark",
+  "base": "dark",
+  "ui": { "accent": "#0D6EFD", "background": "#212529", "foreground": "#DEE2E6", "selection": "#2B3035", "border": "#495057", "surface": "#212529", "secondary": "#6C757D", "danger": "#DC3545" },
+  "style": { "preset": "bootstrap" },
+  "terminal": {
+    "background": "#16191C",
+    "foreground": "#DEE2E6",
+    "selection": "#084298",
+    "cursor": "#DEE2E6",
+    "ansi": ["#212529", "#EA868F", "#75B798", "#FFDA6A", "#6EA8FE", "#C29FFA", "#6EDFF6", "#DEE2E6", "#6C757D", "#F1AEB5", "#A3CFBB", "#FFE69C", "#9EC5FE", "#E0CFFC", "#9EEAF9", "#F8F9FA"]
+  }
+}

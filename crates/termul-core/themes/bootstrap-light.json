@@ -1,0 +1,14 @@
+{
+  "id": "bootstrap-light",
+  "name": "Bootstrap Light",
+  "base": "light",
+  "ui": { "accent": "#0D6EFD", "background": "#F8F9FA", "foreground": "#212529", "selection": "#FFFFFF", "border": "#CED4DA", "surface": "#FFFFFF", "secondary": "#6C757D", "danger": "#DC3545" },
+  "style": { "preset": "bootstrap" },
+  "terminal": {
+    "background": "#FFFFFF",
+    "foreground": "#212529",
+    "selection": "#CFE2FF",
+    "cursor": "#212529",
+    "ansi": ["#212529", "#B02A37", "#146C43", "#997404", "#0A58CA", "#59359A", "#087990", "#6C757D", "#495057", "#DC3545", "#198754", "#B58900", "#0D6EFD", "#6F42C1", "#0AA2C0", "#ADB5BD"]
+  }
+}

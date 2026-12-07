@@ -1,0 +1,14 @@
+{
+  "id": "neobrutalism-dark",
+  "name": "Neobrutalism Dark",
+  "base": "dark",
+  "ui": { "accent": "#FFDE00", "background": "#1C1C1F", "foreground": "#F5F0E1", "selection": "#FFDE00", "border": "#F5F0E1", "surface": "#26262B", "secondary": "#26262B", "danger": "#F25B4A" },
+  "style": { "preset": "neobrutalism" },
+  "terminal": {
+    "background": "#121214",
+    "foreground": "#F5F0E1",
+    "selection": "#5A4FCF",
+    "cursor": "#FFDE00",
+    "ansi": ["#1C1C1F", "#F25B4A", "#B8F26B", "#FFDE00", "#74B9FF", "#C4A1FF", "#74CEE4", "#F5F0E1", "#77777F", "#FF8A7C", "#D0FF8F", "#FFE94D", "#A3D1FF", "#DCC7FF", "#A5E6F5", "#FFFFFF"]
+  }
+}

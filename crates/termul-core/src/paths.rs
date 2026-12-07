@@ -117,6 +117,11 @@ impl AppPaths {
         self.config_dir.join("vault.bin")
     }
 
+    /// Tema buatan user, satu file `<id>.json` per tema.
+    pub fn themes_dir(&self) -> PathBuf {
+        self.config_dir.join("themes")
+    }
+
     pub fn log_dir(&self) -> PathBuf {
         self.config_dir.join("logs")
     }

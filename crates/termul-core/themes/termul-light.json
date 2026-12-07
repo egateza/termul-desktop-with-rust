@@ -1,0 +1,13 @@
+{
+  "id": "termul-light",
+  "name": "TermUL Terang",
+  "base": "light",
+  "ui": { "accent": "#2675BF", "background": "#F3F4F6", "foreground": "#1F2328", "selection": "#ADD6FF", "border": "#D0D4DA", "radius": 6 },
+  "terminal": {
+    "background": "#FFFFFF",
+    "foreground": "#333333",
+    "selection": "#ADD6FF",
+    "cursor": "#333333",
+    "ansi": ["#000000", "#CD3131", "#00883B", "#949800", "#0451A5", "#BC05BC", "#0598BC", "#555555", "#666666", "#CD3131", "#14CE14", "#B5BA00", "#0451A5", "#BC05BC", "#0598BC", "#A5A5A5"]
+  }
+}

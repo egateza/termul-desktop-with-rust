@@ -1,0 +1,14 @@
+{
+  "id": "neobrutalism-light",
+  "name": "Neobrutalism Light",
+  "base": "light",
+  "ui": { "accent": "#FFDE00", "background": "#FFF4E8", "foreground": "#000000", "selection": "#FFDE00", "border": "#000000", "surface": "#FFFFFF", "secondary": "#FFFFFF", "danger": "#F25B4A" },
+  "style": { "preset": "neobrutalism" },
+  "terminal": {
+    "background": "#FFFFFF",
+    "foreground": "#000000",
+    "selection": "#FFE94D",
+    "cursor": "#000000",
+    "ansi": ["#000000", "#C62F1E", "#3F7D00", "#8A6D00", "#1F5FBF", "#7A3FD1", "#0B7285", "#5C5C63", "#44444A", "#F25B4A", "#5BA300", "#B38F00", "#3B82F6", "#9B6BEA", "#1098AD", "#9A9A9A"]
+  }
+}

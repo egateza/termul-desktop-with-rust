@@ -1,0 +1,14 @@
+{
+  "id": "carbon-dark",
+  "name": "IBM Carbon Dark",
+  "base": "dark",
+  "ui": { "accent": "#0F62FE", "background": "#161616", "foreground": "#F4F4F4", "selection": "#393939", "border": "#393939", "surface": "#262626", "secondary": "#6F6F6F", "danger": "#DA1E28" },
+  "style": { "preset": "carbon" },
+  "terminal": {
+    "background": "#000000",
+    "foreground": "#F4F4F4",
+    "selection": "#0043CE",
+    "cursor": "#F4F4F4",
+    "ansi": ["#262626", "#FA4D56", "#42BE65", "#F1C21B", "#4589FF", "#A56EFF", "#08BDBA", "#E0E0E0", "#6F6F6F", "#FF8389", "#6FDC8C", "#FDDC69", "#78A9FF", "#BE95FF", "#3DDBD9", "#FFFFFF"]
+  }
+}

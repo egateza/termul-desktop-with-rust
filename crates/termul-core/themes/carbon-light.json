@@ -1,0 +1,14 @@
+{
+  "id": "carbon-light",
+  "name": "IBM Carbon Light",
+  "base": "light",
+  "ui": { "accent": "#0F62FE", "background": "#FFFFFF", "foreground": "#161616", "selection": "#E0E0E0", "border": "#E0E0E0", "surface": "#F4F4F4", "secondary": "#393939", "danger": "#DA1E28" },
+  "style": { "preset": "carbon" },
+  "terminal": {
+    "background": "#FFFFFF",
+    "foreground": "#161616",
+    "selection": "#D0E2FF",
+    "cursor": "#161616",
+    "ansi": ["#161616", "#DA1E28", "#198038", "#8E6A00", "#0F62FE", "#8A3FFC", "#007D79", "#6F6F6F", "#525252", "#FA4D56", "#24A148", "#B28600", "#4589FF", "#A56EFF", "#009D9A", "#A8A8A8"]
+  }
+}
