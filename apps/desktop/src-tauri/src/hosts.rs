@@ -2,16 +2,26 @@
 
 use std::fs;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::Serialize;
-use tauri::State;
+use tauri::{State, WebviewWindow};
 use termul_core::AppPaths;
-use termul_core::profile::{HostProfile, ImportReport, ProfileError, ProfileStore, Profiles};
+use termul_core::profile::{
+    Change, HostProfile, ImportReport, ProfileError, ProfileStore, Profiles,
+};
 use termul_ssh::KnownHosts;
+use tokio::task::spawn_blocking;
 use uuid::Uuid;
 
+use crate::prompts::NativePrompter;
+use crate::vault::Vault;
+
+/// Jauh di atas daftar host mana pun, supaya file yang salah pilih tidak dimuat seluruhnya.
+const MAX_IMPORT: u64 = 16 * 1024 * 1024;
+
+#[derive(Clone)]
 pub struct Hosts {
     profiles: Arc<ProfileStore>,
     known_hosts: Arc<KnownHosts>,
@@ -31,8 +41,37 @@ impl Hosts {
         }
     }
 
+    fn java_profiles(&self) -> PathBuf {
+        self.java_dir.join("profiles.json")
+    }
+
+    /// Hanya daftar host. Host key dan password tidak pernah diambil dari file ini.
+    fn import_file(&self, path: &Path) -> Result<FileImport, String> {
+        let failed = |error: String| format!("File tidak diimpor. {error}");
+        let read = |error: io::Error| failed(error.to_string());
+        if fs::metadata(path).map_err(read)?.len() > MAX_IMPORT {
+            return Err(failed(message(ProfileError::NotProfiles)));
+        }
+        let file = fs::read(path).map_err(read)?;
+        let imported = self
+            .profiles
+            .update(|profiles| profiles.import_file(&file))
+            .map_err(|error| failed(message(error)))?;
+        let (profiles, hosts) = imported;
+        log::info!(
+            "Impor profil dari file: {} host baru, {} sudah ada, {} dilewati",
+            hosts.added,
+            hosts.existing,
+            hosts.skipped.len()
+        );
+        Ok(FileImport {
+            list: HostList::from(&profiles),
+            hosts,
+        })
+    }
+
     fn import(&self) -> Result<ImportResult, String> {
-        let source = self.java_dir.join("profiles.json");
+        let source = self.java_profiles();
         let java = fs::read(&source).map_err(|error| match error.kind() {
             io::ErrorKind::NotFound => format!("Data versi Java tidak ada di {}", source.display()),
             _ => format!("Data versi Java gagal dibaca: {error}"),
@@ -58,7 +97,7 @@ impl Hosts {
             keys.skipped
         );
         Ok(ImportResult {
-            groups: view(&profiles),
+            list: HostList::from(&profiles),
             hosts,
             keys_added: keys.added,
             keys_skipped: keys.skipped,
@@ -83,27 +122,44 @@ struct HostView {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportResult {
-    groups: Vec<GroupView>,
+    list: HostList,
     hosts: ImportReport,
     keys_added: usize,
     keys_skipped: usize,
 }
 
-fn view(profiles: &Profiles) -> Vec<GroupView> {
-    let groups = profiles.grouped().into_iter();
-    groups
-        .map(|group| GroupView {
-            name: group.name.to_owned(),
-            hosts: group
-                .hosts
-                .into_iter()
-                .map(|profile| HostView {
-                    guarded: profile.needs_guard(),
-                    profile: profile.clone(),
-                })
-                .collect(),
-        })
-        .collect()
+#[derive(Debug, Serialize)]
+pub struct FileImport {
+    list: HostList,
+    hosts: ImportReport,
+}
+
+/// Semua yang dibutuhkan UI untuk menampilkan host.
+#[derive(Debug, Serialize)]
+pub struct HostList {
+    /// Termasuk grup yang kosong.
+    groups: Vec<GroupView>,
+    favorites: Vec<Uuid>,
+    /// Yang terakhir dipakai di depan.
+    recent: Vec<Uuid>,
+}
+
+impl From<&Profiles> for HostList {
+    fn from(profiles: &Profiles) -> Self {
+        let host = |profile: HostProfile| HostView {
+            guarded: profile.needs_guard(),
+            profile,
+        };
+        let groups = profiles.grouped().into_iter().map(|group| GroupView {
+            name: group.name,
+            hosts: group.hosts.into_iter().map(host).collect(),
+        });
+        Self {
+            groups: groups.collect(),
+            favorites: profiles.favorites().to_vec(),
+            recent: profiles.recent().to_vec(),
+        }
+    }
 }
 
 fn message(error: ProfileError) -> String {
@@ -113,29 +169,109 @@ fn message(error: ProfileError) -> String {
 // `async`: command ini membaca dan menulis disk, jadi tidak boleh berjalan di thread UI.
 
 #[tauri::command(async)]
-pub fn host_list(hosts: State<'_, Hosts>) -> Result<Vec<GroupView>, String> {
+pub fn host_list(hosts: State<'_, Hosts>) -> Result<HostList, String> {
     let profiles = hosts.profiles.load().map_err(message)?;
-    Ok(view(&profiles))
+    Ok(HostList::from(&profiles))
 }
 
-/// Tanpa `id` berarti host baru.
 #[tauri::command(async)]
-pub fn host_save(
+pub fn host_change(hosts: State<'_, Hosts>, change: Change) -> Result<HostList, String> {
+    let changed = hosts.profiles.update(|profiles| profiles.apply(change));
+    Ok(HostList::from(&changed.map_err(message)?.0))
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveResult {
+    list: HostList,
+    /// Host-nya tersimpan, tetapi password yang diisi bersamanya tidak.
+    secrets_problem: Option<String>,
+}
+
+/// Tanpa `id` berarti host baru. `draft` menunjuk password yang sudah diisi di form host baru itu.
+#[tauri::command]
+pub async fn host_save(
+    window: WebviewWindow,
     hosts: State<'_, Hosts>,
+    vault: State<'_, Arc<Vault>>,
+    prompter: State<'_, NativePrompter>,
     mut host: serde_json::Map<String, serde_json::Value>,
-) -> Result<Vec<GroupView>, String> {
+    draft: Option<Uuid>,
+) -> Result<SaveResult, String> {
+    // Password host yang sudah ada disimpan lewat `secret_store`.
+    let draft = draft.filter(|_| !host.contains_key("id"));
     host.entry("id")
         .or_insert_with(|| Uuid::new_v4().to_string().into());
     let host: HostProfile = serde_json::from_value(host.into())
         .map_err(|error| format!("Isian tidak valid: {error}"))?;
-    let saved = hosts.profiles.update(|profiles| profiles.save(host));
-    Ok(view(&saved.map_err(message)?.0))
+    let (id, name) = (host.id, host.name.clone());
+    let profiles = Arc::clone(&hosts.profiles);
+    let saved = spawn_blocking(move || profiles.update(|profiles| profiles.save(host)));
+    let saved = saved.await.map_err(|_| "Daftar host gagal diproses")?;
+    let (profiles, _) = saved.map_err(message)?;
+
+    // Setelah host tersimpan, supaya isian yang ditolak tidak meninggalkan password tanpa pemilik di vault.
+    let secrets_problem = match draft {
+        None => None,
+        Some(draft) => {
+            let dialogs = prompter.for_window(&window);
+            let reason = match vault.store_draft(draft, id, &name, &dialogs).await {
+                Ok(true) => None,
+                Ok(false) => Some("vault tidak dibuka".to_owned()),
+                Err(error) => Some(error.to_string()),
+            };
+            reason.map(|reason| {
+                format!("Host tersimpan, tetapi password-nya tidak: {reason}. Isi lagi lewat Edit")
+            })
+        }
+    };
+    Ok(SaveResult {
+        list: HostList::from(&profiles),
+        secrets_problem,
+    })
 }
 
+/// Password host itu di vault ikut dihapus.
+#[tauri::command]
+pub async fn host_delete(
+    hosts: State<'_, Hosts>,
+    vault: State<'_, Arc<Vault>>,
+    ids: Vec<Uuid>,
+) -> Result<HostList, String> {
+    let profiles = Arc::clone(&hosts.profiles);
+    let deleting = ids.clone();
+    let deleted = spawn_blocking(move || profiles.update(|profiles| profiles.delete(&deleting)));
+    let deleted = deleted.await.map_err(|_| "Daftar host gagal diproses")?;
+    let (profiles, _) = deleted.map_err(message)?;
+    for id in ids {
+        if let Err(error) = vault.forget_host(id).await {
+            log::warn!("Password host yang dihapus masih tertinggal di vault. {error}");
+        }
+    }
+    Ok(HostList::from(&profiles))
+}
+
+/// User memilih file-nya di dialog native, jadi webview tidak bisa menunjuk file sendiri. `None` kalau dibatalkan.
+#[tauri::command]
+pub async fn host_import_file(
+    window: WebviewWindow,
+    hosts: State<'_, Hosts>,
+    prompter: State<'_, NativePrompter>,
+) -> Result<Option<FileImport>, String> {
+    let Some(path) = prompter.for_window(&window).pick_profile_file().await else {
+        return Ok(None);
+    };
+    let hosts = hosts.inner().clone();
+    spawn_blocking(move || hosts.import_file(&path))
+        .await
+        .map_err(|_| "Daftar host gagal diproses")?
+        .map(Some)
+}
+
+/// Versi Java pernah dipakai di PC ini, jadi semua datanya bisa diimpor lewat [`host_import`].
 #[tauri::command(async)]
-pub fn host_delete(hosts: State<'_, Hosts>, id: Uuid) -> Result<Vec<GroupView>, String> {
-    let deleted = hosts.profiles.update(|profiles| profiles.delete(id));
-    Ok(view(&deleted.map_err(message)?.0))
+pub fn host_java_found(hosts: State<'_, Hosts>) -> bool {
+    hosts.java_profiles().is_file()
 }
 
 #[tauri::command(async)]
@@ -145,8 +281,6 @@ pub fn host_import(hosts: State<'_, Hosts>) -> Result<ImportResult, String> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
     use super::*;
 
     fn hosts(root: &Path) -> Hosts {
@@ -180,13 +314,33 @@ mod tests {
         let result = hosts.import().unwrap();
 
         assert_eq!((result.hosts.added, result.keys_added), (1, 1));
-        let json = serde_json::to_value(&result.groups).unwrap();
+        let json = serde_json::to_value(&result.list.groups).unwrap();
         assert_eq!(json[0]["hosts"][0]["guarded"], true);
         assert_eq!(json[0]["hosts"][0]["authMethod"], "AGENT");
         for (name, content) in files {
             assert_eq!(fs::read_to_string(java.join(name)).unwrap(), content);
         }
         assert_eq!(fs::read_dir(&java).unwrap().count(), files.len());
+    }
+
+    #[test]
+    fn file_profil_hanya_mengisi_daftar_host() {
+        let dir = tempfile::tempdir().unwrap();
+        let hosts = hosts(&dir.path().join("data"));
+        let file = dir.path().join("ekspor.json");
+        let content = r#"{"version":1,"folders":["G"],"profiles":[{"id":"00000000-0000-0000-0000-000000000001",
+            "name":"a","group":"G","host":"h","port":22,"username":"u"}]}"#;
+        fs::write(&file, content).unwrap();
+
+        assert_eq!(hosts.import_file(&file).unwrap().hosts.added, 1);
+
+        assert_eq!(fs::read_to_string(&file).unwrap(), content);
+        let written = fs::read_dir(dir.path().join("data/config")).unwrap();
+        let names: Vec<_> = written.map(|entry| entry.unwrap().file_name()).collect();
+        assert_eq!(names, ["profiles.json"]);
+        fs::write(&file, "{}").unwrap();
+        let error = hosts.import_file(&file).unwrap_err();
+        assert_eq!(error, "File tidak diimpor. Bukan file profil TermUL");
     }
 
     #[test]

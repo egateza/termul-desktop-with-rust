@@ -16,16 +16,16 @@ const POLL: Duration = Duration::from_millis(700);
 
 pub struct Themes {
     store: ThemeStore,
-    config: ConfigStore,
+    config: Arc<ConfigStore>,
     /// Nomor pemantau yang berlaku. Pemantau lama berhenti saat UI dimuat ulang.
     watcher: Arc<AtomicU64>,
 }
 
 impl Themes {
-    pub fn new(paths: &AppPaths) -> Self {
+    pub fn new(paths: &AppPaths, config: Arc<ConfigStore>) -> Self {
         Self {
             store: ThemeStore::new(paths.themes_dir()),
-            config: ConfigStore::new(paths.config_file()),
+            config,
             watcher: Arc::default(),
         }
     }

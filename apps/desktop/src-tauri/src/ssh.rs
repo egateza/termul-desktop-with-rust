@@ -1,18 +1,21 @@
 //! Tab SSH. Satu task per tab memegang koneksi dan shell-nya; tab yang ditutup menghentikan task itu.
 //!
-//! Status dan error ditulis ke terminal, supaya urutannya dengan output server selalu benar.
+//! Akhir sesi ditampilkan UI sebagai notifikasi singkat dan detailnya masuk log. Di terminal hanya ada output server.
 
 use std::collections::HashMap;
 use std::env;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use log::Level;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{State, WebviewWindow};
+use termul_core::Secret;
 use termul_core::profile::{self, HostProfile, ProfileError, ProfileStore, Profiles};
+use termul_ssh::host_key::HostKeyRejection;
 use termul_ssh::{
     AuthMethod, KnownHosts, PtySize, ShellEvent, ShellInput, ShellOutput, SshError, Target, connect,
 };
@@ -22,7 +25,7 @@ use tokio::time::{Instant, timeout_at};
 use uuid::Uuid;
 
 use crate::prompts::NativePrompter;
-use crate::vault::{Vault, VaultPrompter};
+use crate::vault::{Found, SecretKind, Vault, VaultPrompter, label};
 
 /// Byte yang boleh dikirim tanpa konfirmasi UI. Harus jauh di atas `ACK_EVERY` di TerminalView.tsx.
 const MAX_IN_FLIGHT: usize = 512 * 1024;
@@ -37,15 +40,88 @@ const MAX_PTY_SIDE: u32 = 2000;
 /// paste, lalu soft reset. Sengaja `?1047`, karena `?1049` juga memindahkan kursor.
 const RESET_MODES: &[u8] = b"\x1b[?1047l\x1b[?1000;1002;1003;1004;1006;2004l\x1b[!p\r\n";
 
-#[derive(Debug, Clone, Copy, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
 pub enum TabState {
     Connected,
-    Ended,
+    Ended { notice: Notice },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Notice {
+    message: String,
+    severity: Severity,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Severity {
+    /// Sesi berakhir biasa atau dibatalkan user.
+    Info,
+    Error,
+    /// Peringatan keamanan: notifikasinya tidak boleh hilang sendiri.
+    Security,
+}
+
+/// Cara sebuah sesi berakhir.
+#[derive(Debug, PartialEq)]
+struct Ending {
+    /// Untuk log.
+    detail: String,
+    notice: Notice,
+}
+
+impl Ending {
+    /// `result` berisi exit code shell kalau ada.
+    fn new(address: &str, result: Result<Option<u32>, SshError>) -> Self {
+        let (severity, message, detail) = match result {
+            Ok(None) => (Severity::Info, "Koneksi ditutup".to_owned(), None),
+            Ok(Some(code)) => (Severity::Info, format!("Shell selesai ({code})"), None),
+            Err(error) => {
+                let severity = match error {
+                    SshError::Cancelled => Severity::Info,
+                    SshError::HostKey(
+                        HostKeyRejection::Changed { .. } | HostKeyRejection::Revoked(_),
+                    ) => Severity::Security,
+                    _ => Severity::Error,
+                };
+                (severity, summary(&error), Some(error.to_string()))
+            }
+        };
+        Self {
+            detail: format!("{address}: {}", detail.as_ref().unwrap_or(&message)),
+            notice: Notice { message, severity },
+        }
+    }
+
+    fn failed(message: String) -> Self {
+        Self {
+            detail: message.clone(),
+            notice: Notice {
+                message,
+                severity: Severity::Error,
+            },
+        }
+    }
+
+    fn level(&self) -> Level {
+        match self.notice.severity {
+            Severity::Info => Level::Info,
+            Severity::Error | Severity::Security => Level::Warn,
+        }
+    }
+}
+
+/// Pesan untuk UI. Alasan dari OS terlalu teknis, dan cukup ada di log.
+pub fn summary(error: &SshError) -> String {
+    match error {
+        SshError::Unreachable { address, .. } => format!("Tidak bisa tersambung ke {address}"),
+        error => error.to_string(),
+    }
 }
 
 /// Tujuan dan folder awal dari daftar host. Webview hanya menyebut id-nya.
-fn resolve(profiles: &Profiles, host: Uuid) -> Result<(Target, Option<String>), ProfileError> {
+pub fn resolve(profiles: &Profiles, host: Uuid) -> Result<(Target, Option<String>), ProfileError> {
     let route = profiles.route(host)?;
     let directory = route[0].initial_directory.clone();
     let mut jump = None;
@@ -87,6 +163,7 @@ fn change_directory(path: &str) -> Vec<u8> {
 
 enum Input {
     Data(Vec<u8>),
+    Secret(Secret),
     Resize(PtySize),
 }
 
@@ -117,16 +194,12 @@ impl Screen {
         let in_flight = MAX_IN_FLIGHT.saturating_sub(self.credit.available_permits());
         self.credit.add_permits(bytes.min(in_flight));
     }
-
-    /// Baris dari aplikasi, bukan dari server. `color` adalah kode warna ANSI.
-    async fn note(&self, color: u8, text: &str) {
-        let text: String = text.chars().filter(|c| !c.is_control()).collect();
-        self.print(format!("\x1b[0m\x1b[{color}m{text}\x1b[0m\r\n").into_bytes())
-            .await;
-    }
 }
 
 struct Tab {
+    host: Uuid,
+    /// Shell sedang terbuka.
+    connected: Arc<AtomicBool>,
     input: mpsc::Sender<Input>,
     /// Task tab berhenti saat sender ini di-drop. Terpisah dari `input`, karena task yang sedang menunggu server menerima
     /// input tidak membaca antreannya.
@@ -163,7 +236,7 @@ impl Sessions {
         let tabs = self.lock();
         let tab = tabs.get(&id).ok_or("Tab tidak ditemukan")?;
         match tab.input.try_send(input) {
-            // Tertutup berarti koneksinya sudah berakhir, dan terminal sudah menyebutkannya.
+            // Tertutup berarti koneksinya sudah berakhir, dan UI sudah menyebutkannya.
             Ok(()) | Err(mpsc::error::TrySendError::Closed(_)) => Ok(()),
             Err(mpsc::error::TrySendError::Full(_)) => {
                 Err("Server belum menerima input sebelumnya".to_owned())
@@ -195,6 +268,7 @@ pub fn ssh_open(
 ) -> Result<(), String> {
     let (sender, receiver) = mpsc::channel(MAX_QUEUED_INPUT);
     let (open, closed) = oneshot::channel();
+    let connected = Arc::new(AtomicBool::new(false));
     let screen = Arc::new(Screen::new(on_output));
     {
         let mut tabs = sessions.lock();
@@ -202,6 +276,8 @@ pub fn ssh_open(
             return Err(format!("Paling banyak {MAX_TABS} tab SSH"));
         }
         let tab = Tab {
+            host,
+            connected: Arc::clone(&connected),
             input: sender,
             _open: open,
             screen: Arc::clone(&screen),
@@ -211,6 +287,7 @@ pub fn ssh_open(
         }
     }
     let profiles = Arc::clone(&sessions.profiles);
+    let used = Arc::clone(&sessions.profiles);
     let known_hosts = Arc::clone(&sessions.known_hosts);
     let prompter = VaultPrompter {
         vault: Arc::clone(&sessions.vault),
@@ -218,32 +295,32 @@ pub fn ssh_open(
     };
     tauri::async_runtime::spawn(async move {
         let loaded = spawn_blocking(move || resolve(&profiles.load()?, host)).await;
-        let (color, text) = match loaded {
+        let ending = match loaded {
             Ok(Ok((target, directory))) => {
                 let address = target.address();
                 let session = Session {
                     target,
                     directory,
                     size: pty_size(columns, rows),
-                    screen: &screen,
+                    connected: &connected,
                     state: &on_state,
+                    screen: &screen,
+                    profiles: used,
                 };
-                let (level, color, text) =
-                    match session.run(receiver, closed, &known_hosts, &prompter).await {
-                        Ok(None) => (Level::Info, 36, "Koneksi ditutup".to_owned()),
-                        Ok(Some(code)) => (Level::Info, 36, format!("Shell selesai ({code})")),
-                        Err(error) => (Level::Warn, 31, error.to_string()),
-                    };
-                log::log!(level, "{address}: {text}");
-                (color, text)
+                let result = session.run(receiver, closed, &known_hosts, &prompter).await;
+                Ending::new(&address, result)
             }
-            Ok(Err(error)) => (31, error.to_string()),
-            Err(_) => (31, "Daftar host gagal dibaca".to_owned()),
+            Ok(Err(error)) => Ending::failed(error.to_string()),
+            Err(_) => Ending::failed("Daftar host gagal dibaca".to_owned()),
         };
-        screen.print(RESET_MODES.to_vec()).await;
-        screen.note(color, &text).await;
+        log::log!(ending.level(), "{}", ending.detail);
+        if connected.swap(false, Ordering::Relaxed) {
+            screen.print(RESET_MODES.to_vec()).await;
+        }
         // Gagal hanya kalau webview sudah ditutup.
-        let _ = on_state.send(TabState::Ended);
+        let _ = on_state.send(TabState::Ended {
+            notice: ending.notice,
+        });
     });
     Ok(())
 }
@@ -252,6 +329,59 @@ pub fn ssh_open(
 #[tauri::command]
 pub fn ssh_input(sessions: State<'_, Sessions>, id: u32, data: String) -> Result<(), String> {
     sessions.send(id, Input::Data(data.into_bytes()))
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum InjectKind {
+    Sudo,
+    Root,
+}
+
+/// Mengirim password tersimpan beserta Enter ke shell, langsung dari vault. Hanya dipanggil hotkey user.
+#[tauri::command]
+pub async fn ssh_inject(
+    window: WebviewWindow,
+    sessions: State<'_, Sessions>,
+    prompter: State<'_, NativePrompter>,
+    id: u32,
+    kind: InjectKind,
+) -> Result<(), String> {
+    const NOT_CONNECTED: &str = "Password tidak dikirim karena tab belum tersambung";
+    // Terikat ke koneksi saat ini: kalau selama dialog terbuka tab-nya menyambung ulang, password tidak ikut terkirim.
+    // Sender-nya lemah, supaya dialog yang terbuka tidak menahan task tab yang sudah ditutup.
+    let (host, connected, input) = {
+        let tabs = sessions.lock();
+        let tab = tabs.get(&id).ok_or("Tab tidak ditemukan")?;
+        (tab.host, Arc::clone(&tab.connected), tab.input.downgrade())
+    };
+    if !connected.load(Ordering::Relaxed) {
+        return Err(NOT_CONNECTED.to_owned());
+    }
+    let kind = match kind {
+        InjectKind::Sudo => SecretKind::Sudo,
+        InjectKind::Root => SecretKind::Root,
+    };
+    let label = label(&sessions.profiles, host, kind).await?;
+    let dialogs = prompter.for_window(&window);
+    let purpose = format!("mengirim {label}");
+    let found = sessions
+        .vault
+        .find(host, kind.secret_type(), &purpose, &dialogs);
+    let secret = match found.await.map_err(|error| error.to_string())? {
+        Found::Secret(secret) => secret.with_suffix(b'\r'),
+        Found::Missing => return Err(format!("Belum tersimpan: {label}. Simpan lewat Edit host")),
+        Found::Cancelled => return Ok(()),
+    };
+    let input = input
+        .upgrade()
+        .filter(|_| connected.load(Ordering::Relaxed))
+        .ok_or(NOT_CONNECTED)?;
+    input
+        .try_send(Input::Secret(secret))
+        .map_err(|_| "Password tidak dikirim karena server belum menerima input sebelumnya")?;
+    log::info!("Terkirim dari vault: {label}");
+    Ok(())
 }
 
 #[tauri::command]
@@ -284,8 +414,10 @@ struct Session<'a> {
     target: Target,
     directory: Option<String>,
     size: PtySize,
+    connected: &'a AtomicBool,
     screen: &'a Screen,
     state: &'a Channel<TabState>,
+    profiles: Arc<ProfileStore>,
 }
 
 impl Session<'_> {
@@ -298,9 +430,6 @@ impl Session<'_> {
         prompter: &VaultPrompter<NativePrompter>,
     ) -> Result<Option<u32>, SshError> {
         let address = self.target.address();
-        self.screen
-            .note(36, &format!("Menyambung ke {address}..."))
-            .await;
         log::info!("{address}: menyambung");
 
         let target = self.target.clone();
@@ -310,7 +439,9 @@ impl Session<'_> {
         };
         let (mut output, shell_input) = connection.open_shell(self.size).await?;
         log::info!("{address}: tersambung");
+        self.connected.store(true, Ordering::Relaxed);
         let _ = self.state.send(TabState::Connected);
+        self.mark_used();
         if let Some(directory) = &self.directory {
             shell_input.write(change_directory(directory)).await?;
         }
@@ -323,6 +454,20 @@ impl Session<'_> {
         };
         connection.close().await;
         exit
+    }
+
+    /// Untuk daftar "Terakhir dipakai". Tidak ditunggu, dan kegagalannya tidak mengganggu sesi.
+    fn mark_used(&self) {
+        let (profiles, id) = (Arc::clone(&self.profiles), self.target.profile);
+        spawn_blocking(move || {
+            let marked = profiles.update(|profiles| {
+                profiles.mark_used(id);
+                Ok(())
+            });
+            if let Err(error) = marked {
+                log::warn!("Daftar terakhir dipakai gagal disimpan. {error}");
+            }
+        });
     }
 
     /// Selama menyambung, ukuran terakhir diingat dan ketikan diabaikan.
@@ -369,6 +514,7 @@ async fn pump_input(input: &mut mpsc::Receiver<Input>, shell: &ShellInput) -> Re
     while let Some(event) = input.recv().await {
         match event {
             Input::Data(data) => shell.write(data).await?,
+            Input::Secret(secret) => shell.write_secret(secret).await?,
             Input::Resize(size) => shell.resize(size).await?,
         }
     }
@@ -378,6 +524,8 @@ async fn pump_input(input: &mut mpsc::Receiver<Input>, shell: &ShellInput) -> Re
 #[cfg(test)]
 mod tests {
     use std::sync::mpsc as std_mpsc;
+
+    use termul_ssh::host_key::HostKeyInfo;
 
     use super::*;
 
@@ -414,6 +562,61 @@ mod tests {
         assert_eq!(jump.auth, AuthMethod::DefaultKeys);
         assert_eq!(directory.as_deref(), Some("/srv"));
         assert!(resolve(&profiles, Uuid::from_u128(9)).is_err());
+    }
+
+    #[test]
+    fn kegagalan_menjadi_notifikasi_singkat_dan_detailnya_hanya_di_log() {
+        let unreachable = SshError::Unreachable {
+            address: "dev@db".to_owned(),
+            reason: "os error 10061".to_owned(),
+        };
+        let ending = Ending::new("dev@db", Err(unreachable));
+        assert_eq!(ending.level(), Level::Warn);
+        assert!(ending.detail.contains("os error 10061"));
+
+        let notice = ending.notice;
+        let state = serde_json::to_value(TabState::Ended { notice }).unwrap();
+        let expected = serde_json::json!({
+            "kind": "ended",
+            "notice": { "message": "Tidak bisa tersambung ke dev@db", "severity": "error" }
+        });
+        assert_eq!(state, expected);
+    }
+
+    #[test]
+    fn hanya_peringatan_host_key_yang_tidak_hilang_sendiri() {
+        let presented = HostKeyInfo {
+            host: "db".to_owned(),
+            port: 22,
+            algorithm: "ssh-ed25519".to_owned(),
+            fingerprint: "SHA256:baru".to_owned(),
+        };
+        let changed = HostKeyRejection::Changed {
+            presented: presented.clone(),
+            known_fingerprints: vec!["SHA256:lama".to_owned()],
+        };
+        let cases = [
+            (changed, Severity::Security),
+            (
+                HostKeyRejection::Revoked(presented.clone()),
+                Severity::Security,
+            ),
+            (HostKeyRejection::RejectedByUser(presented), Severity::Error),
+        ];
+        for (rejection, severity) in cases {
+            let ending = Ending::new("dev@db", Err(rejection.into()));
+            assert_eq!(ending.notice.severity, severity);
+        }
+    }
+
+    #[test]
+    fn sesi_yang_selesai_atau_dibatalkan_bukan_kegagalan() {
+        for result in [Ok(None), Ok(Some(1)), Err(SshError::Cancelled)] {
+            let ending = Ending::new("dev@db", result);
+            assert_eq!(ending.level(), Level::Info);
+            assert_eq!(ending.notice.severity, Severity::Info);
+            assert!(!ending.notice.message.is_empty());
+        }
     }
 
     #[test]

@@ -6,13 +6,15 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use tauri::ipc::Channel;
 use tauri::{State, WebviewWindow};
 use termul_core::files::write_atomic;
+use termul_core::profile::{ProfileError, ProfileStore};
 use termul_core::{AppPaths, Secret};
 use termul_ssh::host_key::HostKeyInfo;
 use termul_ssh::{Answer, Prompter, Target};
-use termul_vault::{DataKey, SecretType, VaultError, VaultFile};
+use termul_vault::{DataKey, KeyProtector, KeyProtectorError, SecretType, VaultError, VaultFile};
 use tokio::sync::Mutex;
 use tokio::task::{JoinError, spawn_blocking};
 use tokio::time::{Instant, sleep_until};
@@ -23,13 +25,15 @@ use crate::prompts::NativePrompter;
 const IDLE_LOCK: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Debug, thiserror::Error)]
-enum Error {
+pub enum Error {
     #[error(transparent)]
     Vault(#[from] VaultError),
     #[error("File vault gagal diakses: {0}")]
     Io(#[from] io::Error),
     #[error("Proses vault terhenti")]
     Stopped(#[from] JoinError),
+    #[error(transparent)]
+    Protector(#[from] KeyProtectorError),
 }
 
 /// Pertanyaan ke user tentang vault itu sendiri.
@@ -38,6 +42,69 @@ pub trait VaultDialogs: Send + Sync {
     fn master_password<'a>(&'a self, purpose: &'a str, attempt: u32) -> Answer<'a, Option<Secret>>;
 
     fn replace_vault(&self) -> Answer<'_, bool>;
+
+    /// Vault belum ada. `true` kalau user mau membuatnya.
+    fn create_vault(&self) -> Answer<'_, bool>;
+
+    /// `problem` menjelaskan kenapa isian sebelumnya ditolak.
+    fn new_master_password(&self, problem: Option<String>) -> Answer<'_, Option<Secret>>;
+
+    fn repeat_master_password(&self) -> Answer<'_, Option<Secret>>;
+
+    /// Secret yang akan disimpan. `label` menyebut jenis dan host-nya.
+    fn new_secret<'a>(&'a self, label: &'a str) -> Answer<'a, Option<Secret>>;
+
+    fn remove_secret<'a>(&'a self, label: &'a str) -> Answer<'a, bool>;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SecretKind {
+    Login,
+    Passphrase,
+    Sudo,
+    Root,
+}
+
+impl SecretKind {
+    const ALL: [Self; 4] = [Self::Login, Self::Passphrase, Self::Sudo, Self::Root];
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Login => "password login",
+            Self::Passphrase => "passphrase key",
+            Self::Sudo => "password sudo",
+            Self::Root => "password root",
+        }
+    }
+
+    pub const fn secret_type(self) -> SecretType {
+        match self {
+            Self::Login => SecretType::LoginPassword,
+            Self::Passphrase => SecretType::KeyPassphrase,
+            Self::Sudo => SecretType::SudoPassword,
+            Self::Root => SecretType::RootPassword,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultStatus {
+    exists: bool,
+    unlocked: bool,
+    /// Dikunci lewat tombol, jadi "Ingat di PC ini" tidak dipakai sampai user membukanya lagi.
+    locked_by_user: bool,
+    remembered: bool,
+    can_remember: bool,
+}
+
+#[derive(Debug)]
+pub enum Found {
+    Secret(Secret),
+    Missing,
+    /// User batal membuka vault.
+    Cancelled,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -57,87 +124,411 @@ struct Opened {
     last_use: Instant,
 }
 
+#[derive(Default)]
+struct Access {
+    opened: Option<Opened>,
+    locked_by_user: bool,
+}
+
+/// Secret yang sudah diisi untuk host yang belum disimpan. Hanya di memori, dan di-zero saat dibuang.
+struct Draft {
+    id: Uuid,
+    secrets: Vec<(SecretKind, Secret)>,
+}
+
 pub struct Vault {
     path: PathBuf,
     java_path: PathBuf,
     idle_lock: Duration,
-    opened: std::sync::Mutex<Option<Opened>>,
-    /// Satu proses buka atau impor pada satu waktu, supaya master password tidak ditanyakan dua kali.
+    protector: Arc<dyn KeyProtector>,
+    access: std::sync::Mutex<Access>,
+    /// Satu operasi pada satu waktu, supaya master password tidak ditanyakan dua kali dan tulisan tidak bertabrakan.
     turn: Mutex<()>,
+    /// Paling banyak satu, karena hanya satu form yang bisa terbuka.
+    draft: std::sync::Mutex<Option<Draft>>,
+    on_change: std::sync::Mutex<Option<Channel<VaultStatus>>>,
 }
 
 impl Vault {
-    pub fn new(paths: &AppPaths) -> Self {
+    pub fn new(paths: &AppPaths, protector: Arc<dyn KeyProtector>) -> Self {
         Self {
             path: paths.vault_file(),
             java_path: paths.java_config_dir().join("vault.bin"),
             idle_lock: IDLE_LOCK,
-            opened: std::sync::Mutex::default(),
+            protector,
+            access: std::sync::Mutex::default(),
             turn: Mutex::default(),
+            draft: std::sync::Mutex::default(),
+            on_change: std::sync::Mutex::default(),
         }
     }
 
     /// Vault yang sedang terbuka. Yang sudah melewati batas waktu dikunci di sini juga, tanpa menunggu timer.
-    fn opened(&self) -> MutexGuard<'_, Option<Opened>> {
-        let mut opened = self.opened.lock().unwrap_or_else(PoisonError::into_inner);
-        if opened
-            .as_ref()
-            .is_some_and(|vault| vault.last_use.elapsed() >= self.idle_lock)
-        {
-            *opened = None;
+    fn access(&self) -> MutexGuard<'_, Access> {
+        let mut access = self.access.lock().unwrap_or_else(PoisonError::into_inner);
+        let idle = |vault: &Opened| vault.last_use.elapsed() >= self.idle_lock;
+        if access.opened.as_ref().is_some_and(idle) {
+            access.opened = None;
             log::info!("Vault dikunci otomatis");
         }
-        opened
+        access
     }
 
-    /// `None` kalau secret-nya tidak tersimpan atau user batal membuka vault.
-    async fn find(
+    fn os_key_path(&self) -> PathBuf {
+        let mut path = self.path.clone().into_os_string();
+        path.push(self.protector.blob_suffix());
+        path.into()
+    }
+
+    fn status(&self) -> VaultStatus {
+        let (unlocked, locked_by_user) = {
+            let access = self.access();
+            (access.opened.is_some(), access.locked_by_user)
+        };
+        VaultStatus {
+            exists: self.path.exists(),
+            unlocked,
+            locked_by_user,
+            remembered: self.os_key_path().exists(),
+            can_remember: self.protector.is_available(),
+        }
+    }
+
+    fn changed(&self) {
+        let channel = self.on_change.lock();
+        if let Some(channel) = &*channel.unwrap_or_else(PoisonError::into_inner) {
+            // Gagal hanya kalau webview sudah ditutup.
+            let _ = channel.send(self.status());
+        }
+    }
+
+    /// Isi vault tanpa membukanya: dari memori kalau sedang terbuka, atau dari disk.
+    async fn file(&self) -> Result<Option<VaultFile>, Error> {
+        if let Some(vault) = &self.access().opened {
+            return Ok(Some(vault.file.clone()));
+        }
+        let path = self.path.clone();
+        let bytes = spawn_blocking(move || read(&path)).await??;
+        Ok(bytes.map(|bytes| VaultFile::parse(&bytes)).transpose()?)
+    }
+
+    /// Disk dulu, baru memori: kalau gagal ditulis, keduanya tetap sama.
+    async fn save(&self, file: VaultFile) -> Result<(), Error> {
+        let (path, bytes) = (self.path.clone(), file.to_bytes());
+        spawn_blocking(move || write_atomic(&path, &bytes)).await??;
+        if let Some(vault) = self.access().opened.as_mut() {
+            vault.file = file;
+        }
+        Ok(())
+    }
+
+    /// Pemanggil memegang `turn`. `false` kalau user membatalkan.
+    async fn open(
+        self: &Arc<Self>,
+        purpose: &str,
+        dialogs: &dyn VaultDialogs,
+    ) -> Result<bool, Error> {
+        let locked_by_user = {
+            let mut access = self.access();
+            if let Some(vault) = access.opened.as_mut() {
+                vault.last_use = Instant::now();
+                return Ok(true);
+            }
+            access.locked_by_user
+        };
+        let Some(file) = self.file().await? else {
+            return self.create(dialogs).await;
+        };
+        if !locked_by_user && let Some(key) = self.os_key(&file).await {
+            self.opened(file, key);
+            return Ok(true);
+        }
+        // Tanpa batas percobaan: kalau berhenti sendiri, dialog password SSH berikutnya mudah dikira dialog ini, dan
+        // master password terkirim ke server.
+        let mut attempt = 1;
+        loop {
+            let Some(password) = dialogs.master_password(purpose, attempt).await else {
+                return Ok(false);
+            };
+            let locked = file.clone();
+            match spawn_blocking(move || locked.unlock(&password)).await? {
+                Err(VaultError::WrongPassword) => attempt += 1,
+                key => {
+                    self.opened(file, key?);
+                    return Ok(true);
+                }
+            }
+        }
+    }
+
+    /// Key dari "Ingat di PC ini". Kegagalan apa pun berarti master password yang ditanyakan.
+    async fn os_key(&self, file: &VaultFile) -> Option<DataKey> {
+        let key = self.read_os_key().await;
+        key.and_then(|key| Ok(key.map(|key| file.unlock_with_key(key)).transpose()?))
+            .inspect_err(|error| log::warn!("\"Ingat di PC ini\" tidak bisa dipakai. {error}"))
+            .ok()
+            .flatten()
+    }
+
+    async fn read_os_key(&self) -> Result<Option<Secret>, Error> {
+        let (path, protector) = (self.os_key_path(), Arc::clone(&self.protector));
+        spawn_blocking(move || {
+            let blob = read(&path)?;
+            Ok(blob.map(|blob| protector.unprotect(&blob)).transpose()?)
+        })
+        .await?
+    }
+
+    fn opened(self: &Arc<Self>, file: VaultFile, key: DataKey) {
+        *self.access() = Access {
+            opened: Some(Opened {
+                file,
+                key,
+                last_use: Instant::now(),
+            }),
+            locked_by_user: false,
+        };
+        log::info!("Vault dibuka");
+        self.lock_when_idle();
+        self.changed();
+    }
+
+    async fn create(self: &Arc<Self>, dialogs: &dyn VaultDialogs) -> Result<bool, Error> {
+        if !dialogs.create_vault().await {
+            return Ok(false);
+        }
+        let mut problem = None;
+        loop {
+            let Some(password) = dialogs.new_master_password(problem.take()).await else {
+                return Ok(false);
+            };
+            let Some(repeated) = dialogs.repeat_master_password().await else {
+                return Ok(false);
+            };
+            if password.expose() != repeated.expose() {
+                problem = Some("Kedua isian tidak sama.".to_owned());
+                continue;
+            }
+            match spawn_blocking(move || VaultFile::create(&password)).await? {
+                Err(error @ VaultError::WeakPassword) => problem = Some(format!("{error}.")),
+                created => {
+                    let (file, key) = created?;
+                    // Blob yang tertinggal milik vault lain.
+                    self.forget_os_key().await?;
+                    self.save(file.clone()).await?;
+                    self.opened(file, key);
+                    return Ok(true);
+                }
+            }
+        }
+    }
+
+    /// Vault hanya dibuka kalau secret-nya memang tersimpan.
+    pub async fn find(
         self: &Arc<Self>,
         profile: Uuid,
         secret_type: SecretType,
         purpose: &str,
         dialogs: &dyn VaultDialogs,
-    ) -> Result<Option<Secret>, Error> {
+    ) -> Result<Found, Error> {
         let _turn = self.turn.lock().await;
-        if let Some(vault) = self.opened().as_mut() {
-            vault.last_use = Instant::now();
-            return Ok(vault.file.get(&vault.key, profile, secret_type)?);
+        let file = self.file().await?;
+        if !file.is_some_and(|file| file.contains(profile, secret_type)) {
+            return Ok(Found::Missing);
         }
-        let path = self.path.clone();
-        let Some(bytes) = spawn_blocking(move || read(&path)).await?? else {
-            return Ok(None);
+        if !self.open(purpose, dialogs).await? {
+            return Ok(Found::Cancelled);
+        }
+        let access = self.access();
+        let Some(vault) = &access.opened else {
+            return Ok(Found::Cancelled);
         };
-        let mut file = VaultFile::parse(&bytes)?;
-        if !file.contains(profile, secret_type) {
-            return Ok(None);
+        let secret = vault.file.get(&vault.key, profile, secret_type)?;
+        Ok(secret.map_or(Found::Missing, Found::Secret))
+    }
+
+    /// `false` kalau user membatalkan.
+    async fn store(
+        self: &Arc<Self>,
+        profile: Uuid,
+        secret_type: SecretType,
+        label: &str,
+        dialogs: &dyn VaultDialogs,
+    ) -> Result<bool, Error> {
+        let _turn = self.turn.lock().await;
+        // Password diketik sebelum vault dibuka, supaya vault tidak terkunci sendiri selama dialognya terbuka.
+        let Some(secret) = dialogs.new_secret(label).await else {
+            return Ok(false);
+        };
+        self.put(profile, &[(secret_type, secret)], label, dialogs)
+            .await
+    }
+
+    /// Pemanggil memegang `turn`. Semua secret tersimpan, atau tidak satu pun.
+    async fn put(
+        self: &Arc<Self>,
+        profile: Uuid,
+        secrets: &[(SecretType, Secret)],
+        label: &str,
+        dialogs: &dyn VaultDialogs,
+    ) -> Result<bool, Error> {
+        if !self.open(&format!("menyimpan {label}"), dialogs).await? {
+            return Ok(false);
         }
-        // Tanpa batas percobaan: kalau berhenti sendiri, dialog password SSH berikutnya mudah dikira dialog ini, dan
-        // master password terkirim ke server.
-        let mut attempt = 1;
-        let key = loop {
-            let Some(password) = dialogs.master_password(purpose, attempt).await else {
-                return Ok(None);
+        let file = {
+            let access = self.access();
+            let Some(vault) = &access.opened else {
+                return Ok(false);
             };
-            let (returned, result) = spawn_blocking(move || {
-                let result = file.unlock(&password);
-                (file, result)
-            })
-            .await?;
-            file = returned;
-            match result {
-                Err(VaultError::WrongPassword) => attempt += 1,
-                result => break result?,
+            let mut file = vault.file.clone();
+            for (secret_type, secret) in secrets {
+                file.set(&vault.key, profile, *secret_type, secret)?;
             }
+            file
         };
-        let secret = file.get(&key, profile, secret_type);
-        *self.opened() = Some(Opened {
-            file,
-            key,
-            last_use: Instant::now(),
-        });
-        log::info!("Vault dibuka");
-        self.lock_when_idle();
-        Ok(secret?)
+        self.save(file).await?;
+        Ok(true)
+    }
+
+    fn draft(&self) -> MutexGuard<'_, Option<Draft>> {
+        self.draft.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Meminta secret untuk host yang belum disimpan. Vault belum dibuka. `false` kalau user membatalkan.
+    async fn fill_draft(
+        &self,
+        id: Uuid,
+        kind: SecretKind,
+        dialogs: &dyn VaultDialogs,
+    ) -> Result<bool, Error> {
+        let label = format!("{} host baru", kind.label());
+        let Some(secret) = dialogs.new_secret(&label).await else {
+            return Ok(false);
+        };
+        if secret.is_empty() {
+            return Err(VaultError::InvalidSecret.into());
+        }
+        let mut draft = self.draft();
+        // Isian form lain tidak boleh ikut tersimpan ke host ini.
+        let draft = match &mut *draft {
+            Some(draft) if draft.id == id => draft,
+            other => other.insert(Draft {
+                id,
+                secrets: Vec::new(),
+            }),
+        };
+        draft.secrets.retain(|(filled, _)| *filled != kind);
+        draft.secrets.push((kind, secret));
+        Ok(true)
+    }
+
+    /// Tanpa `kind` berarti semuanya.
+    fn discard_draft(&self, id: Uuid, kind: Option<SecretKind>) {
+        let mut draft = self.draft();
+        if let Some(open) = draft.as_mut().filter(|draft| draft.id == id) {
+            match kind {
+                Some(kind) => open.secrets.retain(|(filled, _)| *filled != kind),
+                None => *draft = None,
+            }
+        }
+    }
+
+    /// Memindahkan isian form ke vault, setelah host-nya tersimpan. `false` kalau user batal membuka vault.
+    pub async fn store_draft(
+        self: &Arc<Self>,
+        id: Uuid,
+        profile: Uuid,
+        host_name: &str,
+        dialogs: &dyn VaultDialogs,
+    ) -> Result<bool, Error> {
+        let Some(draft) = self.draft().take_if(|draft| draft.id == id) else {
+            return Ok(true);
+        };
+        let secrets: Vec<_> = draft
+            .secrets
+            .into_iter()
+            .map(|(kind, secret)| (kind.secret_type(), secret))
+            .collect();
+        if secrets.is_empty() {
+            return Ok(true);
+        }
+        let _turn = self.turn.lock().await;
+        self.put(profile, &secrets, &format!("password {host_name}"), dialogs)
+            .await
+    }
+
+    /// Tidak perlu membuka vault: yang dibuang hanya ciphertext-nya.
+    async fn remove(&self, profile: Uuid, secret_types: &[SecretType]) -> Result<(), Error> {
+        let _turn = self.turn.lock().await;
+        let Some(mut file) = self.file().await? else {
+            return Ok(());
+        };
+        let mut removed = false;
+        for secret_type in secret_types {
+            removed |= file.remove(profile, *secret_type);
+        }
+        if removed {
+            self.save(file).await?;
+        }
+        Ok(())
+    }
+
+    /// Membuang semua secret milik host yang dihapus.
+    pub async fn forget_host(&self, profile: Uuid) -> Result<(), Error> {
+        self.remove(profile, &SecretType::ALL).await
+    }
+
+    async fn lock(&self) {
+        let _turn = self.turn.lock().await;
+        *self.access() = Access {
+            opened: None,
+            locked_by_user: true,
+        };
+        log::info!("Vault dikunci");
+        self.changed();
+    }
+
+    /// Permintaan user sendiri, jadi key dari OS boleh dipakai lagi walaupun vault tadi dikunci manual.
+    async fn unlock(self: &Arc<Self>, dialogs: &dyn VaultDialogs) -> Result<(), Error> {
+        let _turn = self.turn.lock().await;
+        let was_locked = std::mem::take(&mut self.access().locked_by_user);
+        let opened = self.open("membukanya", dialogs).await;
+        if !matches!(opened, Ok(true)) {
+            self.access().locked_by_user = was_locked;
+        }
+        opened.map(|_| ())
+    }
+
+    async fn remember(
+        self: &Arc<Self>,
+        remember: bool,
+        dialogs: &dyn VaultDialogs,
+    ) -> Result<(), Error> {
+        let _turn = self.turn.lock().await;
+        if !remember {
+            self.forget_os_key().await?;
+        } else if self.open("mengingatnya di PC ini", dialogs).await? {
+            let blob = match &self.access().opened {
+                Some(vault) => self.protector.protect(vault.key.secret())?,
+                None => return Ok(()),
+            };
+            let path = self.os_key_path();
+            spawn_blocking(move || write_atomic(&path, &blob)).await??;
+        }
+        self.changed();
+        Ok(())
+    }
+
+    async fn forget_os_key(&self) -> Result<(), Error> {
+        let (path, protector) = (self.os_key_path(), Arc::clone(&self.protector));
+        spawn_blocking(move || {
+            match fs::remove_file(path) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
+                _ => {}
+            }
+            Ok(protector.discard()?)
+        })
+        .await?
     }
 
     fn lock_when_idle(self: &Arc<Self>) {
@@ -147,7 +538,9 @@ impl Vault {
             loop {
                 sleep_until(deadline).await;
                 let Some(vault) = vault.upgrade() else { return };
-                let Some(last_use) = vault.opened().as_ref().map(|opened| opened.last_use) else {
+                let last_use = vault.access().opened.as_ref().map(|opened| opened.last_use);
+                let Some(last_use) = last_use else {
+                    vault.changed();
                     return;
                 };
                 deadline = last_use + vault.idle_lock;
@@ -171,11 +564,13 @@ impl Vault {
         if current.is_some() && !dialogs.replace_vault().await {
             return Ok(VaultImport::Kept);
         }
+        // Isi dan key vault yang lama tidak berlaku lagi.
+        self.forget_os_key().await?;
+        self.access().opened = None;
         let path = self.path.clone();
         spawn_blocking(move || write_atomic(&path, &java)).await??;
-        // Isi dan key vault yang lama tidak berlaku lagi.
-        *self.opened() = None;
         log::info!("Vault versi Java diimpor");
+        self.changed();
         Ok(VaultImport::Imported)
     }
 }
@@ -199,6 +594,124 @@ pub async fn vault_import(
     imported.map_err(|error| format!("Vault versi Java gagal diimpor. {error}"))
 }
 
+/// Keadaan vault sekarang. `on_change` dipanggil setiap kali berubah, termasuk saat terkunci sendiri.
+#[tauri::command(async)]
+pub fn vault_state(vault: State<'_, Arc<Vault>>, on_change: Channel<VaultStatus>) -> VaultStatus {
+    let channel = vault.on_change.lock();
+    *channel.unwrap_or_else(PoisonError::into_inner) = Some(on_change);
+    vault.status()
+}
+
+#[tauri::command]
+pub async fn vault_lock(vault: State<'_, Arc<Vault>>) -> Result<(), String> {
+    vault.lock().await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn vault_unlock(
+    window: WebviewWindow,
+    vault: State<'_, Arc<Vault>>,
+    prompter: State<'_, NativePrompter>,
+) -> Result<(), String> {
+    let opened = vault.unlock(&prompter.for_window(&window)).await;
+    opened.map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn vault_remember(
+    window: WebviewWindow,
+    vault: State<'_, Arc<Vault>>,
+    prompter: State<'_, NativePrompter>,
+    remember: bool,
+) -> Result<(), String> {
+    let dialogs = prompter.for_window(&window);
+    let changed = vault.remember(remember, &dialogs).await;
+    changed.map_err(|error| error.to_string())
+}
+
+/// Jenis secret yang tersimpan untuk sebuah host. Isinya tidak pernah dikirim ke webview.
+#[tauri::command]
+pub async fn secret_list(
+    vault: State<'_, Arc<Vault>>,
+    host: Uuid,
+) -> Result<Vec<SecretKind>, String> {
+    let Some(file) = vault.file().await.map_err(|error| error.to_string())? else {
+        return Ok(Vec::new());
+    };
+    let stored = |kind: &SecretKind| file.contains(host, kind.secret_type());
+    Ok(SecretKind::ALL.into_iter().filter(stored).collect())
+}
+
+#[tauri::command]
+pub async fn secret_store(
+    window: WebviewWindow,
+    vault: State<'_, Arc<Vault>>,
+    profiles: State<'_, Arc<ProfileStore>>,
+    prompter: State<'_, NativePrompter>,
+    host: Uuid,
+    kind: SecretKind,
+) -> Result<(), String> {
+    let label = label(&profiles, host, kind).await?;
+    let dialogs = prompter.for_window(&window);
+    let stored = vault.store(host, kind.secret_type(), &label, &dialogs);
+    stored.await.map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+/// Mengisi secret di form host baru. `draft` adalah id sementara dari form itu. `false` kalau user membatalkan.
+#[tauri::command]
+pub async fn secret_draft(
+    window: WebviewWindow,
+    vault: State<'_, Arc<Vault>>,
+    prompter: State<'_, NativePrompter>,
+    draft: Uuid,
+    kind: SecretKind,
+) -> Result<bool, String> {
+    let dialogs = prompter.for_window(&window);
+    let filled = vault.fill_draft(draft, kind, &dialogs).await;
+    filled.map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn secret_draft_discard(vault: State<'_, Arc<Vault>>, draft: Uuid, kind: Option<SecretKind>) {
+    vault.discard_draft(draft, kind);
+}
+
+#[tauri::command]
+pub async fn secret_remove(
+    window: WebviewWindow,
+    vault: State<'_, Arc<Vault>>,
+    profiles: State<'_, Arc<ProfileStore>>,
+    prompter: State<'_, NativePrompter>,
+    host: Uuid,
+    kind: SecretKind,
+) -> Result<(), String> {
+    let label = label(&profiles, host, kind).await?;
+    if prompter.for_window(&window).remove_secret(&label).await {
+        let removed = vault.remove(host, &[kind.secret_type()]).await;
+        removed.map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+/// Misalnya `password sudo Server Web (dev@web)`, untuk dialog dan pesan.
+pub async fn label(
+    profiles: &Arc<ProfileStore>,
+    host: Uuid,
+    kind: SecretKind,
+) -> Result<String, String> {
+    let profiles = Arc::clone(profiles);
+    let loaded = spawn_blocking(move || {
+        let profiles = profiles.load()?;
+        let host = profiles.get(host)?;
+        let address = format!("{}@{}", host.username, host.host);
+        Ok(format!("{} {} ({address})", kind.label(), host.name))
+    });
+    let label = loaded.await.map_err(|_| "Daftar host gagal dibaca")?;
+    label.map_err(|error: ProfileError| error.to_string())
+}
+
 /// Percobaan pertama memakai secret dari vault. Kalau tidak ada, batal dibuka, atau ditolak server, user yang mengisi.
 pub struct VaultPrompter<P> {
     pub vault: Arc<Vault>,
@@ -206,21 +719,25 @@ pub struct VaultPrompter<P> {
 }
 
 impl<P: Prompter + VaultDialogs> VaultPrompter<P> {
-    async fn stored(
+    pub async fn stored(
         &self,
         target: &Target,
         secret_type: SecretType,
         label: &str,
     ) -> Option<Secret> {
         let address = target.address();
-        let purpose = format!("{label} {address}");
+        let purpose = format!("memakai {label} {address}");
         let found = self
             .vault
             .find(target.profile, secret_type, &purpose, &self.manual);
-        found.await.unwrap_or_else(|error| {
-            log::warn!("{address}: secret dari vault tidak bisa dipakai. {error}");
-            None
-        })
+        match found.await {
+            Ok(Found::Secret(secret)) => Some(secret),
+            Ok(Found::Missing | Found::Cancelled) => None,
+            Err(error) => {
+                log::warn!("{address}: secret dari vault tidak bisa dipakai. {error}");
+                None
+            }
+        }
     }
 }
 
@@ -275,6 +792,27 @@ mod tests {
     const STORED: Uuid = uuid!("0f8fad5b-d9cb-469f-a165-70867728950e");
     const OTHER: Uuid = uuid!("7c9e6679-7425-40de-944b-e07fc1f90ae7");
 
+    /// Membalik byte-nya, cukup untuk membedakan blob dari key aslinya.
+    struct FakeOs;
+
+    impl KeyProtector for FakeOs {
+        fn is_available(&self) -> bool {
+            true
+        }
+
+        fn protect(&self, key: &Secret) -> Result<Vec<u8>, KeyProtectorError> {
+            Ok(key.expose().iter().rev().copied().collect())
+        }
+
+        fn unprotect(&self, blob: &[u8]) -> Result<Secret, KeyProtectorError> {
+            Ok(Secret::new(blob.iter().rev().copied().collect()))
+        }
+
+        fn blob_suffix(&self) -> &'static str {
+            ".uji"
+        }
+    }
+
     /// User yang menjawab dialog master password sesuai urutan, lalu membatalkan.
     #[derive(Default)]
     struct User {
@@ -286,6 +824,11 @@ mod tests {
     impl User {
         fn ask(&self, what: String) {
             self.asked.lock().unwrap().push(what);
+        }
+
+        fn next_master(&self) -> Answer<'_, Option<Secret>> {
+            let answer = self.masters.lock().unwrap().pop_front();
+            Box::pin(async move { answer.map(|text| Secret::new(text.into())) })
         }
 
         fn manual(&self, what: String) -> Answer<'_, Option<Secret>> {
@@ -301,13 +844,34 @@ mod tests {
             attempt: u32,
         ) -> Answer<'a, Option<Secret>> {
             self.ask(format!("master {attempt}: {purpose}"));
-            let answer = self.masters.lock().unwrap().pop_front();
-            Box::pin(async move { answer.map(|text| Secret::new(text.into())) })
+            self.next_master()
         }
 
         fn replace_vault(&self) -> Answer<'_, bool> {
             self.ask("ganti".into());
             Box::pin(async { self.replace })
+        }
+
+        fn create_vault(&self) -> Answer<'_, bool> {
+            self.ask("buat".into());
+            Box::pin(async { true })
+        }
+
+        fn new_master_password(&self, problem: Option<String>) -> Answer<'_, Option<Secret>> {
+            self.ask(format!("baru: {}", problem.unwrap_or_default()));
+            self.next_master()
+        }
+
+        fn repeat_master_password(&self) -> Answer<'_, Option<Secret>> {
+            self.next_master()
+        }
+
+        fn new_secret<'a>(&'a self, label: &'a str) -> Answer<'a, Option<Secret>> {
+            self.manual(format!("secret: {label}"))
+        }
+
+        fn remove_secret<'a>(&'a self, _: &'a str) -> Answer<'a, bool> {
+            Box::pin(async { true })
         }
     }
 
@@ -338,7 +902,7 @@ mod tests {
     impl Fixture {
         fn new(masters: &[&'static str], idle_lock: Duration) -> Self {
             let dir = tempfile::tempdir().unwrap();
-            let mut vault = Vault::new(&AppPaths::under_root(dir.path()));
+            let mut vault = Vault::new(&AppPaths::under_root(dir.path()), Arc::new(FakeOs));
             vault.idle_lock = idle_lock;
             fs::create_dir(dir.path().join("java")).unwrap();
             let manual = User {
@@ -374,6 +938,17 @@ mod tests {
             answer.await.unwrap().expose().to_vec()
         }
 
+        async fn store(&self, profile: Uuid, secret_type: SecretType) {
+            let VaultPrompter { vault, manual } = &self.prompter;
+            let stored = vault.store(profile, secret_type, "uji", manual);
+            assert!(stored.await.unwrap());
+        }
+
+        async fn remember(&self, remember: bool) {
+            let VaultPrompter { vault, manual } = &self.prompter;
+            vault.remember(remember, manual).await.unwrap();
+        }
+
         fn asked(&self) -> Vec<String> {
             std::mem::take(&mut self.prompter.manual.asked.lock().unwrap())
         }
@@ -396,7 +971,7 @@ mod tests {
 
         assert_eq!(fixture.password(STORED, 1).await, b"login-palsu");
         assert_eq!(fixture.passphrase(STORED).await, b"passphrase palsu");
-        assert_eq!(fixture.asked(), ["master 1: password dev@h"]);
+        assert_eq!(fixture.asked(), ["master 1: memakai password dev@h"]);
 
         // Yang ditolak server tidak dikirim lagi.
         assert_eq!(fixture.password(STORED, 2).await, b"manual");
@@ -422,20 +997,29 @@ mod tests {
         assert_eq!(
             fixture.asked(),
             [
-                "master 1: password dev@h",
-                "master 2: password dev@h",
+                "master 1: memakai password dev@h",
+                "master 2: memakai password dev@h",
                 "password 1"
             ]
         );
-        assert!(fixture.prompter.vault.opened().is_none());
+        assert!(fixture.prompter.vault.access().opened.is_none());
     }
 
     #[tokio::test]
     async fn vault_terkunci_sendiri_setelah_lama_tidak_dipakai() {
         let fixture = Fixture::imported(&[MASTER], Duration::from_millis(300)).await;
         fixture.password(STORED, 1).await;
-        // Mutex dibaca langsung, supaya yang diuji timernya dan bukan pemeriksaan di `opened()`.
-        let is_open = || fixture.prompter.vault.opened.lock().unwrap().is_some();
+        // Mutex dibaca langsung, supaya yang diuji timernya dan bukan pemeriksaan di `access()`.
+        let is_open = || {
+            fixture
+                .prompter
+                .vault
+                .access
+                .lock()
+                .unwrap()
+                .opened
+                .is_some()
+        };
         assert!(is_open());
 
         tokio::time::sleep(Duration::from_millis(900)).await;
@@ -481,12 +1065,12 @@ mod tests {
 
         assert_eq!(fixture.import().await.unwrap(), VaultImport::Kept);
         assert_eq!(fs::read(&fixture.prompter.vault.path).unwrap(), JAVA);
-        assert!(fixture.prompter.vault.opened().is_some());
+        assert!(fixture.prompter.vault.access().opened.is_some());
 
         fixture.prompter.manual.replace = true;
         assert_eq!(fixture.import().await.unwrap(), VaultImport::Imported);
         assert_eq!(fs::read(&fixture.prompter.vault.path).unwrap(), changed);
-        assert!(fixture.prompter.vault.opened().is_none());
+        assert!(fixture.prompter.vault.access().opened.is_none());
         assert_eq!(fixture.asked(), ["ganti", "ganti"]);
     }
 
@@ -499,5 +1083,195 @@ mod tests {
         assert!(fixture.import().await.is_err());
 
         assert_eq!(fs::read(&fixture.prompter.vault.path).unwrap(), JAVA);
+    }
+
+    #[tokio::test]
+    async fn secret_baru_langsung_dipakai_dan_tetap_ada_setelah_dibuka_ulang() {
+        let fixture = Fixture::imported(&[MASTER, MASTER], IDLE_LOCK).await;
+
+        fixture.store(OTHER, SecretType::LoginPassword).await;
+        assert_eq!(fixture.password(OTHER, 1).await, b"manual");
+        assert_eq!(
+            fixture.asked(),
+            ["secret: uji", "master 1: menyimpan uji"],
+            "password-nya dari vault, bukan ditanyakan lagi"
+        );
+
+        fixture.prompter.vault.access().opened = None;
+        assert_eq!(fixture.password(OTHER, 1).await, b"manual");
+        assert_eq!(fixture.password(STORED, 1).await, b"login-palsu");
+        assert_eq!(fixture.asked(), ["master 1: memakai password dev@h"]);
+        let java = fixture.dir.path().join("java").join("vault.bin");
+        assert_eq!(fs::read(java).unwrap(), JAVA);
+    }
+
+    #[tokio::test]
+    async fn isian_host_baru_tersimpan_sekaligus_setelah_host_disimpan() {
+        let fixture = Fixture::imported(&[MASTER], IDLE_LOCK).await;
+        let VaultPrompter { vault, manual } = &fixture.prompter;
+        let (draft, host) = (Uuid::from_u128(1), Uuid::from_u128(2));
+
+        for kind in [SecretKind::Login, SecretKind::Sudo, SecretKind::Root] {
+            assert!(vault.fill_draft(draft, kind, manual).await.unwrap());
+        }
+        vault.discard_draft(draft, Some(SecretKind::Root));
+        assert_eq!(
+            fs::read(&vault.path).unwrap(),
+            JAVA,
+            "belum ada yang ditulis"
+        );
+        fixture.asked();
+
+        assert!(vault.store_draft(draft, host, "Web", manual).await.unwrap());
+
+        assert_eq!(fixture.asked(), ["master 1: menyimpan password Web"]);
+        let file = VaultFile::parse(&fs::read(&vault.path).unwrap()).unwrap();
+        let stored = SecretType::ALL.map(|secret_type| file.contains(host, secret_type));
+        assert_eq!(stored.iter().filter(|stored| **stored).count(), 2);
+        assert!(file.contains(host, SecretType::LoginPassword));
+        assert!(file.contains(host, SecretType::SudoPassword));
+        assert!(vault.draft().is_none());
+    }
+
+    #[tokio::test]
+    async fn isian_form_yang_ditutup_tidak_pindah_ke_host_lain() {
+        let fixture = Fixture::imported(&[MASTER], IDLE_LOCK).await;
+        let VaultPrompter { vault, manual } = &fixture.prompter;
+        let (old, new, host) = (Uuid::from_u128(1), Uuid::from_u128(2), OTHER);
+        let fill = |draft, kind| vault.fill_draft(draft, kind, manual);
+
+        fill(old, SecretKind::Login).await.unwrap();
+        assert!(vault.store_draft(new, host, "Web", manual).await.unwrap());
+        fill(new, SecretKind::Sudo).await.unwrap();
+        vault.discard_draft(old, None);
+        assert!(vault.store_draft(new, host, "Web", manual).await.unwrap());
+
+        let file = vault.file().await.unwrap().unwrap();
+        assert!(!file.contains(host, SecretType::LoginPassword));
+        assert!(file.contains(host, SecretType::SudoPassword));
+
+        fill(new, SecretKind::Login).await.unwrap();
+        vault.discard_draft(new, None);
+        assert!(vault.draft().is_none());
+    }
+
+    #[tokio::test]
+    async fn batal_membuka_vault_membuang_isian_host_baru() {
+        let fixture = Fixture::imported(&[], IDLE_LOCK).await;
+        let VaultPrompter { vault, manual } = &fixture.prompter;
+        let filled = vault.fill_draft(OTHER, SecretKind::Login, manual).await;
+        assert!(filled.unwrap());
+
+        assert!(
+            !vault
+                .store_draft(OTHER, OTHER, "Web", manual)
+                .await
+                .unwrap()
+        );
+
+        assert!(vault.draft().is_none());
+        assert_eq!(fs::read(&vault.path).unwrap(), JAVA);
+    }
+
+    #[tokio::test]
+    async fn vault_dibuat_saat_secret_pertama_disimpan() {
+        let masters = [
+            "pendek",
+            "pendek",
+            "satu-dua-tiga",
+            "beda",
+            "kata sandi",
+            "kata sandi",
+        ];
+        let fixture = Fixture::new(&masters, IDLE_LOCK);
+
+        fixture.store(STORED, SecretType::SudoPassword).await;
+
+        assert_eq!(
+            fixture.asked(),
+            [
+                "secret: uji",
+                "buat",
+                "baru: ",
+                "baru: Master password minimal 8 karakter.",
+                "baru: Kedua isian tidak sama.",
+            ]
+        );
+        let file = VaultFile::parse(&fs::read(&fixture.prompter.vault.path).unwrap()).unwrap();
+        assert!(file.contains(STORED, SecretType::SudoPassword));
+        assert!(file.unlock(&Secret::new(b"kata sandi".to_vec())).is_ok());
+    }
+
+    #[tokio::test]
+    async fn secret_host_yang_dihapus_ikut_hilang_tanpa_membuka_vault() {
+        let fixture = Fixture::imported(&[], IDLE_LOCK).await;
+        let vault = &fixture.prompter.vault;
+
+        vault.forget_host(STORED).await.unwrap();
+
+        let file = vault.file().await.unwrap().unwrap();
+        let left: Vec<_> = file.entries().collect();
+        assert_eq!(left, [(OTHER, SecretType::RootPassword)]);
+        assert!(fixture.asked().is_empty());
+    }
+
+    #[tokio::test]
+    async fn ingat_di_pc_ini_membuka_vault_tanpa_master_password() {
+        let fixture = Fixture::imported(&[MASTER], IDLE_LOCK).await;
+        fixture.remember(true).await;
+        fixture.asked();
+
+        // Seperti terkunci otomatis atau aplikasi dibuka ulang.
+        fixture.prompter.vault.access().opened = None;
+        assert_eq!(fixture.password(STORED, 1).await, b"login-palsu");
+        assert!(fixture.asked().is_empty());
+
+        fixture.remember(false).await;
+        fixture.prompter.vault.access().opened = None;
+        fixture.password(STORED, 1).await;
+        assert_eq!(fixture.asked()[0], "master 1: memakai password dev@h");
+    }
+
+    #[tokio::test]
+    async fn kunci_manual_tidak_dibuka_key_os_sampai_user_memintanya() {
+        let fixture = Fixture::imported(&[MASTER], IDLE_LOCK).await;
+        let vault = &fixture.prompter.vault;
+        fixture.remember(true).await;
+        vault.lock().await;
+        fixture.asked();
+
+        assert_eq!(fixture.password(STORED, 1).await, b"manual");
+        assert_eq!(
+            fixture.asked(),
+            ["master 1: memakai password dev@h", "password 1"]
+        );
+        assert!(vault.status().locked_by_user);
+
+        vault.unlock(&fixture.prompter.manual).await.unwrap();
+        assert_eq!(fixture.password(STORED, 1).await, b"login-palsu");
+        assert!(fixture.asked().is_empty());
+        assert!(!vault.status().locked_by_user);
+    }
+
+    #[tokio::test]
+    async fn key_os_milik_vault_lain_tidak_dipakai() {
+        let fixture = Fixture::imported(&[MASTER], IDLE_LOCK).await;
+        fs::write(fixture.prompter.vault.os_key_path(), [7; 32]).unwrap();
+
+        assert_eq!(fixture.password(STORED, 1).await, b"login-palsu");
+
+        assert_eq!(fixture.asked(), ["master 1: memakai password dev@h"]);
+    }
+
+    #[tokio::test]
+    async fn impor_vault_lain_mematikan_ingat_di_pc_ini() {
+        let mut fixture = Fixture::imported(&[MASTER], IDLE_LOCK).await;
+        fixture.remember(true).await;
+        fixture.store(OTHER, SecretType::SudoPassword).await;
+        fixture.prompter.manual.replace = true;
+
+        assert_eq!(fixture.import().await.unwrap(), VaultImport::Imported);
+
+        assert!(!fixture.prompter.vault.status().remembered);
     }
 }

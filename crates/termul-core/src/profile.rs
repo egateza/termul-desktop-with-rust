@@ -7,6 +7,7 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
+use serde::de::IgnoredAny;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
@@ -15,6 +16,9 @@ use crate::files::write_atomic;
 
 const VERSION: u32 = 1;
 const MAX_JUMPS: usize = 4;
+/// Sama dengan versi Java.
+const MAX_RECENT: usize = 5;
+const MAX_GROUP_NAME: usize = 64;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -92,10 +96,22 @@ pub enum ProfileError {
     UsedAsJump(String),
     #[error("Host tidak ditemukan")]
     NotFound,
+    #[error("Id host sudah dipakai")]
+    IdTaken,
+    #[error("Grup tidak ditemukan")]
+    GroupNotFound,
+    #[error("Grup dengan nama itu sudah ada")]
+    GroupExists,
+    #[error("Nama grup tidak boleh berisi / atau \\")]
+    GroupSeparator,
+    #[error("Nama grup paling panjang {MAX_GROUP_NAME} karakter")]
+    GroupTooLong,
     #[error("Daftar host gagal dibaca: {0}")]
     Read(#[source] io::Error),
     #[error("Isi daftar host rusak: {0}")]
     Corrupt(String),
+    #[error("Bukan file profil TermUL")]
+    NotProfiles,
     #[error("Daftar host berasal dari versi aplikasi yang lebih baru")]
     NewerVersion,
     #[error("Daftar host gagal disimpan: {0}")]
@@ -169,6 +185,29 @@ fn normalize_group(group: &str) -> String {
         .join("/")
 }
 
+fn checked_group(group: &str) -> Result<String, ProfileError> {
+    let group = normalize_group(group);
+    if group.contains(char::is_control) {
+        return Err(ProfileError::InvalidText("Nama grup"));
+    }
+    let too_long = |name: &str| name.chars().count() > MAX_GROUP_NAME;
+    if group.split('/').any(too_long) {
+        return Err(ProfileError::GroupTooLong);
+    }
+    Ok(group)
+}
+
+/// Kosong untuk grup teratas.
+fn parent(group: &str) -> &str {
+    group.rsplit_once('/').map_or("", |(parent, _)| parent)
+}
+
+/// Grup itu sendiri atau salah satu subgrupnya.
+fn is_within(group: &str, ancestor: &str) -> bool {
+    let rest = group.strip_prefix(ancestor);
+    rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Profiles {
@@ -206,11 +245,54 @@ impl Default for Profiles {
     }
 }
 
-/// Grup yang berisi host, sesuai urutan tampil.
+/// Grup beserta host yang tepat di dalamnya, sesuai urutan tampil.
 #[derive(Debug, PartialEq)]
-pub struct HostGroup<'a> {
-    pub name: &'a str,
-    pub hosts: Vec<&'a HostProfile>,
+pub struct HostGroup {
+    pub name: String,
+    pub hosts: Vec<HostProfile>,
+}
+
+/// Perubahan dari pengelola host, selain menyimpan dan menghapus host.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum Change {
+    SetFavorite {
+        id: Uuid,
+        favorite: bool,
+    },
+    /// Salinan tepat di bawah aslinya. Favorit dan secret tidak ikut.
+    Duplicate {
+        id: Uuid,
+        copy: Uuid,
+        name: String,
+    },
+    /// `group` kosong berarti tanpa grup.
+    MoveHosts {
+        ids: Vec<Uuid>,
+        group: String,
+    },
+    /// Urutan baru untuk host di satu grup.
+    OrderHosts {
+        ids: Vec<Uuid>,
+    },
+    /// `group` boleh berupa path, misalnya `Produksi/Backend`.
+    AddGroup {
+        group: String,
+    },
+    /// `name` hanya bagian terakhir dari path.
+    RenameGroup {
+        group: String,
+        name: String,
+    },
+    /// Beserta subgrupnya. Host di dalamnya menjadi tanpa grup.
+    DeleteGroup {
+        group: String,
+    },
+    /// Satu langkah di antara grup yang seinduk.
+    ShiftGroup {
+        group: String,
+        up: bool,
+    },
 }
 
 /// Hasil impor untuk ditampilkan ke user.
@@ -246,10 +328,14 @@ impl Profiles {
         self.profiles.iter().find(|profile| profile.id == id)
     }
 
+    pub fn get(&self, id: Uuid) -> Result<&HostProfile, ProfileError> {
+        self.find(id).ok_or(ProfileError::NotFound)
+    }
+
     /// Host itu sendiri, diikuti jump host-nya dari yang terdekat ke tujuan. Jump host yang hilang adalah error, bukan
     /// alasan untuk menyambung langsung.
     pub fn route(&self, id: Uuid) -> Result<Vec<&HostProfile>, ProfileError> {
-        let mut route = vec![self.find(id).ok_or(ProfileError::NotFound)?];
+        let mut route = vec![self.get(id)?];
         while let Some(next) = route.last().and_then(|profile| profile.jump_host_id) {
             if route.len() > MAX_JUMPS || route.iter().any(|profile| profile.id == next) {
                 return Err(ProfileError::JumpLoop);
@@ -259,19 +345,54 @@ impl Profiles {
         Ok(route)
     }
 
-    /// Urutan grup dan host yang diatur user didahulukan, sisanya urut abjad.
-    pub fn grouped(&self) -> Vec<HostGroup<'_>> {
-        let mut names: Vec<&str> = self.profiles.iter().map(|p| p.group.as_str()).collect();
+    pub fn favorites(&self) -> &[Uuid] {
+        &self.favorites
+    }
+
+    /// Yang terakhir dipakai di depan.
+    pub fn recent(&self) -> &[Uuid] {
+        &self.recent
+    }
+
+    /// Semua grup, termasuk yang kosong dan induk yang hanya berisi subgrup.
+    fn all_groups(&self) -> Vec<String> {
+        let mut names = BTreeSet::new();
+        let used = self.profiles.iter().map(|p| &p.group);
+        for group in used.chain(&self.groups) {
+            let group = normalize_group(group);
+            names.extend(
+                group
+                    .match_indices('/')
+                    .map(|(end, _)| group[..end].to_owned()),
+            );
+            if !group.is_empty() {
+                names.insert(group);
+            }
+        }
+        let mut names: Vec<_> = names.into_iter().collect();
         names.sort_by(|a, b| self.compare_groups(a, b));
-        names.dedup();
+        names
+    }
+
+    /// Semua grup, didahului host tanpa grup kalau ada. Urutan dari user didahulukan, sisanya urut abjad.
+    pub fn grouped(&self) -> Vec<HostGroup> {
+        let mut names = self.all_groups();
+        if self.profiles.iter().any(|p| p.group.is_empty()) {
+            names.insert(0, String::new());
+        }
         names
             .into_iter()
             .map(|name| {
-                let mut hosts: Vec<_> = self.profiles.iter().filter(|p| p.group == name).collect();
-                hosts.sort_by_key(|p| (rank(&self.profile_order, &p.id), p.name.to_lowercase()));
+                let hosts = self.hosts_in(&name).into_iter().cloned().collect();
                 HostGroup { name, hosts }
             })
             .collect()
+    }
+
+    fn hosts_in(&self, group: &str) -> Vec<&HostProfile> {
+        let mut hosts: Vec<_> = self.profiles.iter().filter(|p| p.group == group).collect();
+        hosts.sort_by_key(|p| (rank(&self.profile_order, &p.id), p.name.to_lowercase()));
+        hosts
     }
 
     /// Dibandingkan per bagian path, sehingga induk selalu sebelum anaknya.
@@ -313,30 +434,200 @@ impl Profiles {
         Ok(())
     }
 
-    /// Ditolak selama masih dipakai sebagai jump host. Versi Java mengubah pemakainya menjadi koneksi langsung, yang
-    /// bisa menyambung lewat jaringan yang tidak dimaksud user.
-    pub fn delete(&mut self, id: Uuid) -> Result<(), ProfileError> {
-        let users = self.profiles.iter().filter(|p| p.jump_host_id == Some(id));
+    /// Menghapus semuanya, atau tidak satu pun. Ditolak selama masih dipakai sebagai jump host oleh host lain. Versi Java
+    /// mengubah pemakainya menjadi koneksi langsung, yang bisa menyambung lewat jaringan yang tidak dimaksud user.
+    pub fn delete(&mut self, ids: &[Uuid]) -> Result<(), ProfileError> {
+        let users = self.profiles.iter().filter(|p| {
+            !ids.contains(&p.id) && p.jump_host_id.is_some_and(|jump| ids.contains(&jump))
+        });
         let users: Vec<_> = users.map(|p| p.name.as_str()).collect();
         if !users.is_empty() {
             return Err(ProfileError::UsedAsJump(users.join(", ")));
         }
-        self.profiles.retain(|p| p.id != id);
-        for ids in [
+        self.profiles.retain(|p| !ids.contains(&p.id));
+        for list in [
             &mut self.favorites,
             &mut self.recent,
             &mut self.profile_order,
         ] {
-            ids.retain(|other| *other != id);
+            list.retain(|id| !ids.contains(id));
         }
         Ok(())
     }
 
+    pub fn mark_used(&mut self, id: Uuid) {
+        if self.find(id).is_some() {
+            self.recent.retain(|other| *other != id);
+            self.recent.insert(0, id);
+            self.recent.truncate(MAX_RECENT);
+        }
+    }
+
+    pub fn apply(&mut self, change: Change) -> Result<(), ProfileError> {
+        match change {
+            Change::SetFavorite { id, favorite } => {
+                self.get(id)?;
+                self.favorites.retain(|other| *other != id);
+                if favorite {
+                    self.favorites.push(id);
+                }
+            }
+            Change::Duplicate { id, copy, name } => self.duplicate(id, copy, &name)?,
+            Change::MoveHosts { ids, group } => {
+                let group = checked_group(&group)?;
+                for host in &mut self.profiles {
+                    if ids.contains(&host.id) {
+                        host.group.clone_from(&group);
+                    }
+                }
+            }
+            Change::OrderHosts { ids } => {
+                for id in &ids {
+                    self.get(*id)?;
+                }
+                put_last(&mut self.profile_order, ids);
+            }
+            Change::AddGroup { group } => {
+                let group = checked_group(&group)?;
+                if group.is_empty() {
+                    return Err(ProfileError::Missing("Nama grup"));
+                }
+                if self.has_group(&group, None) {
+                    return Err(ProfileError::GroupExists);
+                }
+                self.groups.insert(group);
+            }
+            Change::RenameGroup { group, name } => self.rename_group(&group, &name)?,
+            Change::DeleteGroup { group } => {
+                self.existing_group(&group)?;
+                for host in &mut self.profiles {
+                    if is_within(&host.group, &group) {
+                        host.group.clear();
+                    }
+                }
+                self.groups.retain(|other| !is_within(other, &group));
+                self.group_order.retain(|other| !is_within(other, &group));
+            }
+            Change::ShiftGroup { group, up } => {
+                self.existing_group(&group)?;
+                let mut siblings = self.all_groups();
+                siblings.retain(|other| parent(other) == parent(&group));
+                let from = rank(&siblings, &group);
+                let to = if up {
+                    from.checked_sub(1)
+                } else {
+                    Some(from + 1)
+                };
+                if let Some(to) = to.filter(|to| *to < siblings.len()) {
+                    siblings.swap(from, to);
+                    put_last(&mut self.group_order, siblings);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn duplicate(&mut self, id: Uuid, copy: Uuid, name: &str) -> Result<(), ProfileError> {
+        if self.find(copy).is_some() {
+            return Err(ProfileError::IdTaken);
+        }
+        let mut host = self.get(id)?.clone();
+        host.id = copy;
+        host.name = required(name, "Nama")?;
+        // Urutan yang sekarang tampil dikunci dulu, supaya host lain tidak bergeser.
+        let mut order: Vec<_> = self.hosts_in(&host.group).iter().map(|p| p.id).collect();
+        order.insert(rank(&order, &id) + 1, copy);
+        self.profiles.push(host);
+        put_last(&mut self.profile_order, order);
+        Ok(())
+    }
+
+    fn rename_group(&mut self, group: &str, name: &str) -> Result<(), ProfileError> {
+        self.existing_group(group)?;
+        let name = required(name, "Nama grup")?;
+        if name.contains(['/', '\\']) {
+            return Err(ProfileError::GroupSeparator);
+        }
+        let renamed = checked_group(&match parent(group) {
+            "" => name,
+            parent => format!("{parent}/{name}"),
+        })?;
+        if self.has_group(&renamed, Some(group)) {
+            return Err(ProfileError::GroupExists);
+        }
+        // Grup yang hanya dikenal dari isinya tetap ada.
+        self.groups.insert(group.to_owned());
+        let rename = |path: &str| match path.strip_prefix(group) {
+            Some(rest) if is_within(path, group) => format!("{renamed}{rest}"),
+            _ => path.to_owned(),
+        };
+        self.groups = self.groups.iter().map(|path| rename(path)).collect();
+        for path in &mut self.group_order {
+            *path = rename(path);
+        }
+        for host in &mut self.profiles {
+            host.group = rename(&host.group);
+        }
+        Ok(())
+    }
+
+    fn existing_group(&self, group: &str) -> Result<(), ProfileError> {
+        if self.all_groups().iter().any(|other| other == group) {
+            Ok(())
+        } else {
+            Err(ProfileError::GroupNotFound)
+        }
+    }
+
+    /// Tanpa membedakan huruf besar, karena dua grup yang hanya beda di situ mudah tertukar.
+    fn has_group(&self, group: &str, except: Option<&str>) -> bool {
+        let group = group.to_lowercase();
+        let mut others = self.all_groups().into_iter();
+        others.any(|other| Some(other.as_str()) != except && other.to_lowercase() == group)
+    }
+
     /// Menambahkan isi `profiles.json` versi Java. Host yang sudah ada di sini tidak diubah, jadi aman diulang.
     pub fn import(&mut self, java: &[u8]) -> Result<ImportReport, ProfileError> {
-        let java = Self::parse(java)?;
+        Ok(self.merge(Self::parse(java)?))
+    }
+
+    /// Menambahkan isi file pilihan user: hasil Ekspor versi Java, atau sebuah `profiles.json`. Host yang sudah ada di
+    /// sini tidak diubah.
+    pub fn import_file(&mut self, file: &[u8]) -> Result<ImportReport, ProfileError> {
+        /// Yang berbeda dari `profiles.json`: file Ekspor menyebut grupnya `folders`, sudah terurut.
+        #[derive(Deserialize)]
+        struct Exported {
+            #[serde(rename = "profiles")]
+            _profiles: Vec<IgnoredAny>,
+            #[serde(default, deserialize_with = "or_default")]
+            folders: Vec<String>,
+        }
+        let Exported { folders, .. } =
+            serde_json::from_slice(file).map_err(|_| ProfileError::NotProfiles)?;
+        let mut source = Self::parse(file)?;
+
+        // File-nya bisa berasal dari orang lain. Field yang belum dikenal, misalnya auto-sudo, tidak boleh ikut aktif.
+        for profile in source.profiles.iter_mut().filter(|p| !p.is_ftp()) {
+            profile.other.clear();
+        }
+        let checked = |groups: Vec<String>| groups.iter().flat_map(|g| checked_group(g)).collect();
+        source.group_order.splice(..0, folders.iter().cloned());
+        source.group_order = checked(source.group_order);
+        let mut groups: Vec<_> = source.groups.into_iter().chain(folders).collect();
+        groups.retain(|group| !normalize_group(group).is_empty());
+        source.groups = checked(groups).into_iter().collect();
+        source.recent.clear();
+        // Urutan dari file akan mendahului semua yang belum diurutkan user, jadi hanya untuk daftar yang masih kosong.
+        if !self.profiles.is_empty() {
+            source.group_order.clear();
+            source.profile_order.clear();
+        }
+        Ok(self.merge(source))
+    }
+
+    fn merge(&mut self, source: Self) -> ImportReport {
         let mut report = ImportReport::default();
-        for profile in java.profiles {
+        for profile in source.profiles {
             if self.find(profile.id).is_some() {
                 report.existing += 1;
                 continue;
@@ -356,24 +647,30 @@ impl Profiles {
             };
             report.skipped.push(SkippedHost { name, reason });
         }
-        self.groups.extend(java.groups);
-        append_new(&mut self.group_order, java.group_order);
+        self.groups.extend(source.groups);
+        append_new(&mut self.group_order, source.group_order);
         let ids: HashSet<_> = self.profiles.iter().map(|profile| profile.id).collect();
         for (ours, theirs) in [
-            (&mut self.favorites, java.favorites),
-            (&mut self.recent, java.recent),
-            (&mut self.profile_order, java.profile_order),
+            (&mut self.favorites, source.favorites),
+            (&mut self.recent, source.recent),
+            (&mut self.profile_order, source.profile_order),
         ] {
             append_new(ours, theirs);
             ours.retain(|id| ids.contains(id));
         }
-        Ok(report)
+        report
     }
 }
 
 /// Posisi di urutan yang diatur user; yang tidak tercantum menyusul di belakang.
 fn rank<T: PartialEq>(order: &[T], item: &T) -> usize {
     order.iter().position(|o| o == item).unwrap_or(usize::MAX)
+}
+
+/// Hanya urutan di antara `items` yang berubah; posisinya terhadap yang lain tidak berpengaruh.
+fn put_last<T: PartialEq>(order: &mut Vec<T>, items: Vec<T>) {
+    order.retain(|item| !items.contains(item));
+    append_new(order, items);
 }
 
 fn append_new<T: PartialEq>(list: &mut Vec<T>, items: Vec<T>) {
@@ -497,6 +794,61 @@ mod tests {
         assert_eq!(profiles.find(id(1)).unwrap().other["autoSudo"], true);
     }
 
+    /// Bentuk file dari Ekspor versi Java.
+    const EXPORTED: &str = r#"{
+        "version": 1, "folders": ["Zeta", "Alfa/ Dalam", " "], "snippets": null,
+        "profiles": [
+            {"id": "00000000-0000-0000-0000-000000000001", "name": "web", "group": "Zeta", "host": "h", "port": 22,
+             "username": "u", "autoSudo": true},
+            {"id": "00000000-0000-0000-0000-000000000002", "name": "arsip", "group": "", "host": "h", "port": 21,
+             "username": "u", "protocol": "FTP"}],
+        "favorites": ["00000000-0000-0000-0000-000000000001"], "profileOrder": []
+    }"#;
+
+    #[test]
+    fn impor_file_ekspor_membawa_grup_tetapi_tidak_mengaktifkan_auto_sudo() {
+        let mut profiles = Profiles::default();
+
+        let report = profiles.import_file(EXPORTED.as_bytes()).unwrap();
+
+        assert_eq!((report.added, report.skipped.len()), (1, 1));
+        assert!(profiles.find(id(1)).unwrap().other.is_empty());
+        assert_eq!(profiles.favorites, [id(1)]);
+        assert_eq!(group_names(&profiles), ["Zeta", "Alfa", "Alfa/Dalam"]);
+    }
+
+    #[test]
+    fn impor_file_tidak_menggeser_yang_sudah_ada() {
+        let mut profiles = Profiles::default();
+        profiles.save(profile(5, "lama", "Beta")).unwrap();
+
+        profiles.import_file(EXPORTED.as_bytes()).unwrap();
+        let before = profiles.clone();
+        let report = profiles.import_file(EXPORTED.as_bytes()).unwrap();
+
+        assert_eq!(
+            group_names(&profiles),
+            ["Alfa", "Alfa/Dalam", "Beta", "Zeta"]
+        );
+        assert_eq!((report.added, report.existing), (0, 1));
+        assert_eq!(profiles, before);
+    }
+
+    #[test]
+    fn file_lain_ditolak() {
+        for file in [
+            "",
+            "bukan json",
+            "[]",
+            "{}",
+            r#"{"version":1,"profiles":3}"#,
+        ] {
+            let mut profiles = Profiles::default();
+            let result = profiles.import_file(file.as_bytes());
+            assert!(matches!(result, Err(ProfileError::NotProfiles)), "{file}");
+        }
+    }
+
     #[test]
     fn isian_dirapikan_dan_field_lain_tidak_bisa_diisi_dari_luar() {
         let mut profiles = Profiles::default();
@@ -566,11 +918,10 @@ mod tests {
         let mut profiles = with(vec![profile(1, "bastion", ""), user]);
         profiles.favorites = vec![id(2)];
 
-        let refused = profiles.delete(id(1));
+        let refused = profiles.delete(&[id(1)]);
         assert!(matches!(refused, Err(ProfileError::UsedAsJump(names)) if names == "db"));
 
-        profiles.delete(id(2)).unwrap();
-        profiles.delete(id(1)).unwrap();
+        profiles.delete(&[id(1), id(2)]).unwrap();
         assert_eq!(profiles, Profiles::default());
     }
 
@@ -590,10 +941,168 @@ mod tests {
 
         let groups = profiles.grouped();
 
-        let names: Vec<_> = groups.iter().map(|group| group.name).collect();
+        let names: Vec<_> = groups.iter().map(|group| group.name.as_str()).collect();
         assert_eq!(names, ["", "Zeta", "alfa", "alfa/Sub", "Alfa Dua"]);
         let hosts: Vec<_> = groups[1].hosts.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(hosts, ["c", "A", "b"]);
+    }
+
+    fn group_names(profiles: &Profiles) -> Vec<String> {
+        profiles.grouped().into_iter().map(|g| g.name).collect()
+    }
+
+    fn host_names(profiles: &Profiles, group: &str) -> Vec<String> {
+        let hosts = profiles.hosts_in(group);
+        hosts.into_iter().map(|p| p.name.clone()).collect()
+    }
+
+    fn rename(group: &str, name: &str) -> Change {
+        Change::RenameGroup {
+            group: group.to_owned(),
+            name: name.to_owned(),
+        }
+    }
+
+    fn add(group: &str) -> Change {
+        Change::AddGroup {
+            group: group.to_owned(),
+        }
+    }
+
+    #[test]
+    fn grup_kosong_dan_induknya_ikut_tampil() {
+        let mut profiles = with(vec![profile(1, "a", "Klien/A")]);
+
+        profiles.apply(add(r" Arsip \ 2020 ")).unwrap();
+
+        let expected = ["Arsip", "Arsip/2020", "Klien", "Klien/A"];
+        assert_eq!(group_names(&profiles), expected);
+        for taken in ["klien", "Arsip/2020", " "] {
+            assert!(profiles.apply(add(taken)).is_err(), "{taken:?}");
+        }
+        let long = "x".repeat(MAX_GROUP_NAME + 1);
+        let refused = profiles.apply(add(&long));
+        assert!(matches!(refused, Err(ProfileError::GroupTooLong)));
+        assert_eq!(group_names(&profiles), expected);
+    }
+
+    #[test]
+    fn ganti_nama_grup_membawa_isi_subgrup_dan_urutannya() {
+        let mut profiles = with(vec![
+            profile(1, "a", "A"),
+            profile(2, "b", "B/Sub"),
+            profile(3, "c", "Beta"),
+        ]);
+        let shift = Change::ShiftGroup {
+            group: "B".to_owned(),
+            up: true,
+        };
+        profiles.apply(shift).unwrap();
+        assert_eq!(group_names(&profiles), ["B", "B/Sub", "A", "Beta"]);
+
+        profiles.apply(rename("B", " Z ")).unwrap();
+        profiles.apply(rename("Z/Sub", "sub")).unwrap();
+
+        assert_eq!(group_names(&profiles), ["Z", "Z/sub", "A", "Beta"]);
+        assert_eq!(profiles.find(id(2)).unwrap().group, "Z/sub");
+        assert_eq!(profiles.find(id(3)).unwrap().group, "Beta");
+        let before = profiles.clone();
+        for (group, name) in [("Z", "a"), ("Z", "x/y"), ("Z", " "), ("Tidak ada", "x")] {
+            assert!(profiles.apply(rename(group, name)).is_err(), "{name:?}");
+        }
+        assert_eq!(profiles, before);
+    }
+
+    #[test]
+    fn hapus_grup_tidak_menghapus_host() {
+        let mut profiles = with(vec![
+            profile(1, "a", "Lama"),
+            profile(2, "b", "Lama/Sub"),
+            profile(3, "c", "Lama Sekali"),
+        ]);
+        let delete = Change::DeleteGroup {
+            group: "Lama".to_owned(),
+        };
+
+        profiles.apply(delete).unwrap();
+
+        assert_eq!(group_names(&profiles), ["", "Lama Sekali"]);
+        assert_eq!(host_names(&profiles, ""), ["a", "b"]);
+    }
+
+    #[test]
+    fn grup_paling_ujung_tidak_bergeser() {
+        let mut profiles = with(vec![profile(1, "a", "A"), profile(2, "b", "B")]);
+        for (group, up) in [("A", true), ("B", false)] {
+            let group = group.to_owned();
+            profiles.apply(Change::ShiftGroup { group, up }).unwrap();
+        }
+        assert_eq!(group_names(&profiles), ["A", "B"]);
+    }
+
+    #[test]
+    fn urutan_dan_grup_host_bisa_diubah() {
+        let mut profiles = with(vec![
+            profile(1, "a", "G"),
+            profile(2, "b", "G"),
+            profile(3, "c", "G"),
+        ]);
+        let ids = vec![id(3), id(1), id(2)];
+        profiles.apply(Change::OrderHosts { ids }).unwrap();
+        assert_eq!(host_names(&profiles, "G"), ["c", "a", "b"]);
+
+        let change = Change::MoveHosts {
+            ids: vec![id(1), id(3)],
+            group: "Baru/Sub".to_owned(),
+        };
+        profiles.apply(change).unwrap();
+
+        assert_eq!(host_names(&profiles, "G"), ["b"]);
+        assert_eq!(host_names(&profiles, "Baru/Sub"), ["c", "a"]);
+    }
+
+    #[test]
+    fn salinan_ada_di_bawah_aslinya_dan_bukan_favorit() {
+        let mut original = profile(1, "a", "G");
+        original.other.insert("autoSudo".to_owned(), true.into());
+        let mut profiles = with(vec![original, profile(2, "b", "G")]);
+        profiles.favorites = vec![id(1)];
+        let copy = |copy| Change::Duplicate {
+            id: id(1),
+            copy: id(copy),
+            name: "z (salinan)".to_owned(),
+        };
+
+        profiles.apply(copy(3)).unwrap();
+
+        assert_eq!(host_names(&profiles, "G"), ["a", "z (salinan)", "b"]);
+        assert_eq!(profiles.find(id(3)).unwrap().other["autoSudo"], true);
+        assert_eq!(profiles.favorites, [id(1)]);
+        assert!(matches!(
+            profiles.apply(copy(2)),
+            Err(ProfileError::IdTaken)
+        ));
+    }
+
+    #[test]
+    fn favorit_dan_terakhir_dipakai() {
+        let mut profiles = with((1..=7).map(|n| profile(n, "a", "")).collect());
+        for number in [1, 2, 3, 4, 5, 6, 2, 99] {
+            profiles.mark_used(id(number));
+        }
+        assert_eq!(profiles.recent(), [id(2), id(6), id(5), id(4), id(3)]);
+
+        let favorite = |number, favorite| Change::SetFavorite {
+            id: id(number),
+            favorite,
+        };
+        for change in [favorite(2, true), favorite(1, true), favorite(2, true)] {
+            profiles.apply(change).unwrap();
+        }
+        assert_eq!(profiles.favorites(), [id(1), id(2)]);
+        profiles.apply(favorite(1, false)).unwrap();
+        assert_eq!(profiles.favorites(), [id(2)]);
+        assert!(profiles.apply(favorite(99, true)).is_err());
     }
 
     #[test]

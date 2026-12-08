@@ -7,9 +7,13 @@ use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::window::{Effect, EffectsBuilder};
 use tauri::{App, Manager, State, Theme, WebviewWindow, WindowEvent};
+use termul_core::config::Backdrop;
 #[cfg(windows)]
 use termul_platform::blur;
 use termul_platform::snap::{ButtonBounds, MaxButtonEvent, SnapButton};
+
+use crate::instance::Instance;
+use crate::prompts::window_handle;
 
 /// Kalau UI gagal dimuat, window tetap ditampilkan supaya aplikasi tidak berjalan tanpa terlihat.
 const SHOW_FALLBACK: Duration = Duration::from_secs(5);
@@ -37,15 +41,6 @@ pub enum WindowAction {
     Close,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Backdrop {
-    None,
-    Blur,
-    Acrylic,
-    Mica,
-}
-
 type UiChannel = Arc<Mutex<Option<Channel<WindowUiEvent>>>>;
 
 pub struct WindowUi {
@@ -65,11 +60,16 @@ fn send(channel: &UiChannel, event: WindowUiEvent) {
     }
 }
 
-pub fn setup(app: &App, started: Instant) -> Result<(), Box<dyn std::error::Error>> {
+pub fn setup(
+    app: &App,
+    started: Instant,
+    instance: &Instance,
+) -> Result<(), Box<dyn std::error::Error>> {
     let window = app
         .get_webview_window("main")
         .ok_or("Window utama tidak ditemukan")?;
     let channel = UiChannel::default();
+    instance.mark(window_handle(&window));
 
     let events = Arc::clone(&channel);
     let resized = window.clone();

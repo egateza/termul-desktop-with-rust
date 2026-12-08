@@ -2,7 +2,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
+mod host_test;
 mod hosts;
+mod instance;
 mod logging;
 mod prompts;
 mod ssh;
@@ -13,25 +15,43 @@ mod window;
 use std::sync::Arc;
 use std::time::Instant;
 
+use tauri::Manager;
 use termul_core::AppPaths;
+use termul_core::config::ConfigStore;
 use termul_core::profile::ProfileStore;
 use termul_ssh::KnownHosts;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let started = Instant::now();
     let paths = AppPaths::detect()?;
-    logging::init(&paths.log_dir());
+    // Sebelum file apa pun ditulis, termasuk log.
+    let Some(instance) = instance::Instance::acquire(paths.config_dir())? else {
+        return Ok(());
+    };
+    let app_log = logging::init(&paths.log_dir());
     log::info!("TermUL {} mulai", env!("CARGO_PKG_VERSION"));
     let profiles = Arc::new(ProfileStore::new(paths.profiles_file()));
     let known_hosts = Arc::new(KnownHosts::new(paths.known_hosts_file()));
-    let vault = Arc::new(vault::Vault::new(&paths));
+    let config = Arc::new(ConfigStore::new(paths.config_file()));
+    let vault = Arc::new(vault::Vault::new(
+        &paths,
+        Arc::new(prompts::WindowsKeyProtector),
+    ));
 
     tauri::Builder::default()
-        .manage(themes::Themes::new(&paths))
+        .manage(app_log)
+        .manage(themes::Themes::new(&paths, Arc::clone(&config)))
+        .manage(config)
+        .manage(Arc::clone(&profiles))
         .manage(hosts::Hosts::new(
             &paths,
             Arc::clone(&profiles),
             Arc::clone(&known_hosts),
+        ))
+        .manage(host_test::HostTests::new(
+            Arc::clone(&profiles),
+            Arc::clone(&known_hosts),
+            Arc::clone(&vault),
         ))
         .manage(ssh::Sessions::new(
             profiles,
@@ -41,24 +61,50 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .manage(vault)
         .manage(prompts::NativePrompter::default())
         .manage(paths)
-        .setup(move |app| window::setup(app, started))
+        .setup(move |app| {
+            window::setup(app, started, &instance)?;
+            // Lock-nya harus dipegang selama aplikasi berjalan.
+            app.manage(instance);
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
+            commands::settings_load,
+            commands::settings_save,
+            commands::font_list,
+            logging::log_state,
+            logging::log_open_folder,
             window::window_ready,
             window::window_action,
             window::window_max_button_bounds,
             window::window_backdrop,
             window::window_color_scheme,
+            prompts::dialog_colors,
             themes::theme_state,
             themes::theme_select,
             themes::theme_duplicate,
             hosts::host_list,
+            hosts::host_change,
             hosts::host_save,
             hosts::host_delete,
             hosts::host_import,
+            hosts::host_import_file,
+            hosts::host_java_found,
+            host_test::host_test,
+            host_test::host_test_stop,
             vault::vault_import,
+            vault::vault_state,
+            vault::vault_lock,
+            vault::vault_unlock,
+            vault::vault_remember,
+            vault::secret_list,
+            vault::secret_store,
+            vault::secret_draft,
+            vault::secret_draft_discard,
+            vault::secret_remove,
             ssh::ssh_open,
             ssh::ssh_input,
+            ssh::ssh_inject,
             ssh::ssh_resize,
             ssh::ssh_ack,
             ssh::ssh_close,

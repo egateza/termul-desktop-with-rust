@@ -90,7 +90,7 @@ Setiap bagian bisa diganti sendiri, misalnya `{ "preset": "carbon", "density": "
 | `shadow` | `none`, `soft`, `hard` |
 | `borderWidth` | 0–4 piksel. Mulai 2, garisnya juga tampil di tombol `solid` |
 | `weight` | `normal`, `medium`, `bold` |
-| `font` | Nama satu font yang terpasang di PC. Tidak mengubah font terminal |
+| `font` | Nama satu font yang terpasang di PC. Tidak mengubah font terminal, dan kalah dari font window yang dipilih di Pengaturan |
 
 Tema dengan `id` yang sama dengan tema bawaan akan menggantikannya. Hapus filenya untuk mengembalikan tema bawaan.
 

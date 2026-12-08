@@ -1,13 +1,17 @@
 //! Pertanyaan selama menyambung, lewat dialog native. Secret dari sini langsung ke `termul-ssh`, tanpa webview.
 
-use std::path::Path;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, PoisonError, RwLock};
 
-use tauri::{Theme, WebviewWindow};
+use serde::Deserialize;
+use tauri::{State, WebviewWindow};
 use termul_core::Secret;
-use termul_platform::dialog::{self, DialogError, SecretPrompt};
+use termul_platform::dialog::{self, DialogError, Palette, Rgb, SecretPrompt};
+use termul_platform::dpapi;
+use termul_platform::open_file::{self, FileType};
 use termul_ssh::host_key::HostKeyInfo;
 use termul_ssh::{Answer, Prompter, Target};
+use termul_vault::{KeyProtector, KeyProtectorError};
 use tokio::sync::Mutex;
 
 use crate::vault::VaultDialogs;
@@ -15,7 +19,8 @@ use crate::vault::VaultDialogs;
 #[derive(Clone, Default)]
 pub struct NativePrompter {
     owner: isize,
-    dark: bool,
+    /// Warna dialog dari tema yang sedang dipakai; dikirim UI setiap tema berganti.
+    palette: Arc<RwLock<Palette>>,
     /// Satu dialog pada satu waktu, supaya user tidak mengisi password untuk server yang salah.
     turn: Arc<Mutex<()>>,
 }
@@ -24,7 +29,7 @@ impl NativePrompter {
     pub fn for_window(&self, window: &WebviewWindow) -> Self {
         Self {
             owner: window_handle(window),
-            dark: !matches!(window.theme(), Ok(Theme::Light)),
+            palette: Arc::clone(&self.palette),
             turn: Arc::clone(&self.turn),
         }
     }
@@ -51,15 +56,33 @@ impl NativePrompter {
         }
     }
 
+    pub async fn pick_profile_file(&self) -> Option<PathBuf> {
+        let json = FileType {
+            label: "File profil TermUL (*.json)",
+            pattern: "*.json",
+        };
+        self.show(move |owner| open_file::pick(owner, "Impor profil", json))
+            .await
+    }
+
+    fn palette(&self) -> Palette {
+        *self.palette.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn confirm(&self, title: &'static str, message: String) -> Answer<'_, bool> {
+        let palette = self.palette();
+        Box::pin(self.show(move |owner| dialog::confirm_risky(owner, title, &message, palette)))
+    }
+
     fn ask(&self, title: &'static str, message: String) -> Answer<'_, Option<Secret>> {
-        let dark = self.dark;
+        let palette = self.palette();
         Box::pin(async move {
             let secret = self
                 .show(move |owner| {
                     let prompt = SecretPrompt {
                         title,
                         message: &message,
-                        dark,
+                        palette,
                     };
                     dialog::ask_secret(owner, prompt)
                 })
@@ -78,7 +101,7 @@ impl Prompter for NativePrompter {
             host_key.algorithm,
             host_key.fingerprint,
         );
-        Box::pin(self.show(move |owner| dialog::confirm_risky(owner, "Host baru", &message)))
+        self.confirm("Host baru", message)
     }
 
     fn password<'a>(&'a self, target: &'a Target, attempt: u32) -> Answer<'a, Option<Secret>> {
@@ -115,7 +138,7 @@ impl VaultDialogs for NativePrompter {
         };
         self.ask(
             "Buka vault",
-            format!("{wrong}Master password vault, untuk memakai {purpose}"),
+            format!("{wrong}Master password vault, untuk {purpose}"),
         )
     }
 
@@ -123,7 +146,107 @@ impl VaultDialogs for NativePrompter {
         let message = "Vault versi Java berbeda dengan vault di aplikasi ini.\n\n\
              Ganti vault di aplikasi ini dengan salinan dari versi Java? Password yang hanya ada di vault sekarang akan \
              hilang.";
-        Box::pin(self.show(move |owner| dialog::confirm_risky(owner, "Ganti vault", message)))
+        self.confirm("Ganti vault", message.to_owned())
+    }
+
+    fn create_vault(&self) -> Answer<'_, bool> {
+        let message = "Vault belum ada. Buat vault baru untuk menyimpan password secara terenkripsi?\n\n\
+             Anda akan membuat master password. Master password yang lupa tidak bisa dipulihkan.";
+        self.confirm("Buat vault", message.to_owned())
+    }
+
+    fn new_master_password(&self, problem: Option<String>) -> Answer<'_, Option<Secret>> {
+        let problem = problem.map(|text| text + "\n").unwrap_or_default();
+        self.ask(
+            "Buat vault",
+            format!("{problem}Master password baru, minimal 8 karakter"),
+        )
+    }
+
+    fn repeat_master_password(&self) -> Answer<'_, Option<Secret>> {
+        self.ask("Buat vault", "Ulangi master password baru".to_owned())
+    }
+
+    fn new_secret<'a>(&'a self, label: &'a str) -> Answer<'a, Option<Secret>> {
+        self.ask("Simpan ke vault", format!("Isi {label}"))
+    }
+
+    fn remove_secret<'a>(&'a self, label: &'a str) -> Answer<'a, bool> {
+        self.confirm("Hapus password", format!("Hapus {label} dari vault?"))
+    }
+}
+
+/// Warna tema untuk dialog native, dalam bentuk `#RRGGBB`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DialogColors {
+    dark: bool,
+    background: String,
+    foreground: String,
+    field: String,
+    border: String,
+    accent: String,
+    on_accent: String,
+    danger: String,
+    radius: u8,
+}
+
+impl DialogColors {
+    fn palette(&self) -> Option<Palette> {
+        Some(Palette {
+            dark: self.dark,
+            background: Rgb::parse(&self.background)?,
+            foreground: Rgb::parse(&self.foreground)?,
+            field: Rgb::parse(&self.field)?,
+            border: Rgb::parse(&self.border)?,
+            accent: Rgb::parse(&self.accent)?,
+            on_accent: Rgb::parse(&self.on_accent)?,
+            danger: Rgb::parse(&self.danger)?,
+            radius: self.radius,
+        })
+    }
+}
+
+/// Dialog native mengikuti warna tema. Warna yang membuat teks sulit dibaca diganti warna bawaan, supaya peringatan
+/// keamanan tetap terbaca apa pun yang dikirim webview.
+#[tauri::command]
+pub fn dialog_colors(
+    prompter: State<'_, NativePrompter>,
+    colors: DialogColors,
+) -> Result<(), String> {
+    let palette = colors
+        .palette()
+        .ok_or_else(|| "Warna dialog tidak valid".to_owned())?;
+    let palette = palette.readable().unwrap_or_else(|fallback| {
+        log::warn!("Warna tema kurang kontras untuk dialog; dialog memakai warna bawaan");
+        fallback
+    });
+    *prompter
+        .palette
+        .write()
+        .unwrap_or_else(PoisonError::into_inner) = palette;
+    Ok(())
+}
+
+/// "Ingat di PC ini" lewat DPAPI: hanya akun Windows ini yang bisa membuka key-nya.
+pub struct WindowsKeyProtector;
+
+impl KeyProtector for WindowsKeyProtector {
+    fn is_available(&self) -> bool {
+        cfg!(windows)
+    }
+
+    fn protect(&self, key: &Secret) -> Result<Vec<u8>, KeyProtectorError> {
+        dpapi::protect(key.expose()).map_err(|_| KeyProtectorError::Failed)
+    }
+
+    fn unprotect(&self, blob: &[u8]) -> Result<Secret, KeyProtectorError> {
+        let key = dpapi::unprotect(blob).map_err(|_| KeyProtectorError::Failed)?;
+        Ok(Secret::from(key))
+    }
+
+    fn blob_suffix(&self) -> &'static str {
+        ".dpapi"
     }
 }
 
@@ -136,11 +259,49 @@ fn retry(attempt: u32) -> &'static str {
 }
 
 #[cfg(windows)]
-fn window_handle(window: &WebviewWindow) -> isize {
+pub fn window_handle(window: &WebviewWindow) -> isize {
     window.hwnd().map_or(0, |hwnd| hwnd.0 as isize)
 }
 
 #[cfg(not(windows))]
-fn window_handle(_window: &WebviewWindow) -> isize {
+pub fn window_handle(_window: &WebviewWindow) -> isize {
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn colors(foreground: &str) -> DialogColors {
+        DialogColors {
+            dark: true,
+            background: "#16181D".to_owned(),
+            foreground: foreground.to_owned(),
+            field: "#16181D".to_owned(),
+            border: "#30343D".to_owned(),
+            accent: "#4B9EFF".to_owned(),
+            on_accent: "#000000".to_owned(),
+            danger: "#F14C4C".to_owned(),
+            radius: 3,
+        }
+    }
+
+    #[test]
+    fn warna_tema_dipakai_dialog() {
+        let palette = colors("#E6E6E6").palette();
+        assert_eq!(palette, Some(Palette::DARK));
+    }
+
+    #[test]
+    fn warna_yang_bukan_hex_ditolak() {
+        assert_eq!(colors("red").palette(), None);
+        assert_eq!(colors("#E6E6E6; x").palette(), None);
+    }
+
+    #[test]
+    fn json_dengan_field_asing_ditolak() {
+        let json = r##"{"dark":true,"background":"#000000","foreground":"#FFFFFF","field":"#000000",
+            "border":"#333333","accent":"#4B9EFF","onAccent":"#000000","danger":"#F14C4C","radius":3,"html":"<b>"}"##;
+        assert!(serde_json::from_str::<DialogColors>(json).is_err());
+    }
 }

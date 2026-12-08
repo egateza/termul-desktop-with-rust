@@ -10,7 +10,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use termul_core::Secret;
-use termul_platform::dialog::{SecretPrompt, ask_secret};
+use termul_platform::dialog::{Palette, SecretPrompt, ask_secret};
 use termul_platform::dpapi;
 use termul_vault::{DataKey, VaultFile};
 
@@ -32,7 +32,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let prompt = SecretPrompt {
         title: "Periksa vault",
         message: "Master password vault versi Java",
-        dark: true,
+        palette: Palette::DARK,
     };
     match ask_secret(0, prompt)? {
         Some(password) => {
