@@ -4,6 +4,8 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
 ## 2026-12-08
 
+- **Perbaikan: installer dan uninstaller Windows memakai ikon bawaan NSIS.** Sekarang memakai ikon TermUL, sama seperti
+  aplikasinya. Installer v0.1.0 yang sudah terbit masih memakai ikon lama.
 - **Repo dibuka untuk umum, dengan README dan script rilis** `tools/release.ps1`. Script itu hanya merilis commit `main`
   yang bersih, sudah di-push, dan lolos CI, lalu menyertakan lisensi pihak ketiga dan hash SHA-256. Path PC pembuat
   (`C:\Users\...` dari pesan panic Rust) dibuang dari exe, dan rilis dibatalkan kalau masih ada. Panduannya di
