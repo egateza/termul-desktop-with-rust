@@ -4,6 +4,10 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
 ## 2026-12-08
 
+- **Repo dibuka untuk umum, dengan README dan script rilis** `tools/release.ps1`. Script itu hanya merilis commit `main`
+  yang bersih, sudah di-push, dan lolos CI, lalu menyertakan lisensi pihak ketiga dan hash SHA-256. Path PC pembuat
+  (`C:\Users\...` dari pesan panic Rust) dibuang dari exe, dan rilis dibatalkan kalau masih ada. Panduannya di
+  `docs/RELEASE.md`. Sebelum dibuka, seluruh riwayat commit diperiksa: tidak ada secret, server, atau IP asli.
 - **Perbaikan: panel di luar terminal tetap tembus walaupun latar window "Tanpa blur".** Panel dibuat 88% pekat supaya
   blur, acrylic, atau mica di belakang window terlihat, tetapi itu juga berlaku tanpa efek latar, sehingga desktop
   terlihat tajam di balik panel. Sekarang panel penuh kalau tanpa efek latar.

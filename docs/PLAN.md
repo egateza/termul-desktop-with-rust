@@ -1,7 +1,7 @@
 # Plan: TermUL versi Rust
 
 - Status: Fase 1 berjalan atas permintaan user (ADR 0001), M1–M5 sebagian besar selesai. Dari syarat "MVP selesai
-  kalau", 4 lolos lewat pengujian otomatis dan 2 sebagian; sisanya menunggu uji user dan pengukuran startup. G1 dan G4
+  kalau", 5 lolos lewat pengujian otomatis dan 2 sebagian; sisanya menunggu uji user. G1 dan G4
   masih menunggu konfirmasi user, dan G1 punya catatan risiko di layar laptop.
   Pekerjaan di luar plan atas permintaan user dicatat di `CHANGELOG.md`: perapian tampilan (ikon, tooltip, form, dropdown,
   dialog native bertema, wordmark), Pengaturan sebagai dialog, impor satu tombol, ekspor profil, kemajuan Tes koneksi,
@@ -246,7 +246,8 @@ Dibuat di Fase 0 bagian B dan sudah diuji ke container. Server staging tetap men
   `CHANGELOG.md`)
 - [x] Cari di terminal (`Ctrl+Shift+F`)
 - [x] Single instance
-- [~] Installer Windows. Sudah bisa dibuat dengan `npx tauri build`; pemasangannya belum dicoba, dan belum bertanda tangan
+- [~] Installer Windows. Dibuat dan diterbitkan dengan `tools/release.ps1` (`docs/RELEASE.md`); pemasangannya belum
+  dicoba, dan belum bertanda tangan
 
 ### MVP selesai kalau
 
@@ -270,7 +271,9 @@ Dibuat di Fase 0 bagian B dan sudah diuji ke container. Server staging tetap men
 - [~] File di `%APPDATA%\TermUL` tidak berubah setelah impor.
   Dengan folder versi Java palsu, isi semua file-nya sama persis sebelum dan sesudah impor (2026-12-08). Folder asli
   menunggu konfirmasi user, karena test tidak boleh membuka data asli
-- [ ] Startup di bawah 2 detik (N1 di requirement lama)
+- [x] Startup di bawah 2 detik (N1 di requirement lama).
+  Build release, 2026-12-08, data palsu 3 host: 0,5 detik dari dijalankan sampai window tampil (5 putaran), dan 0,9 detik
+  saat pertama kali dengan folder WebView2 kosong. Bukan start pertama setelah PC dinyalakan
 
 ### Kalau waktunya meleset
 
@@ -353,7 +356,7 @@ sungguhan. MVP meniru perilaku itu supaya profil lama tetap jalan.
 | D1 | Framework UI | Diputuskan: React | Selesai |
 | D2 | Folder data | Diputuskan: `%APPDATA%\TermUL-Rust` sampai versi Java diarsipkan | Selesai |
 | D3 | Bentuk dialog secret native | Diputuskan: dialog Win32 sendiri (ADR 0003), digambar mengikuti tema (ADR 0008) | Selesai |
-| D4 | Lisensi dan visibilitas repo | Privat dulu | Sebelum rilis pertama |
+| D4 | Lisensi dan visibilitas repo | Diputuskan user 2026-12-08: publik, lisensi MIT | Selesai |
 
 ## Langkah berikutnya
 
@@ -364,7 +367,8 @@ Pemeriksaan otomatis syarat MVP sudah dijalankan 2026-12-08 (hasilnya di bagian 
 2. User: coba skenario SSH lain di server staging: key, keyboard-interactive, dan jump host (G4).
 3. User: coba hotkey sudo/root di server staging, lalu pasang lewat installer.
    Sekalian lihat tampilan baru (ikon, form, dropdown, dialog password) di tema yang dipakai sehari-hari.
-4. Ukur ulang RAM dan startup, karena vault, profil, dan fitur tampilan sudah bertambah.
+4. Ukur ulang RAM dengan 1 dan 5 tab SSH. Tanpa tab sudah diukur 2026-12-08: 94–106 MB (prototipe 100–103 MB, versi Java
+   174 MB).
 5. User: pastikan isi `%APPDATA%\TermUL` asli tidak berubah setelah impor dari aplikasi (syarat MVP terakhir yang
    menyangkut data asli).
 6. Masa uji pakai 5 hari kerja.
