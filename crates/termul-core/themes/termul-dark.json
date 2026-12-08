@@ -2,12 +2,12 @@
   "id": "termul-dark",
   "name": "TermUL Gelap",
   "base": "dark",
-  "ui": { "accent": "#4B9EFF", "background": "#16181D", "foreground": "#E6E6E6", "selection": "#264F78", "border": "#30343D", "radius": 6 },
+  "ui": { "accent": "#F0B34A", "background": "#0F1316", "foreground": "#E8EEF0", "selection": "#5A4720", "border": "#2A343A", "surface": "#1B1F22", "secondary": "#25282B", "danger": "#F7768E", "radius": 6 },
   "terminal": {
-    "background": "#0C0E12",
-    "foreground": "#E6E6E6",
-    "selection": "#264F78",
-    "cursor": "#E6E6E6",
-    "ansi": ["#000000", "#CD3131", "#0DBC79", "#E5E510", "#2472C8", "#BC3FBC", "#11A8CD", "#E5E5E5", "#666666", "#F14C4C", "#23D18B", "#F5F543", "#3B8EEA", "#D670D6", "#29B8DB", "#FFFFFF"]
+    "background": "#0A0E10",
+    "foreground": "#C9D4D9",
+    "selection": "#2C4F6B",
+    "cursor": "#C9D4D9",
+    "ansi": ["#1E262B", "#FF7F70", "#5ED3A6", "#F0B34A", "#6CB4FF", "#D49BF0", "#9BD4F5", "#C5D0D5", "#5C6A71", "#FFB3A9", "#8CE6C4", "#FFD08A", "#9CCBFF", "#E6C2F7", "#DFF2FC", "#E8EEF0"]
   }
 }

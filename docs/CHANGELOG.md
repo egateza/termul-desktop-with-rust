@@ -8,6 +8,10 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
   yang bersih, sudah di-push, dan lolos CI, lalu menyertakan lisensi pihak ketiga dan hash SHA-256. Path PC pembuat
   (`C:\Users\...` dari pesan panic Rust) dibuang dari exe, dan rilis dibatalkan kalau masih ada. Panduannya di
   `docs/RELEASE.md`. Sebelum dibuka, seluruh riwayat commit diperiksa: tidak ada secret, server, atau IP asli.
+- **Perbaikan: warna tema TermUL Gelap belum sama dengan versi Java.** Warna UI, terminal, dan 16 warna ANSI sekarang
+  sama dengan tema "TermUL" yang dipakai user di versi Java: latar `#0F1316` dengan aksen kuning `#F0B34A`. Warna kolom
+  isian yang tidak ada di file temanya mengikuti hasil hitungan FlatLaf, dan warna bahaya mengikuti dialog versi Java.
+  Tema lain tidak berubah.
 - **Perbaikan: panel di luar terminal tetap tembus walaupun latar window "Tanpa blur".** Panel dibuat 88% pekat supaya
   blur, acrylic, atau mica di belakang window terlihat, tetapi itu juga berlaku tanpa efek latar, sehingga desktop
   terlihat tajam di balik panel. Sekarang panel penuh kalau tanpa efek latar.

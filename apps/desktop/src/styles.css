@@ -3,19 +3,19 @@
  * Nilai di :root dipakai kalau tema gagal dimuat.
  */
 :root {
-  --accent: #4b9eff;
+  --accent: #f0b34a;
   --on-accent: #000000;
-  --background: #16181d;
-  --foreground: #e6e6e6;
-  --selection: #264f78;
-  --on-selection: #ffffff;
-  --border: #30343d;
-  --surface: #16181d;
-  --secondary: #30343d;
-  --on-secondary: #ffffff;
-  --danger: #f14c4c;
+  --background: #0f1316;
+  --foreground: #e8eef0;
+  --selection: #5a4720;
+  --on-selection: #e8eef0;
+  --border: #2a343a;
+  --surface: #1b1f22;
+  --secondary: #25282b;
+  --on-secondary: #e8eef0;
+  --danger: #f7768e;
   --on-danger: #000000;
-  --terminal-background: #0c0e12;
+  --terminal-background: #0a0e10;
 
   --radius: 6px;
   --border-width: 1px;
