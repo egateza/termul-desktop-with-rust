@@ -16,7 +16,7 @@ use termul_core::profile::{self, HostProfile, ProfileError, ProfileStore, Profil
 use termul_ssh::{
     AuthMethod, KnownHosts, PtySize, ShellEvent, ShellInput, ShellOutput, SshError, Target, connect,
 };
-use tokio::sync::{Semaphore, mpsc};
+use tokio::sync::{Semaphore, mpsc, oneshot};
 use tokio::task::spawn_blocking;
 use tokio::time::{Instant, timeout_at};
 use uuid::Uuid;
@@ -127,8 +127,10 @@ impl Screen {
 }
 
 struct Tab {
-    /// Task tab berhenti saat sender ini di-drop.
     input: mpsc::Sender<Input>,
+    /// Task tab berhenti saat sender ini di-drop. Terpisah dari `input`, karena task yang sedang menunggu server menerima
+    /// input tidak membaca antreannya.
+    _open: oneshot::Sender<()>,
     screen: Arc<Screen>,
 }
 
@@ -192,6 +194,7 @@ pub fn ssh_open(
     on_state: Channel<TabState>,
 ) -> Result<(), String> {
     let (sender, receiver) = mpsc::channel(MAX_QUEUED_INPUT);
+    let (open, closed) = oneshot::channel();
     let screen = Arc::new(Screen::new(on_output));
     {
         let mut tabs = sessions.lock();
@@ -200,6 +203,7 @@ pub fn ssh_open(
         }
         let tab = Tab {
             input: sender,
+            _open: open,
             screen: Arc::clone(&screen),
         };
         if let Some(previous) = tabs.insert(id, tab) {
@@ -225,7 +229,7 @@ pub fn ssh_open(
                     state: &on_state,
                 };
                 let (level, color, text) =
-                    match session.run(receiver, &known_hosts, &prompter).await {
+                    match session.run(receiver, closed, &known_hosts, &prompter).await {
                         Ok(None) => (Level::Info, 36, "Koneksi ditutup".to_owned()),
                         Ok(Some(code)) => (Level::Info, 36, format!("Shell selesai ({code})")),
                         Err(error) => (Level::Warn, 31, error.to_string()),
@@ -289,6 +293,7 @@ impl Session<'_> {
     async fn run(
         mut self,
         mut input: mpsc::Receiver<Input>,
+        closed: oneshot::Receiver<()>,
         known_hosts: &Arc<KnownHosts>,
         prompter: &VaultPrompter<NativePrompter>,
     ) -> Result<Option<u32>, SshError> {
@@ -314,6 +319,7 @@ impl Session<'_> {
         let exit = tokio::select! {
             exit = self.pump_output(&mut output) => exit,
             result = pump_input(&mut input, &shell_input) => result.map(|()| None),
+            _ = closed => Ok(None),
         };
         connection.close().await;
         exit

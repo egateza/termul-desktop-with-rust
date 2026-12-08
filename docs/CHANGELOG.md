@@ -2,6 +2,12 @@
 
 Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
+## 2026-12-08
+
+- **Perbaikan: sesi SSH tertinggal saat tab ditutup ketika server tidak membaca input**, misalnya setelah paste beberapa MB
+  ke program yang tidak membacanya. Task tab tertahan di pengiriman input dan tidak melihat tab ditutup. Sekarang penutupan
+  punya sinyal sendiri. Diuji lewat aplikasi ke container; belum ada test otomatis di repo untuk keadaan ini.
+
 ## 2026-12-07
 
 - **Tema mengatur bentuk komponen, bukan hanya warna.** Bentuk tab, tombol, kolom, kerapatan, bayangan, garis, dan font bisa
