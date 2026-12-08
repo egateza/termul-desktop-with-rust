@@ -9,6 +9,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "terminal_image_pick",
         "log_state",
         "log_open_folder",
+        "update_check",
+        "update_open_page",
         "window_ready",
         "window_action",
         "window_max_button_bounds",

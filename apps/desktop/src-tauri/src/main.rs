@@ -10,6 +10,7 @@ mod logging;
 mod prompts;
 mod ssh;
 mod themes;
+mod updates;
 mod vault;
 mod window;
 
@@ -41,6 +42,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     tauri::Builder::default()
         .manage(app_log)
+        .manage(updates::RunningVersion::record(&config))
         .manage(themes::Themes::new(&paths, Arc::clone(&config)))
         .manage(config)
         .manage(Arc::clone(&profiles))
@@ -77,6 +79,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             background::terminal_image_pick,
             logging::log_state,
             logging::log_open_folder,
+            updates::update_check,
+            updates::update_open_page,
             window::window_ready,
             window::window_action,
             window::window_max_button_bounds,

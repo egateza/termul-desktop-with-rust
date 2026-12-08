@@ -10,18 +10,23 @@ use termul_core::AppPaths;
 use termul_core::config::{ConfigStore, Settings, font_name};
 use termul_platform::fonts;
 
+use crate::updates::RunningVersion;
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppInfo {
     version: &'static str,
     config_dir: String,
+    /// Pertama kali dibuka setelah versinya naik.
+    updated: bool,
 }
 
 #[tauri::command]
-pub fn app_info(paths: State<'_, AppPaths>) -> AppInfo {
+pub fn app_info(paths: State<'_, AppPaths>, running: State<'_, RunningVersion>) -> AppInfo {
     AppInfo {
         version: env!("CARGO_PKG_VERSION"),
         config_dir: paths.config_dir().display().to_string(),
+        updated: running.updated,
     }
 }
 

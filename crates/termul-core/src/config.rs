@@ -78,6 +78,8 @@ pub struct Settings {
     pub terminal_image_visibility: u32,
     /// Persen; 0 = tajam.
     pub terminal_image_blur: u32,
+    /// Memeriksa rilis baru di GitHub di latar belakang. Tidak ada yang dipasang sendiri.
+    pub auto_update_check: bool,
 }
 
 impl Default for Settings {
@@ -98,6 +100,7 @@ impl Default for Settings {
             terminal_image_path: String::new(),
             terminal_image_visibility: 40,
             terminal_image_blur: 0,
+            auto_update_check: true,
         }
     }
 }
@@ -126,6 +129,7 @@ impl Settings {
             terminal_image_path: image_path(&self.terminal_image_path),
             terminal_image_visibility: self.terminal_image_visibility.min(100),
             terminal_image_blur: self.terminal_image_blur.min(100),
+            auto_update_check: self.auto_update_check,
         }
     }
 }
@@ -220,6 +224,13 @@ pub struct Config {
     pub theme: Option<String>,
     #[serde(default)]
     pub settings: Settings,
+    /// Versi aplikasi yang terakhir dibuka, untuk menawarkan "Yang baru" setelah diperbarui.
+    #[serde(
+        default,
+        rename = "lastVersion",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub last_version: Option<String>,
     /// Field dari versi aplikasi yang lebih baru; dipertahankan saat disimpan.
     #[serde(flatten)]
     other: Map<String, Value>,
@@ -245,6 +256,10 @@ impl ConfigStore {
             path,
             writing: Mutex::new(()),
         }
+    }
+
+    pub fn exists(&self) -> bool {
+        self.path.exists()
     }
 
     /// Config yang belum ada atau rusak menghasilkan nilai default, supaya aplikasi tetap bisa dibuka.
@@ -322,6 +337,7 @@ mod tests {
             terminal_image_path: "C:\\a.png".into(),
             terminal_image_visibility: 100,
             terminal_image_blur: 100,
+            auto_update_check: true,
         };
         assert_eq!(settings.normalized(), expected);
         assert_eq!(Settings::default().normalized(), Settings::default());

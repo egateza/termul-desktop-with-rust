@@ -30,6 +30,7 @@ import {
 } from "./ipc";
 import { LogPanel } from "./LogPanel";
 import { addNotice, type Notice } from "./notices";
+import { ReleaseDialog } from "./ReleaseDialog";
 import { TerminalView } from "./TerminalView";
 import { TitleBar } from "./TitleBar";
 import { SettingsDialog } from "./SettingsDialog";
@@ -40,6 +41,7 @@ import { SessionToast, Toast } from "./Toast";
 import { TooltipLayer } from "./TooltipLayer";
 import { useSettings } from "./useSettings";
 import { useThemes } from "./useThemes";
+import { useUpdates } from "./useUpdates";
 
 interface Tab {
   id: number;
@@ -54,6 +56,7 @@ export function App() {
   const [maximized, setMaximized] = useState(false);
   const [maxLook, setMaxLook] = useState<MaxButtonLook>("normal");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [releaseDialog, setReleaseDialog] = useState<"update" | "whatsNew" | null>(null);
   const [logOpen, setLogOpen] = useState(false);
   const [vault, setVault] = useState<VaultStatus | null>(null);
   const [list, setList] = useState(NO_HOSTS);
@@ -83,6 +86,8 @@ export function App() {
   const { ready: settingsReady, settings, saved, change: changeSettings } = useSettings(report);
   const terminalImage = useTerminalImage(saved, report);
   const t = messagesFor(settings.language);
+  const updates = useUpdates(settingsReady && settings.autoUpdateCheck, report);
+  const [newest] = updates.releases ?? [];
   const { ready: themeReady, theme, themes, problems, terminal, select, duplicate } = useThemes(report);
 
   useEffect(() => {
@@ -194,6 +199,26 @@ export function App() {
             onDismiss={() => setClosedProblems([...closedProblems.filter((old) => problems.includes(old)), problem])}
           />
         ))}
+      {updates.updated && (
+        <Toast
+          message={t.updates.updated(updates.version)}
+          failed={false}
+          expires={false}
+          onDismiss={updates.dismissUpdated}
+        >
+          <button
+            type="button"
+            className="button"
+            onClick={() => {
+              updates.dismissUpdated();
+              setReleaseDialog("whatsNew");
+            }}
+          >
+            <Icon name="history" />
+            {t.updates.showWhatsNew}
+          </button>
+        </Toast>
+      )}
       {notices.map(({ id, text, failed, keep }) => (
         <Toast
           key={id}
@@ -211,7 +236,19 @@ export function App() {
       <IconPackContext value={settings.icons}>
         <ShortcutsContext value={bindings}>
         <div className="app">
-          <TitleBar maximized={maximized} maxLook={maxLook}>
+          <TitleBar
+            maximized={maximized}
+            maxLook={maxLook}
+            badge={
+              newest &&
+              settings.autoUpdateCheck && (
+                <button type="button" className="update-badge" onClick={() => setReleaseDialog("update")}>
+                  <Icon name="download" size={14} />
+                  {t.updates.badge(newest.version)}
+                </button>
+              )
+            }
+          >
             <nav className="tabs">
               {current.map(({ id, host }) => (
                 <span key={id} className={id === active ? "tab active" : "tab"}>
@@ -338,9 +375,21 @@ export function App() {
               onSettings={changeSettings}
               vault={vault}
               onRemember={(remember) => void rememberVault(remember).catch(report)}
+              updates={updates}
+              onShowUpdate={() => setReleaseDialog("update")}
+              onWhatsNew={() => setReleaseDialog("whatsNew")}
               onError={report}
               toasts={appToasts}
               onClose={() => setSettingsOpen(false)}
+            />
+          )}
+
+          {releaseDialog && (
+            <ReleaseDialog
+              version={updates.version}
+              newer={releaseDialog === "update" ? (updates.releases ?? []) : null}
+              onError={report}
+              onClose={() => setReleaseDialog(null)}
             />
           )}
         </div>

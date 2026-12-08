@@ -4,6 +4,11 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
 ## 2026-12-08
 
+- **Periksa update dan "Yang baru"** (permintaan user, seperti versi Java). Aplikasi memeriksa GitHub Releases 20 detik
+  setelah dibuka lalu setiap 12 jam, dan menampilkan tombol "Update x.y.z" di title bar kalau ada versi baru. Di
+  Pengaturan → Tentang ada pemeriksaan manual, pilihan untuk mematikan yang otomatis, dan catatan rilis. Setelah versinya
+  naik, "Yang baru" ditawarkan sekali; isinya 10 versi terakhir dengan daftar versi di kiri. Tidak ada yang diunduh atau
+  dipasang sendiri; tombolnya membuka halaman rilis di browser (ADR 0010). Dependensi baru: `ureq` dan `semver`.
 - **Perbaikan: installer dan uninstaller Windows memakai ikon bawaan NSIS.** Sekarang memakai ikon TermUL, sama seperti
   aplikasinya. Installer v0.1.0 yang sudah terbit masih memakai ikon lama.
 - **Repo dibuka untuk umum, dengan README dan script rilis** `tools/release.ps1`. Script itu hanya merilis commit `main`

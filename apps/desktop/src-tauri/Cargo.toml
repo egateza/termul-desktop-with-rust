@@ -10,6 +10,7 @@ tauri-build.workspace = true
 
 [dependencies]
 log.workspace = true
+semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tauri.workspace = true
@@ -20,6 +21,7 @@ termul-vault.workspace = true
 thiserror.workspace = true
 time = { workspace = true, features = ["local-offset"] }
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+ureq.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 
 [dev-dependencies]

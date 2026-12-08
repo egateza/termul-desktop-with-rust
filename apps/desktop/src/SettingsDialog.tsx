@@ -18,6 +18,7 @@ import { ShortcutRecorder } from "./ShortcutRecorder";
 import { useShortcut } from "./ShortcutsContext";
 import { GLOBAL_ACTIONS, resolveShortcuts, TERMINAL_ACTIONS } from "./shortcuts";
 import { cssFont, terminalFontFamily, themeFont } from "./theme";
+import type { Updates } from "./useUpdates";
 
 /** Huruf yang sering tertukar, simbol yang sering dipakai di shell, dan garis kotak. */
 const TERMINAL_SAMPLE = "dev@server:~$ ls -la /srv  0O 1lI {}[]|<> -> ─┼─";
@@ -39,6 +40,7 @@ const SECTIONS = [
   { id: "shortcuts", icon: "keyboard" },
   { id: "security", icon: "lock" },
   { id: "general", icon: "settings" },
+  { id: "about", icon: "info" },
 ] as const satisfies readonly { id: string; icon: IconName }[];
 
 type SectionId = (typeof SECTIONS)[number]["id"];
@@ -52,6 +54,9 @@ interface Props {
   onSettings: (change: Partial<Settings>) => void;
   vault: VaultStatus | null;
   onRemember: (remember: boolean) => void;
+  updates: Updates;
+  onShowUpdate: () => void;
+  onWhatsNew: () => void;
   onError: (reason: unknown) => void;
   /** Digambar di dalam dialog, karena semua yang di luar dialog modal tertutup dan tidak bisa diklik. */
   toasts: ReactNode;
@@ -351,6 +356,58 @@ export function SettingsDialog(props: Props) {
     </Row>
   );
 
+  const { version, releases, checking, problem } = props.updates;
+  const [newest] = releases ?? [];
+  const updateState = () => {
+    if (checking) {
+      return t.updates.checking;
+    }
+    if (problem) {
+      return problem;
+    }
+    if (!releases) {
+      return t.updates.notChecked;
+    }
+    return newest ? t.updates.available(newest.version) : t.updates.latest;
+  };
+  const about = (
+    <>
+      <Row title={t.updates.version(version)} hint={updateState()}>
+        {newest && !checking ? (
+          <button type="button" id="show-update" className="button primary" onClick={props.onShowUpdate}>
+            <Icon name="download" />
+            {t.updates.show}
+          </button>
+        ) : (
+          <button
+            type="button"
+            id="check-update"
+            className="button"
+            disabled={checking}
+            onClick={props.updates.check}
+          >
+            <Icon name="refresh" />
+            {t.updates.check}
+          </button>
+        )}
+      </Row>
+      <Row title={t.updates.auto} hint={t.updates.autoHint}>
+        <input
+          id="auto-update"
+          type="checkbox"
+          checked={settings.autoUpdateCheck}
+          onChange={(event) => onSettings({ autoUpdateCheck: event.target.checked })}
+        />
+      </Row>
+      <Row title={t.updates.whatsNew} hint={t.updates.whatsNewHint}>
+        <button type="button" id="whats-new" className="button" onClick={props.onWhatsNew}>
+          <Icon name="history" />
+          {t.updates.showWhatsNew}
+        </button>
+      </Row>
+    </>
+  );
+
   const bindings = resolveShortcuts(settings.shortcuts);
   const shortcutGroups = [
     { title: t.shortcuts.global, actions: GLOBAL_ACTIONS },
@@ -378,7 +435,7 @@ export function SettingsDialog(props: Props) {
     </>
   );
 
-  const content = { appearance, terminal, shortcuts, security, general }[section];
+  const content = { appearance, terminal, shortcuts, security, general, about }[section];
 
   return (
     <dialog

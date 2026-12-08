@@ -300,7 +300,7 @@ Diurutkan dari yang paling mungkin menghalangi pindah. Urutannya ditinjau ulang 
 - [ ] Terminal lokal: PowerShell, cmd, Git Bash, WSL
 - [ ] Port forwarding local, remote, dynamic
 - [ ] Split tab dan snippet
-- [ ] Update aplikasi bertanda tangan
+- [ ] Update aplikasi bertanda tangan. Pemberitahuan versi baru sudah ada (ADR 0010); pemasangannya masih manual
 
 **Selesai kalau:** versi Java tidak dibuka selama 2 minggu. Setelah itu versi Java diarsipkan.
 

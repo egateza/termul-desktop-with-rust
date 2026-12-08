@@ -6,10 +6,32 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 export interface AppInfo {
   version: string;
   configDir: string;
+  /** Pertama kali dibuka setelah versinya naik. */
+  updated: boolean;
 }
 
 export function getAppInfo(): Promise<AppInfo> {
   return invoke<AppInfo>("app_info");
+}
+
+export interface Release {
+  version: string;
+  /** Markdown; lihat `releaseNotes.ts`. */
+  notes: string;
+  /** ISO 8601. */
+  date: string | null;
+  /** Rilis uji (Pre-release di GitHub). */
+  test: boolean;
+}
+
+/** Rilis di GitHub yang lebih baru, terbaru di depan. Kosong = sudah versi terbaru. */
+export function checkUpdate(): Promise<Release[]> {
+  return invoke<Release[]>("update_check");
+}
+
+/** Halaman rilis di browser bawaan. Alamatnya disusun Rust. */
+export function openReleasePage(version: string): Promise<void> {
+  return invoke("update_open_page", { version });
 }
 
 export type MaxButtonLook = "normal" | "hover" | "pressed";
@@ -365,6 +387,8 @@ export interface Settings {
   terminalImageVisibility: number;
   /** Persen; 0 = tajam. */
   terminalImageBlur: number;
+  /** Memeriksa rilis baru di latar belakang. */
+  autoUpdateCheck: boolean;
 }
 
 export type TerminalImageKind = "none" | "file" | "wallpaper";

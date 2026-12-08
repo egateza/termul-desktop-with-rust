@@ -11,7 +11,8 @@ PowerShell 7 (`pwsh`), Rust, Node 24, dan GitHub CLI yang sudah login (`gh auth 
 
 1. Naikkan `version` di `[workspace.package]` dalam `Cargo.toml`, lalu jalankan `cargo check` supaya `Cargo.lock` ikut
    berubah. Nomor yang sudah dirilis tidak dipakai lagi.
-2. Tulis catatan rilis untuk pengguna di `docs/release-notes/v<versi>.md`.
+2. Tulis catatan rilis untuk pengguna di `docs/release-notes/v<versi>.md`. Isinya juga tampil di aplikasi ("Yang baru"),
+   yang hanya mengenal judul, daftar satu tingkat, paragraf, blok kode, tebal, dan `kode`; link tampil sebagai teks.
 3. Coba build tanpa menerbitkan:
    ```powershell
    pwsh tools/release.ps1 -DryRun
@@ -26,7 +27,7 @@ PowerShell 7 (`pwsh`), Rust, Node 24, dan GitHub CLI yang sudah login (`gh auth 
 | Opsi | Fungsi |
 |---|---|
 | `-DryRun` | Build dan periksa saja. Boleh dari kode yang belum di-commit |
-| `-Prerelease` | Rilis uji: ditandai *Pre-release* dan tidak menjadi *Latest* |
+| `-Prerelease` | Rilis uji: ditandai *Pre-release*, tidak menjadi *Latest*, dan tidak ditawarkan ke pemakai rilis biasa |
 | `-Draft` | Belum terlihat orang lain sampai **Publish release** diklik di GitHub |
 
 ## Yang diperiksa script

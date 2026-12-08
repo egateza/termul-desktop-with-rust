@@ -9,6 +9,8 @@ interface Props {
   maximized: boolean;
   maxLook: MaxButtonLook;
   children: ReactNode;
+  /** Di kiri tombol window. */
+  badge: ReactNode;
 }
 
 /** Jeda kedip kursor wordmark, seperti kursor teks Windows. */
@@ -41,7 +43,7 @@ function useBlink(): boolean {
 }
 
 /** Area kosongnya menyeret window lewat CSS `app-region: drag`, jadi dobel klik dan menu sistem ditangani Windows. */
-export function TitleBar({ maximized, maxLook, children }: Props) {
+export function TitleBar({ maximized, maxLook, children, badge }: Props) {
   const t = useMessages();
   const maxButton = useRef<HTMLButtonElement>(null);
   const cursorOn = useBlink();
@@ -93,6 +95,7 @@ export function TitleBar({ maximized, maxLook, children }: Props) {
         </span>
       </span>
       {children}
+      {badge}
       <div className="window-buttons">
         <button type="button" aria-label={t.app.minimize} onClick={() => void windowAction("minimize")}>
           {""}

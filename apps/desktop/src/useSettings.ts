@@ -22,6 +22,7 @@ const DEFAULTS: Settings = {
   terminalImagePath: "",
   terminalImageVisibility: 40,
   terminalImageBlur: 0,
+  autoUpdateCheck: true,
 };
 
 export function useSettings(report: (reason: unknown) => void) {

@@ -34,6 +34,7 @@ export const ICON_NAMES = [
   "loading",
   "lock",
   "more",
+  "open-external",
   "reconnect",
   "refresh",
   "settings",

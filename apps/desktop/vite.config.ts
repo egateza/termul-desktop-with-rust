@@ -11,6 +11,8 @@ export default defineConfig({
     host: "127.0.0.1",
     port: 1420,
     strictPort: true,
+    // Catatan rilis di docs/ ikut dibundel (releaseNotes.ts).
+    fs: { allow: [".", "../../docs/release-notes"] },
     watch: { ignored: ["**/src-tauri/**"] },
   },
 });
