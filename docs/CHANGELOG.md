@@ -4,6 +4,11 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
 ## 2026-12-08
 
+- **Kelola known hosts** (permintaan user, seperti versi Java). Pengaturan → Keamanan → Known hosts menampilkan semua host
+  key yang dipercaya, dengan pencarian, hapus, dan tombol buka folder. Tombol "Host key" di Kelola host menampilkan yang
+  berlaku untuk satu host, pengganti "Lupakan host key" di versi Java. Setelah dihapus, host itu ditanyakan lagi seperti
+  host baru. Konfirmasinya dialog native yang isinya disusun Rust dari file, jadi webview tidak bisa menghapus key
+  diam-diam, dan tidak ada cara menambah key dari layar ini. Komentar dan baris lain di `known_hosts` tidak berubah.
 - **Periksa update dan "Yang baru"** (permintaan user, seperti versi Java). Aplikasi memeriksa GitHub Releases 20 detik
   setelah dibuka lalu setiap 12 jam, dan menampilkan tombol "Update x.y.z" di title bar kalau ada versi baru. Di
   Pengaturan → Tentang ada pemeriksaan manual, pilihan untuk mematikan yang otomatis, dan catatan rilis. Setelah versinya

@@ -24,6 +24,7 @@ export const ICON_NAMES = [
   "favorite",
   "file",
   "file-text",
+  "fingerprint",
   "folder",
   "folder-open",
   "folder-up",

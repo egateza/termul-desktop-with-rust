@@ -6,6 +6,7 @@ mod commands;
 mod host_test;
 mod hosts;
 mod instance;
+mod known_hosts;
 mod logging;
 mod prompts;
 mod sftp;
@@ -57,6 +58,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Arc::clone(&known_hosts),
             Arc::clone(&vault),
         ))
+        .manage(Arc::clone(&known_hosts))
         .manage(ssh::Sessions::new(
             profiles,
             known_hosts,
@@ -100,6 +102,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             hosts::host_export_preview,
             hosts::host_export,
             hosts::host_java_found,
+            known_hosts::known_host_list,
+            known_hosts::known_host_remove,
+            known_hosts::known_host_open_folder,
             host_test::host_test,
             host_test::host_test_stop,
             vault::vault_import,

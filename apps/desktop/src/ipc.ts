@@ -302,6 +302,31 @@ export function rememberVault(remember: boolean): Promise<void> {
   return invoke("vault_remember", { remember });
 }
 
+export interface KnownHost {
+  /** Isi barisnya, sekaligus identitasnya untuk `removeKnownHosts`. */
+  line: string;
+  /** Nama atau pola host. `null` kalau di-hash. */
+  hosts: string | null;
+  /** `@revoked` atau `@cert-authority`. */
+  marker: string | null;
+  algorithm: string;
+  fingerprint: string;
+}
+
+/** Dengan `host`, hanya yang berlaku untuk host itu. */
+export function listKnownHosts(host: string | null): Promise<KnownHost[]> {
+  return invoke("known_host_list", { host });
+}
+
+/** Konfirmasinya dialog native. Hasilnya jumlah yang dihapus, atau `null` kalau dibatalkan. */
+export function removeKnownHosts(lines: string[]): Promise<number | null> {
+  return invoke("known_host_remove", { lines });
+}
+
+export function openKnownHostsFolder(): Promise<void> {
+  return invoke("known_host_open_folder");
+}
+
 export interface ReachedHost {
   address: string;
   millis: number;

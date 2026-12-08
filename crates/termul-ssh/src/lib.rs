@@ -8,7 +8,7 @@ mod known_hosts;
 mod login_test;
 
 pub use connection::{Connection, ShellEvent, ShellInput, ShellOutput, connect};
-pub use known_hosts::{KnownHosts, KnownHostsError, KnownHostsImport};
+pub use known_hosts::{KnownHost, KnownHosts, KnownHostsError, KnownHostsImport};
 pub use login_test::{LoginTest, Outcome, Reached, test_login};
 
 use std::path::{Path, PathBuf};

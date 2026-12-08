@@ -3,6 +3,7 @@
 //! Tidak memakai pemeriksa bawaan `russh`: di sana file yang gagal dibaca dianggap kosong, dan key dengan algoritma lain
 //! dianggap host baru. Di sini keduanya menghentikan koneksi.
 
+use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::PathBuf;
@@ -166,6 +167,49 @@ impl KnownHosts {
         Ok(report)
     }
 
+    /// Semua entry yang bisa dibaca, sesuai urutan file. Baris kembar hanya muncul sekali.
+    pub fn list(&self) -> Result<Vec<KnownHost>, KnownHostsError> {
+        let mut seen = HashSet::new();
+        Ok(entries(&self.read()?)
+            .filter(|(line, _)| seen.insert(line.to_owned()))
+            .map(|(line, entry)| KnownHost::new(line, &entry))
+            .collect())
+    }
+
+    /// Yang membuat host ini dipercaya, termasuk lewat pola dan nama yang di-hash. Tanpa `@revoked` dan
+    /// `@cert-authority`.
+    pub fn list_for(&self, host: &str, port: u16) -> Result<Vec<KnownHost>, KnownHostsError> {
+        let name = host_name(host, port);
+        Ok(entries(&self.read()?)
+            .filter(|(_, entry)| entry.marker().is_none() && matches(entry.host_patterns(), &name))
+            .map(|(line, entry)| KnownHost::new(line, &entry))
+            .collect())
+    }
+
+    /// Menghapus entry yang barisnya sama persis dengan salah satu `lines` ([`KnownHost::line`]). Baris lain, termasuk
+    /// komentar dan yang tidak bisa dibaca, tetap apa adanya. Hasilnya jumlah baris yang dihapus.
+    pub fn remove(&self, lines: &[String]) -> Result<usize, KnownHostsError> {
+        let _guard = self
+            .write_lock
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let text = self.read()?;
+        let mut kept = String::with_capacity(text.len());
+        let mut removed = 0;
+        for line in text.split_inclusive('\n') {
+            let chosen = entries(line).any(|(entry, _)| lines.iter().any(|other| other == entry));
+            if chosen {
+                removed += 1;
+            } else {
+                kept.push_str(line);
+            }
+        }
+        if removed > 0 {
+            write_atomic(&self.path, kept.as_bytes()).map_err(KnownHostsError::Write)?;
+        }
+        Ok(removed)
+    }
+
     fn entries_for(&self, host: &str, port: u16) -> Result<Vec<Entry>, KnownHostsError> {
         let name = host_name(host, port);
         Ok(entries(&self.read()?)
@@ -178,6 +222,34 @@ impl KnownHosts {
         match fs::read_to_string(&self.path) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
             result => result.map_err(KnownHostsError::Read),
+        }
+    }
+}
+
+/// Satu entry untuk ditampilkan dan dihapus.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KnownHost {
+    /// Isi barisnya, sekaligus identitasnya untuk [`KnownHosts::remove`].
+    pub line: String,
+    /// Nama atau pola host. `None` kalau di-hash.
+    pub hosts: Option<String>,
+    /// `@revoked` atau `@cert-authority`.
+    pub marker: Option<String>,
+    pub algorithm: String,
+    pub fingerprint: String,
+}
+
+impl KnownHost {
+    fn new(line: &str, entry: &Entry) -> Self {
+        Self {
+            line: line.to_owned(),
+            hosts: match entry.host_patterns() {
+                HostPatterns::Patterns(patterns) => Some(patterns.join(",")),
+                HostPatterns::HashedName { .. } => None,
+            },
+            marker: entry.marker().map(|marker| marker.as_str().to_owned()),
+            algorithm: entry.public_key().algorithm().to_string(),
+            fingerprint: fingerprint(entry.public_key()),
         }
     }
 }
@@ -383,6 +455,74 @@ mod tests {
         let revoked = known.check("baru", 22, &key(ECDSA)).unwrap();
         assert_eq!(revoked, Lookup::Revoked);
         assert_eq!(known.import(&java).unwrap().added, 0);
+    }
+
+    #[test]
+    fn daftar_menyebut_host_jenis_dan_fingerprint() {
+        let (_dir, known) = store(&format!(
+            "# komentar\nsrv,10.0.0.1 {KEY_A}\nsrv,10.0.0.1 {KEY_A}\n{HASHED_NAME} {KEY_B}\n@revoked * {ECDSA}\nrusak\n"
+        ));
+
+        let list = known.list().unwrap();
+
+        let shown: Vec<_> = list
+            .iter()
+            .map(|entry| (entry.hosts.as_deref(), entry.marker.as_deref()))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                (Some("srv,10.0.0.1"), None),
+                (None, None),
+                (Some("*"), Some("@revoked"))
+            ]
+        );
+        assert_eq!(list[0].fingerprint, fingerprint(&key(KEY_A)));
+        assert_eq!(list[2].algorithm, "ecdsa-sha2-nistp256");
+
+        let found = |host, port| known.list_for(host, port).unwrap().len();
+        assert_eq!(found("SRV", 22), 2);
+        assert_eq!(found("example.com", 22), 1);
+        assert_eq!((found("srv", 2222), found("lain", 22)), (0, 0));
+    }
+
+    #[test]
+    fn menghapus_hanya_baris_yang_dipilih() {
+        let (_dir, known) = store(&format!(
+            "# komentar\r\ntetap {KEY_A}\r\nsrv {KEY_A}\n\n@revoked srv {KEY_B}\nrusak\n{HASHED_NAME} {KEY_A}"
+        ));
+        let mut chosen: Vec<_> = ["srv", "example.com"]
+            .iter()
+            .flat_map(|host| known.list_for(host, 22).unwrap())
+            .map(|entry| entry.line)
+            .collect();
+        // Yang bukan entry tidak bisa dihapus lewat sini.
+        chosen.extend(["# komentar", "rusak", ""].map(str::to_owned));
+
+        assert_eq!(known.remove(&chosen).unwrap(), 2);
+
+        let content = fs::read_to_string(&known.path).unwrap();
+        assert_eq!(
+            content,
+            format!("# komentar\r\ntetap {KEY_A}\r\n\n@revoked srv {KEY_B}\nrusak\n")
+        );
+        // Host-nya ditanyakan lagi, dan key yang dicabut tetap ditolak.
+        let check = |text| known.check("srv", 22, &key(text)).unwrap();
+        assert_eq!(
+            (check(KEY_A), check(KEY_B)),
+            (Lookup::Unknown, Lookup::Revoked)
+        );
+        assert_eq!(known.remove(&chosen).unwrap(), 0);
+    }
+
+    #[test]
+    fn daftar_kosong_kalau_filenya_belum_ada() {
+        let dir = tempfile::tempdir().unwrap();
+        let known = KnownHosts::new(dir.path().join("known_hosts"));
+
+        assert_eq!(known.list().unwrap(), []);
+        assert_eq!(known.remove(&["srv".to_owned()]).unwrap(), 0);
+        assert!(!known.path.exists());
     }
 
     /// File yang gagal dibaca tidak boleh membuat semua host dianggap baru.

@@ -13,6 +13,7 @@ import {
   type Theme,
   type VaultStatus,
 } from "./ipc";
+import { KnownHostsDialog } from "./KnownHostsDialog";
 import { NumberField } from "./NumberField";
 import { ShortcutRecorder } from "./ShortcutRecorder";
 import { useShortcut } from "./ShortcutsContext";
@@ -97,6 +98,7 @@ export function SettingsDialog(props: Props) {
   const heading = useId();
   const settingsKey = useShortcut("openSettings");
   const [section, setSection] = useState<SectionId>("appearance");
+  const [knownHostsOpen, setKnownHostsOpen] = useState(false);
   const [fonts, setFonts] = useState<Font[] | null>(null);
 
   useEffect(() => {
@@ -325,18 +327,26 @@ export function SettingsDialog(props: Props) {
     </>
   );
 
-  const security = vault?.canRemember ? (
-    <Row title={t.settings.remember} hint={vault.exists ? t.settings.rememberHint : t.settings.noVault}>
-      <input
-        id="remember"
-        type="checkbox"
-        checked={vault.remembered}
-        disabled={!vault.exists}
-        onChange={(event) => props.onRemember(event.target.checked)}
-      />
-    </Row>
-  ) : (
-    <p className="muted">{t.settings.nothingHere}</p>
+  const security = (
+    <>
+      {vault?.canRemember && (
+        <Row title={t.settings.remember} hint={vault.exists ? t.settings.rememberHint : t.settings.noVault}>
+          <input
+            id="remember"
+            type="checkbox"
+            checked={vault.remembered}
+            disabled={!vault.exists}
+            onChange={(event) => props.onRemember(event.target.checked)}
+          />
+        </Row>
+      )}
+      <Row title={t.knownHosts.title} hint={t.knownHosts.hint}>
+        <button type="button" id="known-hosts" className="button" onClick={() => setKnownHostsOpen(true)}>
+          <Icon name="fingerprint" />
+          {t.knownHosts.manage}
+        </button>
+      </Row>
+    </>
   );
 
   const general = (
@@ -482,6 +492,7 @@ export function SettingsDialog(props: Props) {
         </section>
       </div>
       <div className="toasts">{props.toasts}</div>
+      {knownHostsOpen && <KnownHostsDialog host={null} onClose={() => setKnownHostsOpen(false)} />}
     </dialog>
   );
 }

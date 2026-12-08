@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { address, sshCommand } from "./hosts";
+import { KnownHostsDialog } from "./KnownHostsDialog";
 import { HostTest } from "./HostTest";
 import { useMessages } from "./i18n";
 import { Icon } from "./icons";
@@ -65,6 +66,7 @@ function OneHost({ host, list, hosts, onError, ...actions }: Props & { host: Hos
     };
   }, [host.id]);
 
+  const [keysOpen, setKeysOpen] = useState(false);
   /** `result` null = tes masih berjalan. `hops` dan `reached` adalah kemajuannya sejauh ini. */
   const [test, setTest] = useState<TestState | null>(null);
   const testing = test?.result === null;
@@ -181,6 +183,10 @@ function OneHost({ host, list, hosts, onError, ...actions }: Props & { host: Hos
           <Icon name="check" />
           {t.test.button}
         </button>
+        <button type="button" className="button" data-tip={t.knownHosts.tip} onClick={() => setKeysOpen(true)}>
+          <Icon name="fingerprint" />
+          {t.knownHosts.button}
+        </button>
         <button type="button" className="button edit" data-tip="F2" onClick={() => actions.onEdit(host)}>
           <Icon name="edit" />
           {t.common.edit}
@@ -204,6 +210,7 @@ function OneHost({ host, list, hosts, onError, ...actions }: Props & { host: Hos
           {t.common.delete}
         </button>
       </div>
+      {keysOpen && <KnownHostsDialog host={host} onClose={() => setKeysOpen(false)} />}
     </section>
   );
 }

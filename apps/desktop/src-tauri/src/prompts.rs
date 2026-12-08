@@ -94,6 +94,10 @@ impl NativePrompter {
             .await
     }
 
+    pub async fn forget_host_keys(&self, message: String) -> bool {
+        self.confirm("Hapus host key", message).await
+    }
+
     fn palette(&self) -> Palette {
         *self.palette.read().unwrap_or_else(PoisonError::into_inner)
     }

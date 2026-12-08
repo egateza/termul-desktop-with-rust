@@ -1070,6 +1070,111 @@ li:hover .host-edit,
   width: min(440px, calc(100vw - 48px));
 }
 
+/* Host key yang dipercaya: lihat KnownHostsDialog.tsx. */
+.modal.known-hosts {
+  width: min(880px, calc(100vw - 48px));
+}
+
+.known-hosts > p {
+  margin: -6px 0 12px;
+}
+
+.known-hosts > .field {
+  width: 100%;
+}
+
+.known-host-table {
+  display: flex;
+  flex-direction: column;
+  height: min(340px, 45vh);
+  margin-top: 10px;
+  overflow: hidden;
+  border: max(1px, var(--border-width)) solid var(--border);
+  border-radius: var(--control-radius);
+  background: var(--surface);
+}
+
+.known-host-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 11em 27em;
+  align-items: center;
+  gap: 12px;
+  min-height: 30px;
+  padding: 0 12px;
+}
+
+.known-host-row > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Sejajar dengan baris di bawahnya, yang menyisakan tempat untuk scrollbar. */
+.known-host-head {
+  flex: none;
+  overflow: hidden;
+  font-weight: 600;
+  scrollbar-gutter: stable;
+  border-bottom: max(1px, var(--border-width)) solid var(--border);
+}
+
+/* Di isinya, bukan barisnya: lebar kolom memakai em. */
+.known-host-head span {
+  font-size: 0.9em;
+}
+
+.known-host-list {
+  flex: 1;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.known-host-list .known-host-row:hover {
+  background: var(--hover);
+}
+
+.known-host-list .known-host-row[aria-selected="true"] {
+  color: var(--on-selection);
+  background: var(--selection);
+}
+
+.known-host-list:focus-visible {
+  outline: none;
+}
+
+.known-host-list:focus-visible [data-cursor] {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.known-host-list p {
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.known-host-list .known-host-fingerprint {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.92em;
+  font-variant-ligatures: none;
+}
+
+.known-hosts > .known-host-message {
+  margin: 10px 0 0;
+}
+
+/* Fingerprint harus selalu terbaca utuh, jadi pindah ke baris sendiri. */
+@media (width < 860px) {
+  .known-host-row {
+    grid-template-columns: minmax(0, 1fr) 11em;
+    gap: 0 12px;
+    padding-block: 4px;
+  }
+
+  .known-host-row > :last-child {
+    grid-column: 1 / -1;
+  }
+}
+
 /* Ekspor host: lihat ExportDialog.tsx. */
 .modal.export {
   width: min(640px, calc(100vw - 48px));
