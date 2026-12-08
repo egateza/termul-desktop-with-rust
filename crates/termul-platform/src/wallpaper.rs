@@ -22,6 +22,7 @@ pub fn current() -> Option<PathBuf> {
 
 /// Path dari Windows dipakai kalau file-nya ada. Kalau tidak, misalnya saat wallpaper berganti otomatis, dipakai salinan
 /// wallpaper aktif yang disimpan Windows di `transcoded`.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn resolve(api: Option<PathBuf>, transcoded: Option<&Path>) -> Option<PathBuf> {
     api.filter(|path| path.is_file())
         .or_else(|| transcoded.filter(|path| path.is_file()).map(Path::to_owned))
