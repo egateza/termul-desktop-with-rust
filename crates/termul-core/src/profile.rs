@@ -15,6 +15,8 @@ use uuid::Uuid;
 use crate::files::write_atomic;
 
 const VERSION: u32 = 1;
+/// Versi file Ekspor, sama dengan `ProfileTransfer.VERSION` versi Java.
+const EXPORT_VERSION: u32 = 1;
 const MAX_JUMPS: usize = 4;
 /// Sama dengan versi Java.
 const MAX_RECENT: usize = 5;
@@ -112,6 +114,8 @@ pub enum ProfileError {
     Corrupt(String),
     #[error("Bukan file profil TermUL")]
     NotProfiles,
+    #[error("Tidak ada host yang diekspor")]
+    NothingToExport,
     #[error("Daftar host berasal dari versi aplikasi yang lebih baru")]
     NewerVersion,
     #[error("Daftar host gagal disimpan: {0}")]
@@ -625,6 +629,48 @@ impl Profiles {
         Ok(self.merge(source))
     }
 
+    /// Isi file Ekspor untuk host `ids`, dengan urutan itu. Bentuknya sama dengan file Ekspor versi Java
+    /// (`ProfileTransfer.ExportFile`), jadi bisa diimpor balik oleh kedua versi. Tidak berisi secret, karena profil memang
+    /// tidak menyimpannya.
+    pub fn export(&self, ids: &[Uuid]) -> Result<Vec<u8>, ProfileError> {
+        /// `snippets` selalu `null`: versi ini belum punya snippet.
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct ExportFile<'a> {
+            version: u32,
+            folders: Vec<String>,
+            profiles: Vec<&'a HostProfile>,
+            favorites: Vec<Uuid>,
+            profile_order: Vec<Uuid>,
+            snippets: Option<()>,
+        }
+
+        let mut chosen = HashSet::new();
+        let profiles: Vec<_> = ids
+            .iter()
+            .filter(|id| chosen.insert(**id))
+            .filter_map(|id| self.find(*id))
+            .collect();
+        if profiles.is_empty() {
+            return Err(ProfileError::NothingToExport);
+        }
+        let only_chosen = |list: &[Uuid]| {
+            list.iter()
+                .copied()
+                .filter(|id| chosen.contains(id))
+                .collect()
+        };
+        let file = ExportFile {
+            version: EXPORT_VERSION,
+            folders: self.all_groups(),
+            favorites: only_chosen(&self.favorites),
+            profile_order: only_chosen(&self.profile_order),
+            profiles,
+            snippets: None,
+        };
+        serde_json::to_vec_pretty(&file).map_err(|error| ProfileError::Corrupt(error.to_string()))
+    }
+
     fn merge(&mut self, source: Self) -> ImportReport {
         let mut report = ImportReport::default();
         for profile in source.profiles {
@@ -1129,5 +1175,74 @@ mod tests {
             assert!(store.update(|all| all.save(profile(2, "b", ""))).is_err());
             assert_eq!(fs::read_to_string(&path).unwrap(), content);
         }
+    }
+
+    #[test]
+    fn ekspor_berbentuk_file_ekspor_versi_java() {
+        let mut profiles = Profiles::default();
+        profiles.import(JAVA.as_bytes()).unwrap();
+
+        let file: Value =
+            serde_json::from_slice(&profiles.export(&[id(2), id(1), id(2), id(99)]).unwrap())
+                .unwrap();
+
+        assert_eq!(file["version"], 1);
+        assert_eq!(file["snippets"], Value::Null);
+        let names: Vec<_> = file["profiles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["name"].clone())
+            .collect();
+        assert_eq!(
+            names,
+            ["bastion", "db"],
+            "urutan dari pemanggil, tanpa duplikat atau id yang tidak ada"
+        );
+        assert_eq!(
+            file["favorites"],
+            serde_json::json!([id(1)]),
+            "hanya favorit yang ikut diekspor"
+        );
+        assert_eq!(
+            file["folders"],
+            serde_json::json!(["Produksi", "Produksi/Data", "Kosong"]),
+            "urutan tampil"
+        );
+        // Field yang hanya dipakai versi Java tetap ikut, seperti ekspor versi Java.
+        assert_eq!(file["profiles"][1]["autoSudo"], true);
+        assert!(file.get("recent").is_none() && file.get("groups").is_none());
+    }
+
+    #[test]
+    fn hasil_ekspor_bisa_diimpor_lagi() {
+        let mut source = with(vec![profile(1, "a", "Tim/Web"), profile(2, "b", "")]);
+        source
+            .apply(Change::SetFavorite {
+                id: id(2),
+                favorite: true,
+            })
+            .unwrap();
+        let file = source.export(&[id(1), id(2)]).unwrap();
+
+        let mut target = Profiles::default();
+        let report = target.import_file(&file).unwrap();
+
+        assert_eq!(report.added, 2);
+        assert_eq!(target.find(id(1)).unwrap().group, "Tim/Web");
+        assert_eq!(target.favorites(), [id(2)]);
+    }
+
+    #[test]
+    fn ekspor_tanpa_host_ditolak() {
+        let profiles = with(vec![profile(1, "a", "")]);
+        assert!(matches!(
+            profiles.export(&[]),
+            Err(ProfileError::NothingToExport)
+        ));
+        assert!(matches!(
+            profiles.export(&[id(9)]),
+            Err(ProfileError::NothingToExport)
+        ));
     }
 }

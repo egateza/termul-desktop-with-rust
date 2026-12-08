@@ -1,5 +1,6 @@
 //! Preferensi aplikasi (`config.json`). Tidak boleh berisi secret.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::PathBuf;
@@ -30,6 +31,19 @@ pub enum IconPack {
     Line,
 }
 
+/// Gambar di belakang teks terminal. Nilai yang tidak dikenal kembali ke tanpa gambar.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TerminalImage {
+    /// Dari `terminal_image_path`.
+    File,
+    /// Wallpaper desktop yang sedang dipakai.
+    Wallpaper,
+    #[default]
+    #[serde(other)]
+    None,
+}
+
 /// Tampilan terminal dan window. Nilai di luar batas dirapikan [`Settings::normalized`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -49,6 +63,21 @@ pub struct Settings {
     /// Tag bahasa UI seperti `id` atau `en`. Daftar bahasanya ada di UI, yang memakai bahasa acuan untuk tag lain.
     pub language: String,
     pub icons: IconPack,
+    /// Grup di panel host yang ditutup user, misalnya `group:Produksi/Data`. Sama dengan `collapsedHostGroups` di versi
+    /// Java.
+    #[serde(deserialize_with = "only_strings")]
+    pub collapsed_groups: Vec<String>,
+    /// Shortcut yang diganti user: nama aksi ke kombinasi seperti `Ctrl+Shift+P`. Kosong = dimatikan. Aksi yang tidak
+    /// ada di sini memakai bawaan, yang daftarnya ada di UI.
+    #[serde(deserialize_with = "string_map")]
+    pub shortcuts: BTreeMap<String, String>,
+    pub terminal_image: TerminalImage,
+    /// Path file gambar untuk [`TerminalImage::File`]. Hanya path-nya yang disimpan.
+    pub terminal_image_path: String,
+    /// Seberapa jelas gambar terlihat di atas warna latar terminal, persen. Bawaannya sama dengan versi Java.
+    pub terminal_image_visibility: u32,
+    /// Persen; 0 = tajam.
+    pub terminal_image_blur: u32,
 }
 
 impl Default for Settings {
@@ -63,6 +92,12 @@ impl Default for Settings {
             opacity: 70,
             language: "id".to_owned(),
             icons: IconPack::Line,
+            collapsed_groups: Vec::new(),
+            shortcuts: BTreeMap::new(),
+            terminal_image: TerminalImage::None,
+            terminal_image_path: String::new(),
+            terminal_image_visibility: 40,
+            terminal_image_blur: 0,
         }
     }
 }
@@ -85,8 +120,90 @@ impl Settings {
                 .take(16)
                 .collect(),
             icons: self.icons,
+            collapsed_groups: fold_keys(self.collapsed_groups),
+            shortcuts: shortcuts(self.shortcuts),
+            terminal_image: self.terminal_image,
+            terminal_image_path: image_path(&self.terminal_image_path),
+            terminal_image_visibility: self.terminal_image_visibility.min(100),
+            terminal_image_blur: self.terminal_image_blur.min(100),
         }
     }
+}
+
+/// Isi yang bukan teks dibuang, supaya satu nilai aneh tidak membuat semua pengaturan kembali ke default.
+fn only_strings<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<String>, D::Error> {
+    let values = match Value::deserialize(deserializer)? {
+        Value::Array(values) => values,
+        _ => Vec::new(),
+    };
+    Ok(values
+        .into_iter()
+        .filter_map(|value| match value {
+            Value::String(text) => Some(text),
+            _ => None,
+        })
+        .collect())
+}
+
+/// Sama seperti [`only_strings`], untuk object.
+fn string_map<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<String, String>, D::Error> {
+    let entries = match Value::deserialize(deserializer)? {
+        Value::Object(entries) => entries,
+        _ => Map::new(),
+    };
+    Ok(entries
+        .into_iter()
+        .filter_map(|(key, value)| match value {
+            Value::String(text) => Some((key, text)),
+            _ => None,
+        })
+        .collect())
+}
+
+/// Nama aksi hanya huruf, dan kombinasinya hanya karakter yang mungkin muncul di nama tombol.
+fn shortcuts(entries: BTreeMap<String, String>) -> BTreeMap<String, String> {
+    const MAX_ENTRIES: usize = 64;
+    const MAX_LENGTH: usize = 40;
+    let action = |key: &str| {
+        !key.is_empty() && key.len() <= MAX_LENGTH && key.chars().all(|c| c.is_ascii_alphabetic())
+    };
+    let combo = |value: &str| {
+        value.len() <= MAX_LENGTH
+            && value
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || r"+,.=-/;'[]\`".contains(c))
+    };
+    entries
+        .into_iter()
+        .filter(|(key, value)| action(key) && combo(value))
+        .take(MAX_ENTRIES)
+        .collect()
+}
+
+/// Path yang terlalu panjang atau berisi karakter kontrol dikosongkan, seperti batas di versi Java.
+fn image_path(path: &str) -> String {
+    const MAX_PATH: usize = 1024;
+    let path = path.trim();
+    if path.chars().count() > MAX_PATH || path.chars().any(char::is_control) {
+        return String::new();
+    }
+    path.to_owned()
+}
+
+/// Tanpa duplikat dan terurut, seperti versi Java. Jumlah dan panjangnya dibatasi, supaya config tidak membengkak.
+fn fold_keys(keys: Vec<String>) -> Vec<String> {
+    const MAX_KEYS: usize = 500;
+    const MAX_KEY: usize = 300;
+    let keys: BTreeSet<_> = keys
+        .into_iter()
+        .map(|key| key.trim().to_owned())
+        .filter(|key| !key.is_empty() && key.chars().count() <= MAX_KEY)
+        .collect();
+    keys.into_iter().take(MAX_KEYS).collect()
 }
 
 /// Namanya masuk ke CSS di antara tanda kutip, jadi hanya karakter yang wajar untuk nama font yang dipertahankan.
@@ -180,7 +297,11 @@ mod tests {
     #[test]
     fn pengaturan_yang_tidak_wajar_dirapikan() {
         let json = r#"{"font":" Fira Code\"; x:url(a) ","fontSize":900,"scrollback":0,"opacity":101,
-                "language":"en\" x","uiFont":"Inter\\","uiFontSize":99,"icons":"dari-versi-baru"}"#;
+                "language":"en\" x","uiFont":"Inter\\","uiFontSize":99,"icons":"dari-versi-baru",
+                "collapsedGroups":["group:B"," group:A ","group:B","",null],
+                "shortcuts":{"injectSudo":"Ctrl+Alt+S","copy":"","bad name":"Ctrl+X","fontBigger":"Ctrl+<b>","x":1},
+                "terminalImage":"hologram","terminalImagePath":" C:\\a.png ","terminalImageVisibility":250,
+                "terminalImageBlur":101}"#;
         let settings: Settings = serde_json::from_str(json).unwrap();
 
         let expected = Settings {
@@ -193,6 +314,14 @@ mod tests {
             opacity: 100,
             language: "enx".into(),
             icons: IconPack::Line,
+            collapsed_groups: vec!["group:A".into(), "group:B".into()],
+            shortcuts: [("copy", ""), ("injectSudo", "Ctrl+Alt+S")]
+                .map(|(action, combo)| (action.to_owned(), combo.to_owned()))
+                .into(),
+            terminal_image: TerminalImage::None,
+            terminal_image_path: "C:\\a.png".into(),
+            terminal_image_visibility: 100,
+            terminal_image_blur: 100,
         };
         assert_eq!(settings.normalized(), expected);
         assert_eq!(Settings::default().normalized(), Settings::default());

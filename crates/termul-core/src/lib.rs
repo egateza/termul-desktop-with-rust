@@ -2,6 +2,7 @@
 
 pub mod config;
 pub mod files;
+pub mod image;
 pub mod paths;
 pub mod profile;
 pub mod secret;
