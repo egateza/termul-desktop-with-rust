@@ -65,6 +65,24 @@ impl NativePrompter {
             .await
     }
 
+    pub async fn pick_image_file(&self) -> Option<PathBuf> {
+        let images = FileType {
+            label: "Gambar (*.png, *.jpg, *.webp, *.gif, *.bmp)",
+            pattern: "*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp",
+        };
+        self.show(move |owner| open_file::pick(owner, "Gambar latar terminal", images))
+            .await
+    }
+
+    pub async fn save_profile_file(&self, name: String) -> Option<PathBuf> {
+        let json = FileType {
+            label: "File profil TermUL (*.json)",
+            pattern: "*.json",
+        };
+        self.show(move |owner| open_file::save(owner, "Ekspor profil", &name, json))
+            .await
+    }
+
     fn palette(&self) -> Palette {
         *self.palette.read().unwrap_or_else(PoisonError::into_inner)
     }

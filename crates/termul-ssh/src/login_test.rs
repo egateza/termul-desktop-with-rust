@@ -40,14 +40,17 @@ pub enum Outcome {
 }
 
 /// Dari `secrets` hanya jawaban pertama yang dipakai: yang ditolak server tidak diminta ulang. Men-drop future ini
-/// membatalkan tesnya.
+/// membatalkan tesnya. `progress` dipanggil setiap kali satu server tercapai, dengan isi yang sama seperti di
+/// [`LoginTest::reached`], supaya UI bisa menampilkan kemajuannya sebelum tes selesai.
 pub async fn test_login(
     target: &Target,
     known_hosts: &Arc<KnownHosts>,
     secrets: &dyn Prompter,
+    progress: &(dyn Fn(&Reached) + Sync),
 ) -> LoginTest {
     let recorder = Recorder {
         secrets,
+        progress,
         record: Mutex::new(Record {
             since: Instant::now(),
             reached: Vec::new(),
@@ -94,6 +97,7 @@ struct Record {
 
 struct Recorder<'a> {
     secrets: &'a dyn Prompter,
+    progress: &'a (dyn Fn(&Reached) + Sync),
     record: Mutex<Record>,
 }
 
@@ -123,14 +127,19 @@ impl Prompter for Recorder<'_> {
     }
 
     fn host_verified(&self, target: &Target) {
-        let mut record = self.record();
-        let time = record.since.elapsed();
-        record.since = Instant::now();
-        record.password = false;
-        record.reached.push(Reached {
-            address: target.address(),
-            time,
-        });
+        let reached = {
+            let mut record = self.record();
+            let reached = Reached {
+                address: target.address(),
+                time: record.since.elapsed(),
+            };
+            record.since = Instant::now();
+            record.password = false;
+            record.reached.push(reached.clone());
+            reached
+        };
+        // Di luar lock: pemanggilnya bebas melakukan apa pun di sini.
+        (self.progress)(&reached);
     }
 
     fn password<'a>(&'a self, target: &'a Target, attempt: u32) -> Answer<'a, Option<Secret>> {

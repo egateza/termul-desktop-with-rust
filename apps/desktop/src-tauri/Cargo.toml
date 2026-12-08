@@ -18,7 +18,7 @@ termul-platform.workspace = true
 termul-ssh.workspace = true
 termul-vault.workspace = true
 thiserror.workspace = true
-time.workspace = true
+time = { workspace = true, features = ["local-offset"] }
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 uuid = { workspace = true, features = ["v4"] }
 

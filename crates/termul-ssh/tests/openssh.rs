@@ -128,10 +128,13 @@ impl Server {
         }
     }
 
-    /// Sekaligus memastikan tidak ada sesi yang tertinggal.
+    /// Sekaligus memastikan tidak ada sesi yang tertinggal, dan kemajuan yang dilaporkan sama dengan hasil akhirnya.
     async fn test_login(&self, target: &Target, user: &User) -> LoginTest {
-        let result = test_login(target, &self.known_hosts, user).await;
+        let progress = std::sync::Mutex::new(Vec::new());
+        let report = |reached: &termul_ssh::Reached| progress.lock().unwrap().push(reached.clone());
+        let result = test_login(target, &self.known_hosts, user, &report).await;
         self.wait_until_empty("tes login").await;
+        assert_eq!(*progress.lock().unwrap(), result.reached);
         result
     }
 }

@@ -1,5 +1,6 @@
-//! Daftar host dan impor dari versi Java.
+//! Daftar host, impor dari versi Java atau file, dan ekspor ke file.
 
+use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -8,6 +9,7 @@ use std::sync::Arc;
 use serde::Serialize;
 use tauri::{State, WebviewWindow};
 use termul_core::AppPaths;
+use termul_core::files::write_atomic;
 use termul_core::profile::{
     Change, HostProfile, ImportReport, ProfileError, ProfileStore, Profiles,
 };
@@ -39,6 +41,18 @@ impl Hosts {
             known_hosts,
             java_dir: paths.java_config_dir().to_owned(),
         }
+    }
+
+    /// Isi file Ekspor dan jumlah host di dalamnya.
+    fn export(&self, ids: &[Uuid]) -> Result<(Vec<u8>, usize), String> {
+        let profiles = self.profiles.load().map_err(message)?;
+        let file = profiles.export(ids).map_err(message)?;
+        let unique: HashSet<_> = ids.iter().collect();
+        let count = unique
+            .into_iter()
+            .filter(|id| profiles.find(**id).is_some())
+            .count();
+        Ok((file, count))
     }
 
     fn java_profiles(&self) -> PathBuf {
@@ -126,6 +140,12 @@ pub struct ImportResult {
     hosts: ImportReport,
     keys_added: usize,
     keys_skipped: usize,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Exported {
+    path: String,
+    count: usize,
 }
 
 #[derive(Debug, Serialize)]
@@ -268,6 +288,54 @@ pub async fn host_import_file(
         .map(Some)
 }
 
+/// Isi file Ekspor untuk pratinjau dan Salin. Tidak berisi secret.
+#[tauri::command(async)]
+pub fn host_export_preview(hosts: State<'_, Hosts>, ids: Vec<Uuid>) -> Result<String, String> {
+    let (file, _) = hosts.export(&ids)?;
+    String::from_utf8(file).map_err(|_| "Isi ekspor gagal dibuat".to_owned())
+}
+
+/// Menyimpan file Ekspor ke lokasi yang dipilih user lewat dialog OS. `None` kalau dibatalkan.
+#[tauri::command]
+pub async fn host_export(
+    window: WebviewWindow,
+    hosts: State<'_, Hosts>,
+    prompter: State<'_, NativePrompter>,
+    ids: Vec<Uuid>,
+) -> Result<Option<Exported>, String> {
+    let hosts = hosts.inner().clone();
+    // Dibuat sebelum dialog dibuka, supaya kegagalannya tidak muncul setelah user memilih lokasi.
+    let (file, count) = spawn_blocking(move || hosts.export(&ids))
+        .await
+        .map_err(|_| "Daftar host gagal diproses")??;
+    let name = format!("termul-profiles-{}.json", today());
+    let Some(path) = prompter.for_window(&window).save_profile_file(name).await else {
+        return Ok(None);
+    };
+    let written = path.clone();
+    spawn_blocking(move || write_atomic(&written, &file))
+        .await
+        .map_err(|_| "File ekspor gagal ditulis")?
+        .map_err(|error| format!("File ekspor gagal ditulis: {error}"))?;
+    log::info!("Ekspor profil: {count} host");
+    Ok(Some(Exported {
+        path: path.display().to_string(),
+        count,
+    }))
+}
+
+/// Tanggal lokal untuk nama file, seperti versi Java.
+fn today() -> String {
+    let now = time::OffsetDateTime::now_local().unwrap_or_else(|_| time::OffsetDateTime::now_utc());
+    let date = now.date();
+    format!(
+        "{}-{:02}-{:02}",
+        date.year(),
+        u8::from(date.month()),
+        date.day()
+    )
+}
+
 /// Versi Java pernah dipakai di PC ini, jadi semua datanya bisa diimpor lewat [`host_import`].
 #[tauri::command(async)]
 pub fn host_java_found(hosts: State<'_, Hosts>) -> bool {
@@ -321,6 +389,25 @@ mod tests {
             assert_eq!(fs::read_to_string(java.join(name)).unwrap(), content);
         }
         assert_eq!(fs::read_dir(&java).unwrap().count(), files.len());
+    }
+
+    #[test]
+    fn jumlah_ekspor_hanya_menghitung_host_yang_ada() {
+        let dir = tempfile::tempdir().unwrap();
+        let hosts = hosts(dir.path());
+        let file = dir.path().join("ekspor.json");
+        let content = r#"{"version":1,"profiles":[{"id":"00000000-0000-0000-0000-000000000001",
+            "name":"a","host":"h","port":22,"username":"u"}]}"#;
+        fs::write(&file, content).unwrap();
+        hosts.import_file(&file).unwrap();
+        let (a, missing) = (Uuid::from_u128(1), Uuid::from_u128(9));
+
+        let (exported, count) = hosts.export(&[a, a, missing]).unwrap();
+
+        assert_eq!(count, 1);
+        let text = String::from_utf8(exported).unwrap();
+        assert!(text.contains("\"profileOrder\"") && text.contains("\"snippets\": null"));
+        assert!(hosts.export(&[missing]).is_err());
     }
 
     #[test]

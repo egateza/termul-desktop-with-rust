@@ -1,6 +1,7 @@
 // Tanpa jendela console di build release Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod background;
 mod commands;
 mod host_test;
 mod hosts;
@@ -72,6 +73,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             commands::settings_load,
             commands::settings_save,
             commands::font_list,
+            background::terminal_image,
+            background::terminal_image_pick,
             logging::log_state,
             logging::log_open_folder,
             window::window_ready,
@@ -89,6 +92,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             hosts::host_delete,
             hosts::host_import,
             hosts::host_import_file,
+            hosts::host_export_preview,
+            hosts::host_export,
             hosts::host_java_found,
             host_test::host_test,
             host_test::host_test_stop,

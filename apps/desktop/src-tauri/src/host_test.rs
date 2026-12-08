@@ -4,11 +4,14 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde::Serialize;
+use tauri::ipc::Channel;
 use tauri::{State, WebviewWindow};
 use termul_core::Secret;
 use termul_core::profile::ProfileStore;
 use termul_ssh::host_key::HostKeyInfo;
-use termul_ssh::{Answer, KnownHosts, LoginTest, Outcome, Prompter, SshError, Target, test_login};
+use termul_ssh::{
+    Answer, KnownHosts, LoginTest, Outcome, Prompter, Reached, SshError, Target, test_login,
+};
 use termul_vault::SecretType;
 use tokio::sync::oneshot;
 use tokio::task::spawn_blocking;
@@ -63,9 +66,40 @@ pub struct TestResult {
 }
 
 #[derive(Debug, PartialEq, Serialize)]
-struct ReachedHost {
+pub struct ReachedHost {
     address: String,
     millis: u64,
+}
+
+impl From<&Reached> for ReachedHost {
+    fn from(hop: &Reached) -> Self {
+        Self {
+            address: hop.address.clone(),
+            millis: u64::try_from(hop.time.as_millis()).unwrap_or(u64::MAX),
+        }
+    }
+}
+
+/// Kemajuan tes, dikirim sebelum hasil akhirnya.
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum TestProgress {
+    /// Server yang akan dilewati, mulai dari jump host terjauh sampai tujuan.
+    Route { hops: Vec<String> },
+    /// Satu server tercapai dan host key-nya cocok.
+    Reached(ReachedHost),
+}
+
+/// Alamat semua server di rute `target`, mulai dari jump host terjauh.
+fn hops(target: &Target) -> Vec<String> {
+    let mut hops = Vec::new();
+    let mut next = Some(target);
+    while let Some(hop) = next {
+        hops.push(hop.address());
+        next = hop.jump.as_deref();
+    }
+    hops.reverse();
+    hops
 }
 
 /// Kalimatnya disusun UI, kecuali `message`.
@@ -108,12 +142,8 @@ impl From<LoginTest> for TestResult {
                 message: summary(&error),
             },
         };
-        let reached = test.reached.into_iter().map(|hop| ReachedHost {
-            address: hop.address,
-            millis: u64::try_from(hop.time.as_millis()).unwrap_or(u64::MAX),
-        });
         Self {
-            reached: reached.collect(),
+            reached: test.reached.iter().map(ReachedHost::from).collect(),
             outcome,
         }
     }
@@ -148,6 +178,7 @@ pub async fn host_test(
     tests: State<'_, HostTests>,
     prompter: State<'_, NativePrompter>,
     host: Uuid,
+    progress: Channel<TestProgress>,
 ) -> Result<TestResult, String> {
     let stopped = tests.start(host);
     let profiles = Arc::clone(&tests.profiles);
@@ -161,8 +192,15 @@ pub async fn host_test(
     });
     let address = target.address();
     log::info!("{address}: tes dimulai");
+    // Kalau UI sudah tidak mendengarkan, tes tetap berjalan sampai dihentikan lewat host_test_stop.
+    let _ = progress.send(TestProgress::Route {
+        hops: hops(&target),
+    });
+    let report = |hop: &Reached| {
+        let _ = progress.send(TestProgress::Reached(hop.into()));
+    };
     let test = tokio::select! {
-        test = test_login(&target, &tests.known_hosts, &secrets) => test,
+        test = test_login(&target, &tests.known_hosts, &secrets, &report) => test,
         _ = stopped => {
             log::info!("{address}: tes dibatalkan");
             return Err("Tes dibatalkan".to_owned());
@@ -196,7 +234,7 @@ mod tests {
 
     use serde_json::json;
     use termul_core::AppPaths;
-    use termul_ssh::Reached;
+    use termul_ssh::AuthMethod;
     use tokio::sync::oneshot::error::TryRecvError;
 
     use super::*;
@@ -218,6 +256,36 @@ mod tests {
                 "reached": [{ "address": "dev@db", "millis": 12 }],
                 "outcome": { "kind": "signedIn", "password": true }
             })
+        );
+    }
+
+    #[test]
+    fn kemajuan_menyebut_rute_dari_jump_host_terjauh() {
+        let target = |host: &str, jump: Option<Box<Target>>| Target {
+            profile: Uuid::nil(),
+            host: host.to_owned(),
+            port: 22,
+            username: "dev".to_owned(),
+            auth: AuthMethod::Password,
+            jump,
+        };
+        let bastion = target("bastion", None);
+        let gateway = target("gateway", Some(Box::new(bastion)));
+        let db = target("db", Some(Box::new(gateway)));
+
+        let route = TestProgress::Route { hops: hops(&db) };
+        let reached = TestProgress::Reached(ReachedHost {
+            address: "dev@bastion".to_owned(),
+            millis: 8,
+        });
+
+        assert_eq!(
+            serde_json::to_value(route).unwrap(),
+            json!({ "kind": "route", "hops": ["dev@bastion", "dev@gateway", "dev@db"] })
+        );
+        assert_eq!(
+            serde_json::to_value(reached).unwrap(),
+            json!({ "kind": "reached", "address": "dev@bastion", "millis": 8 })
         );
     }
 
