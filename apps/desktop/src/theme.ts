@@ -1,5 +1,5 @@
 import type { ITheme } from "@xterm/xterm";
-import type { Theme, ThemeStyle, UiPalette } from "./ipc";
+import type { DialogColors, Theme, ThemeStyle, UiPalette } from "./ipc";
 
 // Semua warna sudah divalidasi Rust sebagai #RRGGBB, dan bentuk sebagai pilihan tertutup, jadi aman dipakai di CSS.
 
@@ -110,38 +110,89 @@ function mix(a: string, b: string, amount: number): string {
   return `#${mixed.map((value) => value.toString(16).padStart(2, "0")).join("")}`;
 }
 
-/** Memasang tema sebagai variabel CSS dan atribut data-* di elemen root, yang dibaca styles.css. */
-export function applyTheme({ base, ui, style, terminal }: Theme): void {
+export function themeFont({ style }: Theme): string {
+  return style.font ?? PRESETS[style.preset].font;
+}
+
+/** Pilihan user menang atas tema. Kosong dan `null` mengembalikannya ke tema. */
+export function applyUiFont(font: string, size: number | null): void {
+  const { style } = document.documentElement;
+  style.setProperty("--ui-font", font && `"${font}"`);
+  style.fontSize = size === null ? "" : `${size}px`;
+}
+
+/** Warna tema setelah nilai kosong diisi dari base dan presetnya. */
+function colorsOf({ base, ui, style }: Theme) {
   const colors = BASE[base];
   const preset = PRESETS[style.preset];
-  const root = document.documentElement;
-
   const accent = ui.accent ?? colors.accent;
   const background = ui.background ?? colors.background;
   const foreground = ui.foreground ?? colors.foreground;
   const selection = ui.selection ?? colors.selection;
   const danger = ui.danger ?? colors.danger;
   const secondary = ui.secondary ?? mix(foreground, background, 0.18);
+  return {
+    accent,
+    onAccent: textOn(accent, "#FFFFFF"),
+    background,
+    foreground,
+    selection,
+    onSelection: textOn(selection, foreground),
+    border: ui.border ?? colors.border,
+    surface: ui.surface ?? background,
+    secondary,
+    onSecondary: textOn(secondary, foreground),
+    danger,
+    onDanger: textOn(danger, "#FFFFFF"),
+    radius: ui.radius ?? preset.radius,
+  };
+}
+
+/** Warna untuk dialog native (password, konfirmasi), yang digambar Rust tanpa CSS. */
+export function dialogColors(theme: Theme): DialogColors {
+  const colors = colorsOf(theme);
+  return {
+    dark: theme.base === "dark",
+    background: colors.background,
+    foreground: colors.foreground,
+    field: colors.surface,
+    border: colors.border,
+    accent: colors.accent,
+    onAccent: colors.onAccent,
+    danger: colors.danger,
+    // Sama dengan --control-radius di styles.css.
+    radius: Math.round(colors.radius / 2),
+  };
+}
+
+/** Memasang tema sebagai variabel CSS dan atribut data-* di elemen root, yang dibaca styles.css. */
+export function applyTheme(theme: Theme): void {
+  const { base, style, terminal } = theme;
+  const preset = PRESETS[style.preset];
+  const root = document.documentElement;
+  const colors = colorsOf(theme);
   const borderWidth = style.borderWidth ?? preset.borderWidth;
 
   const variables: Record<string, string> = {
     "color-scheme": base,
-    "--accent": accent,
-    "--on-accent": textOn(accent, "#FFFFFF"),
-    "--background": background,
-    "--foreground": foreground,
-    "--selection": selection,
-    "--on-selection": textOn(selection, foreground),
-    "--border": ui.border ?? colors.border,
-    "--surface": ui.surface ?? background,
-    "--secondary": secondary,
-    "--on-secondary": textOn(secondary, foreground),
-    "--danger": danger,
-    "--on-danger": textOn(danger, "#FFFFFF"),
+    "--accent": colors.accent,
+    "--on-accent": colors.onAccent,
+    "--background": colors.background,
+    "--foreground": colors.foreground,
+    "--selection": colors.selection,
+    "--on-selection": colors.onSelection,
+    "--border": colors.border,
+    "--surface": colors.surface,
+    "--secondary": colors.secondary,
+    "--on-secondary": colors.onSecondary,
+    "--danger": colors.danger,
+    // Kuning icon aplikasi. Di tema terang dipergelap supaya garis tipisnya tetap terbaca (kontras sekitar 3,9:1).
+    "--icon-accent": base === "light" ? "#b07410" : "#f0b34a",
+    "--on-danger": colors.onDanger,
     "--terminal-background": terminal.background,
-    "--radius": `${ui.radius ?? preset.radius}px`,
+    "--radius": `${colors.radius}px`,
     "--border-width": `${borderWidth}px`,
-    "--font": `"${style.font ?? preset.font}"`,
+    "--font": `"${themeFont(theme)}"`,
     "--weight": WEIGHTS[style.weight ?? preset.weight],
   };
   for (const [name, value] of Object.entries(variables)) {

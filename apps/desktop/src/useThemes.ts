@@ -2,12 +2,13 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "reac
 import {
   duplicateTheme,
   selectTheme,
+  setDialogColors,
   setWindowBase,
   type ThemeCatalog,
   type ThemeState,
   themeState,
 } from "./ipc";
-import { applyTheme, xtermTheme } from "./theme";
+import { applyTheme, dialogColors, xtermTheme } from "./theme";
 
 /** File yang sedang rusak, misalnya di tengah pengeditan, tetap memakai isi terakhirnya yang valid. */
 function keepBroken(previous: ThemeCatalog, next: ThemeCatalog): ThemeCatalog {
@@ -45,6 +46,12 @@ export function useThemes(report: (reason: unknown) => void) {
       applyTheme(theme);
     }
   }, [theme]);
+
+  useEffect(() => {
+    if (theme) {
+      setDialogColors(dialogColors(theme)).catch(report);
+    }
+  }, [theme, report]);
 
   const base = theme?.base;
   useEffect(() => {

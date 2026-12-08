@@ -22,8 +22,11 @@
   --font: "Segoe UI Variable Text";
   --weight: 400;
 
-  --control-height: 28px;
+  --control-height: max(28px, 2rem);
   --control-padding: 10px;
+  /* Kolom isian sedikit lebih tinggi dari tombol. Tombol dan kolom memakai sudut yang lebih tajam dari radius tema. */
+  --field-height: calc(var(--control-height) + 6px);
+  --control-radius: calc(var(--radius) / 2);
   --titlebar-height: 36px;
   --gap: 14px;
   --shadow: none;
@@ -36,7 +39,7 @@
   --danger-text: color-mix(in srgb, var(--danger) 75%, var(--foreground));
 
   color-scheme: dark;
-  font-family: var(--font), "Segoe UI", system-ui, sans-serif;
+  font-family: var(--ui-font, var(--font)), "Segoe UI", system-ui, sans-serif;
   font-size: 13px;
   color: var(--foreground);
   /* Latar window tembus; setiap bagian menggambar latarnya sendiri. */
@@ -46,7 +49,7 @@
 /* Kerapatan */
 
 :root[data-density="compact"] {
-  --control-height: 24px;
+  --control-height: max(24px, 2rem);
   --control-padding: 8px;
   --titlebar-height: 32px;
   --gap: 10px;
@@ -54,7 +57,7 @@
 }
 
 :root[data-density="spacious"] {
-  --control-height: 36px;
+  --control-height: max(36px, 2rem);
   --control-padding: 16px;
   --titlebar-height: 44px;
   --gap: 16px;
@@ -280,10 +283,6 @@ footer {
   border-top: var(--border-width) solid var(--border);
 }
 
-footer .dismiss {
-  margin-left: auto;
-}
-
 /* Panel host */
 
 .workspace {
@@ -314,9 +313,17 @@ footer .dismiss {
   min-width: 0;
 }
 
+.hosts-actions {
+  flex-wrap: wrap;
+}
+
 .hosts-actions .button {
   flex: 1;
   white-space: nowrap;
+}
+
+.hosts-actions .icon-only {
+  flex: none;
 }
 
 .host-list {
@@ -355,7 +362,7 @@ footer .dismiss {
 .host,
 .host-edit {
   border: 0;
-  border-radius: var(--radius);
+  border-radius: var(--control-radius);
   background: transparent;
 }
 
@@ -420,9 +427,9 @@ li:hover .host-edit,
   display: none;
 }
 
-/* Form host */
+/* Dialog dan form host */
 
-.host-form {
+.modal {
   width: min(620px, calc(100vw - 48px));
   padding: 20px;
   color: var(--foreground);
@@ -431,16 +438,20 @@ li:hover .host-edit,
   background: var(--background);
 }
 
-.host-form::backdrop {
+.modal:focus {
+  outline: none;
+}
+
+.modal::backdrop {
   background: rgb(0 0 0 / 45%);
 }
 
-.host-form h1 {
+.modal h1 {
   margin: 0 0 14px;
   font-size: 1.25em;
 }
 
-.host-form [role="alert"] {
+.modal [role="alert"] {
   color: var(--danger-text);
 }
 
@@ -463,6 +474,518 @@ li:hover .host-edit,
   width: 100%;
 }
 
+.secrets {
+  margin: 0;
+  padding: 10px 12px;
+  border: max(1px, var(--border-width)) solid var(--border);
+  border-radius: var(--radius);
+}
+
+.secrets div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: 8px;
+  margin-top: 8px;
+}
+
+.secrets .button {
+  grid-row: 1 / 3;
+}
+
+.secret-state {
+  grid-row: 2;
+  font-size: 0.9em;
+  color: color-mix(in srgb, var(--foreground) 75%, var(--background));
+}
+
+.paste pre {
+  overflow: auto;
+  max-height: 40vh;
+  padding: 10px;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  border: max(1px, var(--border-width)) solid var(--border);
+  background: var(--surface);
+}
+
+/* Pengelola host */
+
+.muted {
+  color: color-mix(in srgb, var(--foreground) 75%, var(--background));
+}
+
+.plain {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--control-radius);
+  background: transparent;
+}
+
+.plain:hover:enabled {
+  background: var(--hover);
+}
+
+.plain:disabled {
+  opacity: 30%;
+}
+
+.manager[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(1240px, calc(100vw - 32px));
+  max-width: none;
+  height: min(820px, calc(100vh - 32px));
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+}
+
+.manager header,
+.manager-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: var(--border-width) solid var(--border);
+}
+
+.manager header h1 {
+  margin: 0 auto 0 0;
+  font-size: 1.1em;
+}
+
+.manager-tools .field {
+  flex: 1;
+  min-width: 120px;
+  max-width: 340px;
+}
+
+.manager-tools .muted {
+  margin-right: auto;
+}
+
+.manager-tools .muted,
+.manager-tools .button {
+  white-space: nowrap;
+}
+
+.manager-body {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 190px minmax(0, 1fr) minmax(290px, 32%);
+  min-height: 0;
+}
+
+.manager nav {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: var(--border-width) solid var(--border);
+}
+
+.nav-items {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+}
+
+.manager nav button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: var(--control-height);
+  padding: 4px 10px;
+  text-align: left;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+}
+
+.manager nav button span:first-of-type {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.manager nav button:hover {
+  background: var(--hover);
+}
+
+.manager nav button[aria-current],
+.rows .host-row[aria-selected="true"] {
+  color: var(--on-selection);
+  background: var(--selection);
+}
+
+.manager nav .manage-groups {
+  flex: none;
+  width: auto;
+  margin: 8px;
+}
+
+.manager nav h2,
+.detail-content h3 {
+  margin: 14px 0 6px;
+  font-size: 0.85em;
+  font-weight: 600;
+}
+
+.manager nav h2 {
+  padding-left: 10px;
+}
+
+.manager-list {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.sort-hint {
+  flex: none;
+  margin: 0;
+  padding: 8px 14px;
+  border-bottom: var(--border-width) solid var(--border);
+}
+
+.rows {
+  flex: 1;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.host-row {
+  display: grid;
+  flex: none;
+  grid-template-columns: 24px minmax(0, 1.1fr) minmax(0, 1fr) 124px;
+  align-items: center;
+  gap: 8px;
+  min-height: calc(var(--control-height) + 8px);
+  padding: 0 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+
+/* Sejajar dengan baris di bawahnya, yang menyisakan tempat untuk scrollbar. */
+.host-row.columns {
+  overflow: hidden;
+  min-height: 30px;
+  font-size: 0.9em;
+  font-weight: 600;
+  scrollbar-gutter: stable;
+}
+
+.rows .host-row:hover:not([aria-selected="true"]) {
+  background: var(--hover);
+}
+
+.row-name,
+.row-address {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-name {
+  font-weight: 600;
+}
+
+.rows .row-address {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.95em;
+}
+
+.star {
+  display: inline-grid;
+  place-items: center;
+}
+
+/* Paket garis: kosong = garis pudar, aktif = terisi kuning. Paket flat: kosong = abu-abu. */
+.star:not([data-on]) .icon {
+  opacity: 45%;
+}
+
+.star:not([data-on]) .icon[data-pack="flat"] {
+  filter: grayscale(1);
+}
+
+.star[data-on] .icon[data-pack="line"] path {
+  fill: var(--icon-accent);
+  stroke: var(--icon-accent);
+}
+
+.badges {
+  display: flex;
+  gap: 4px;
+}
+
+.badges span {
+  padding: 1px 7px;
+  font-size: 0.85em;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 999px;
+}
+
+@container (width < 480px) {
+  .host-row {
+    grid-template-columns: 24px minmax(0, 1fr) 124px;
+  }
+
+  .row-address {
+    display: none;
+  }
+}
+
+.manager-detail {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: var(--border-width) solid var(--border);
+}
+
+.manager-detail.muted {
+  padding: 16px;
+}
+
+.detail-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px 16px;
+  overflow-wrap: anywhere;
+}
+
+.detail-title {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+}
+
+.detail-content h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 1.15em;
+}
+
+.detail-content p {
+  margin: 4px 0 0;
+}
+
+.detail-content code {
+  display: block;
+  padding: 10px 12px;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  border: max(1px, var(--border-width)) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  user-select: text;
+}
+
+.detail-content dl {
+  margin: 14px 0 0;
+}
+
+.detail-content dl div {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr);
+  gap: 10px;
+  padding: 3px 0;
+}
+
+.detail-content dt {
+  color: color-mix(in srgb, var(--foreground) 75%, var(--background));
+}
+
+.detail-content dd {
+  margin: 0;
+  white-space: pre-line;
+  user-select: text;
+}
+
+.detail-content ul {
+  padding-left: 18px;
+}
+
+.detail-content label {
+  display: grid;
+  gap: 4px;
+}
+
+.host-test {
+  flex: none;
+  overflow-y: auto;
+  max-height: 45%;
+  padding: 10px 16px;
+  border-top: var(--border-width) solid var(--border);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.host-test p,
+.host-test ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.host-test-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.host-test li {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.host-test li span {
+  display: flex;
+  flex: none;
+  padding-top: 2px;
+}
+
+.host-test-title[data-mark="ok"] strong,
+.host-test li[data-mark="ok"] span {
+  color: color-mix(in srgb, #30a46c 70%, var(--foreground));
+}
+
+.host-test-title[data-mark="warn"] strong,
+.host-test li[data-mark="warn"] span {
+  color: color-mix(in srgb, #f5a524 65%, var(--foreground));
+}
+
+.host-test-title[data-mark="fail"] strong,
+.host-test li[data-mark="fail"] span {
+  color: var(--danger-text);
+}
+
+.detail-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: var(--border-width) solid var(--border);
+}
+
+/* Form butuh tempat lebih lebar daripada detail. */
+.manager-body[data-form] {
+  grid-template-columns: 190px minmax(0, 1fr) minmax(360px, 34%);
+}
+
+.host-form form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.host-form h2 {
+  margin-bottom: 12px;
+}
+
+.host-form [role="alert"] {
+  margin: 0;
+  padding: 10px 16px 0;
+}
+
+.host-form .cancel {
+  margin-left: auto;
+}
+
+.host-port {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 92px;
+  gap: var(--gap);
+}
+
+.host-port .wide {
+  grid-column: auto;
+}
+
+@media (width < 900px) {
+  .manager-body[data-form] {
+    grid-template-columns: minmax(0, 1fr) 360px;
+  }
+
+  .manager-body[data-form] nav {
+    display: none;
+  }
+
+  .manager-body:not([data-form]) {
+    grid-template-columns: 150px minmax(0, 1fr) 230px;
+  }
+
+  .detail-content dl div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .manager-tools {
+    flex-wrap: wrap;
+  }
+}
+
+/* Kelola grup */
+
+.modal.groups {
+  width: min(580px, calc(100vw - 48px));
+}
+
+.modal.confirm {
+  width: min(440px, calc(100vw - 48px));
+}
+
+.groups h1 {
+  margin-bottom: 4px;
+}
+
+.groups p {
+  margin: 0;
+}
+
+.groups ul {
+  overflow-y: auto;
+  max-height: 46vh;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.groups li,
+.groups form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.groups li {
+  min-height: calc(var(--control-height) + 8px);
+}
+
+.group-name,
+.groups li form,
+.groups form .field {
+  flex: 1;
+  min-width: 0;
+}
+
+.group-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.groups .new-group {
+  margin-top: 12px;
+}
+
 .form-actions {
   display: flex;
   gap: 8px;
@@ -473,18 +996,19 @@ li:hover .host-edit,
   margin-left: auto;
 }
 
+.field.font {
+  width: max(190px, 14rem);
+  text-overflow: ellipsis;
+}
+
+.field.number {
+  width: max(84px, 6rem);
+}
+
 .toolbar label {
   display: flex;
   align-items: center;
   gap: 6px;
-}
-
-footer [role="alert"] {
-  color: var(--danger-text);
-}
-
-footer .notice {
-  user-select: text;
 }
 
 /* Tombol: bentuk dasarnya outline */
@@ -494,11 +1018,15 @@ footer .notice {
   --on-fill: var(--on-secondary);
   --line: var(--border);
 
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   height: var(--control-height);
   padding: 0 var(--control-padding);
   font-weight: var(--weight);
   border: max(1px, var(--border-width)) solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--control-radius);
   background: var(--background);
   box-shadow: var(--shadow);
 }
@@ -561,10 +1089,10 @@ footer .notice {
 
 .field {
   appearance: none;
-  height: var(--control-height);
+  height: var(--field-height);
   padding: 0 calc(var(--control-padding) + 18px) 0 var(--control-padding);
   border: var(--border-width) solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--control-radius);
   background:
     linear-gradient(45deg, transparent 50%, currentColor 50%) right 14px center / 5px 5px no-repeat,
     linear-gradient(-45deg, transparent 50%, currentColor 50%) right 9px center / 5px 5px no-repeat,
@@ -574,6 +1102,21 @@ footer .notice {
 
 .field:hover {
   border-color: var(--accent);
+}
+
+/* Tombol yang sebaris dengan kolom isian ikut setinggi kolomnya. */
+:is(.hosts > form, .manager-tools, .toolbar, .log-tools, .search-bar) .button {
+  height: var(--field-height);
+}
+
+:is(.hosts > form, .manager-tools, .toolbar, .log-tools, .search-bar) .button.icon-only {
+  width: calc(var(--field-height) * 1.4);
+}
+
+.field:focus-visible {
+  border-color: var(--accent);
+  outline: 1px solid var(--accent);
+  outline-offset: -2px;
 }
 
 textarea.field {
@@ -598,15 +1141,113 @@ textarea.field {
 :root[data-fields="underline"] .field {
   border-color: transparent;
   border-bottom-color: color-mix(in srgb, var(--foreground) 55%, var(--surface));
-  border-radius: var(--radius) var(--radius) 0 0;
+  border-radius: var(--control-radius) var(--control-radius) 0 0;
+}
+
+/*
+ * Daftar pilihan dropdown. Chromium (WebView2 135 ke atas) mengizinkan daftarnya digambar dengan CSS lewat
+ * appearance: base-select. Di versi lama dropdown tetap memakai daftar bawaan Windows.
+ */
+@supports (appearance: base-select) {
+  select.field,
+  select.field::picker(select) {
+    appearance: base-select;
+  }
+
+  /*
+   * Teks pilihan ada di elemen internal browser yang tidak bisa diberi ellipsis. Kolom grid minmax(0, 1fr) membuatnya
+   * bisa lebih sempit dari teksnya, lalu panah yang berlatar sama menutupi sisa teks.
+   */
+  select.field {
+    display: inline-grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    overflow: hidden;
+    white-space: nowrap;
+    background: var(--surface);
+    padding-right: 0;
+  }
+
+  /* Panah chevron dari dua garis diagonal: kiri turun, kanan naik. Latarnya menutupi teks yang terlalu panjang. */
+  select.field::picker-icon {
+    --stroke: currentColor calc(50% - 0.8px) calc(50% + 0.8px), transparent 0;
+    content: "";
+    align-self: stretch;
+    width: calc(var(--control-padding) + 16px);
+    background:
+      linear-gradient(45deg, transparent calc(50% - 0.8px), var(--stroke)) right calc(var(--control-padding) + 4px)
+        center / 5px 5px no-repeat,
+      linear-gradient(-45deg, transparent calc(50% - 0.8px), var(--stroke)) right var(--control-padding) center / 5px 5px
+        no-repeat,
+      var(--surface);
+    transition: scale 120ms;
+  }
+
+  select.field:open::picker-icon {
+    scale: 1 -1;
+  }
+
+  select.field::picker(select) {
+    margin-block: 4px;
+    padding: 4px;
+    max-height: min(320px, 60vh);
+    border: max(1px, var(--border-width)) solid var(--border);
+    border-radius: var(--control-radius);
+    color: var(--foreground);
+    background: var(--surface);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 30%);
+  }
+
+  select.field option {
+    min-height: calc(var(--control-height) - 2px);
+    padding: 4px calc(var(--control-padding) - 2px);
+    border-radius: max(0px, calc(var(--control-radius) - 1px));
+    background: transparent;
+    gap: 8px;
+  }
+
+  select.field option:hover,
+  select.field option:focus-visible {
+    background: var(--hover);
+    outline: none;
+  }
+
+  select.field option:checked {
+    color: var(--on-selection);
+    background: var(--selection);
+  }
+
+  select.field option::checkmark {
+    order: 1;
+    margin-left: auto;
+  }
+
+  select.field optgroup {
+    padding-top: 4px;
+    font-weight: 600;
+    background: transparent;
+  }
+
+  select.field optgroup legend {
+    padding: 4px calc(var(--control-padding) - 2px);
+    font-size: 0.85em;
+    opacity: 0.7;
+  }
 }
 
 /* Terminal */
 
+.content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
 main {
   position: relative;
   flex: 1;
-  min-width: 0;
+  min-height: 0;
   background: color-mix(in srgb, var(--terminal-background) var(--terminal-opacity), transparent);
 }
 
@@ -620,10 +1261,210 @@ main {
   height: 100%;
 }
 
+/* Digambar di luar area teks, supaya ukuran terminal tidak berubah. */
+.terminal-pane[data-guarded] {
+  outline: 3px solid #e5484d;
+  outline-offset: 5px;
+}
+
+.search-bar {
+  position: absolute;
+  z-index: 10;
+  top: 4px;
+  right: 18px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border: max(1px, var(--border-width)) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--background);
+}
+
+.search-bar [aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
 .reconnect {
   position: absolute;
   right: 12px;
   bottom: 12px;
+}
+
+.connecting {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  margin: 0;
+  padding: 6px var(--control-padding);
+  border: max(1px, var(--border-width)) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--background);
+}
+
+/* Di atas tombol "Sambung lagi". */
+.toasts {
+  position: absolute;
+  z-index: 20;
+  right: 20px;
+  bottom: calc(var(--control-height) + 32px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(340px, calc(100% - 40px));
+  max-height: calc(100% - var(--control-height) - 44px);
+  overflow-y: auto;
+}
+
+/* Di atas daftar host, supaya tombol di panel kanan tidak tertutup. */
+.manager .toasts {
+  right: auto;
+  bottom: 52px;
+  left: 206px;
+  max-height: calc(100% - 120px);
+}
+
+.toast {
+  --tone: var(--accent);
+
+  column-gap: 8px;
+
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  flex: none;
+  grid-template-columns: auto 1fr auto;
+  row-gap: 6px;
+  padding: 10px 12px;
+  border: max(1px, var(--border-width)) solid var(--border);
+  border-left: 4px solid var(--tone);
+  border-radius: var(--radius);
+  background: var(--background);
+}
+
+.toast.failed {
+  --tone: var(--danger);
+}
+
+.modal .toast {
+  color: var(--foreground);
+}
+
+.toast > .icon {
+  grid-row: 1;
+  margin-top: 2px;
+  color: var(--tone);
+}
+
+.toast strong,
+.toast p {
+  grid-column: 2;
+}
+
+.toast-actions {
+  grid-column: 1 / -1;
+}
+
+.toast p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.toast-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.toast-timer {
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: var(--tone);
+  transform-origin: left;
+  animation: toast-timer 8s linear forwards;
+}
+
+/* Berhenti selagi dibaca, tombolnya dipakai, atau tertutup dialog. */
+.toast:is(:hover, :focus-within) .toast-timer,
+.app:has(dialog[open]) main .toast-timer {
+  animation-play-state: paused;
+}
+
+@keyframes toast-timer {
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.toast-close {
+  display: grid;
+  place-items: center;
+  grid-row: 1;
+  grid-column: 3;
+  align-self: start;
+  border: 0;
+  border-radius: var(--control-radius);
+  background: transparent;
+}
+
+.toast-close:hover {
+  background: var(--hover);
+}
+
+/* Panel log */
+
+.log-panel {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  height: clamp(140px, 32vh, 360px);
+  border-top: var(--border-width) solid var(--border);
+  background: var(--background);
+}
+
+.log-tools {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+}
+
+.log-tools h2 {
+  margin: 0 auto 0 0;
+  font-size: 1em;
+  font-weight: 600;
+}
+
+.log-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 12px 8px;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.92em;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.log-list time {
+  color: color-mix(in srgb, var(--foreground) 75%, var(--background));
+}
+
+.log-level {
+  display: inline-block;
+  min-width: 5ch;
+}
+
+[data-level="WARN"] .log-level {
+  color: color-mix(in srgb, #f5a524 65%, var(--foreground));
+}
+
+[data-level="ERROR"] .log-level {
+  color: var(--danger-text);
 }
 
 .empty {
@@ -636,4 +1477,63 @@ main {
 .xterm .xterm-viewport {
   background-color: transparent;
   overflow-y: hidden;
+}
+
+/* Ikon */
+
+:root {
+  /* Diganti applyTheme sesuai base tema. */
+  --icon-accent: #f0b34a;
+}
+
+.icon {
+  flex: none;
+  overflow: visible;
+}
+
+.icon[data-pack="line"] [data-accent] {
+  stroke: var(--icon-accent);
+}
+
+.icon[data-pack="line"] [data-dot] {
+  fill: currentColor;
+  stroke: none;
+}
+
+.icon[data-pack="line"] [data-dot][data-accent] {
+  fill: var(--icon-accent);
+}
+
+.icon.flip {
+  rotate: 180deg;
+}
+
+/* Lebih lebar dari tingginya, supaya tidak terlihat pendek dan gemuk di samping tombol bertulisan. */
+.button.icon-only {
+  width: calc(var(--control-height) * 1.4);
+  padding: 0;
+}
+
+.tab .icon,
+.host-edit .icon {
+  display: block;
+}
+
+/* Tooltip: lihat TooltipLayer.tsx. Popover, jadi tampil di atas dialog modal juga. */
+.tooltip {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  max-width: min(360px, calc(100vw - 12px));
+  padding: 4px 8px;
+  border: max(1px, var(--border-width)) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--background);
+  color: var(--foreground);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.25);
+  font-size: 0.85em;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  pointer-events: none;
 }

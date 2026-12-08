@@ -1,3 +1,4 @@
+import type { IconPack } from "./icons";
 import { Channel, invoke } from "@tauri-apps/api/core";
 
 // Satu-satunya pintu ke Rust. Tipe di sini harus sama dengan src-tauri/src/.
@@ -82,9 +83,14 @@ export interface Theme {
   custom: boolean;
 }
 
+export interface ThemeProblem {
+  file: string;
+  message: string;
+}
+
 export interface ThemeCatalog {
   themes: Theme[];
-  problems: { file: string; message: string }[];
+  problems: ThemeProblem[];
 }
 
 export interface ThemeState {
@@ -95,6 +101,23 @@ export interface ThemeState {
 
 export function setWindowBase(scheme: Theme["base"]): Promise<void> {
   return invoke("window_color_scheme", { scheme });
+}
+
+/** Warna `#RRGGBB` untuk dialog native. Rust menolak warna yang teksnya sulit dibaca. */
+export interface DialogColors {
+  dark: boolean;
+  background: string;
+  foreground: string;
+  field: string;
+  border: string;
+  accent: string;
+  onAccent: string;
+  danger: string;
+  radius: number;
+}
+
+export function setDialogColors(colors: DialogColors): Promise<void> {
+  return invoke("dialog_colors", { colors });
 }
 
 /** `onChange` dipanggil setiap kali file di folder tema berubah. */
@@ -142,28 +165,75 @@ export interface HostGroup {
   hosts: Host[];
 }
 
-export interface ImportResult {
+export interface HostList {
+  /** Termasuk grup yang kosong. `name` kosong = tanpa grup. */
   groups: HostGroup[];
-  hosts: { added: number; existing: number; skipped: { name: string; reason: string }[] };
+  favorites: string[];
+  /** Yang terakhir dipakai di depan. */
+  recent: string[];
+}
+
+/** Sama dengan `Change` di termul-core. */
+export type HostChange =
+  | { kind: "setFavorite"; id: string; favorite: boolean }
+  | { kind: "duplicate"; id: string; copy: string; name: string }
+  | { kind: "moveHosts"; ids: string[]; group: string }
+  | { kind: "orderHosts"; ids: string[] }
+  | { kind: "addGroup"; group: string }
+  | { kind: "renameGroup"; group: string; name: string }
+  | { kind: "deleteGroup"; group: string }
+  | { kind: "shiftGroup"; group: string; up: boolean };
+
+export interface ImportReport {
+  added: number;
+  existing: number;
+  skipped: { name: string; reason: string }[];
+}
+
+export interface ImportResult {
+  list: HostList;
+  hosts: ImportReport;
   keysAdded: number;
   keysSkipped: number;
 }
 
-export function listHosts(): Promise<HostGroup[]> {
+export function listHosts(): Promise<HostList> {
   return invoke("host_list");
 }
 
-/** Tanpa `id` berarti host baru. */
-export function saveHost(host: HostInput | Host): Promise<HostGroup[]> {
-  return invoke("host_save", { host });
+export function changeHosts(change: HostChange): Promise<HostList> {
+  return invoke("host_change", { change });
 }
 
-export function deleteHost(id: string): Promise<HostGroup[]> {
-  return invoke("host_delete", { id });
+export interface SaveResult {
+  list: HostList;
+  /** Host-nya tersimpan, tetapi password yang diisi bersamanya tidak. */
+  secretsProblem: string | null;
 }
 
+/** Tanpa `id` berarti host baru, dengan password yang sudah diisi lewat `draftSecret(draft, …)`. */
+export function saveHost(host: HostInput | Host, draft: string): Promise<SaveResult> {
+  return invoke("host_save", { host, draft });
+}
+
+/** Semuanya, atau tidak satu pun. */
+export function deleteHosts(ids: string[]): Promise<HostList> {
+  return invoke("host_delete", { ids });
+}
+
+/** Versi Java pernah dipakai di PC ini. */
+export function javaFound(): Promise<boolean> {
+  return invoke("host_java_found");
+}
+
+/** Host dan host key dari versi Java. Vault-nya lewat `importVault`. */
 export function importHosts(): Promise<ImportResult> {
   return invoke("host_import");
+}
+
+/** Hanya daftar host, dari file yang dipilih user di dialog native. `null` kalau dibatalkan. */
+export function importHostFile(): Promise<{ list: HostList; hosts: ImportReport } | null> {
+  return invoke("host_import_file");
 }
 
 /** `missing` = versi Java tidak punya vault, `kept` = user memilih vault yang sekarang. */
@@ -174,12 +244,145 @@ export function importVault(): Promise<VaultImport> {
   return invoke("vault_import");
 }
 
+export interface VaultStatus {
+  exists: boolean;
+  unlocked: boolean;
+  /** Dikunci lewat tombol, jadi "Ingat di PC ini" tidak dipakai sampai user membukanya lagi. */
+  lockedByUser: boolean;
+  remembered: boolean;
+  canRemember: boolean;
+}
+
+/** `onChange` dipanggil setiap kali vault dibuka, dikunci, atau diganti. */
+export function vaultState(onChange: (status: VaultStatus) => void): Promise<VaultStatus> {
+  return invoke("vault_state", { onChange: new Channel<VaultStatus>(onChange) });
+}
+
+export function lockVault(): Promise<void> {
+  return invoke("vault_lock");
+}
+
+export function unlockVault(): Promise<void> {
+  return invoke("vault_unlock");
+}
+
+export function rememberVault(remember: boolean): Promise<void> {
+  return invoke("vault_remember", { remember });
+}
+
+export interface HostTestResult {
+  /** Server yang tercapai dengan host key yang cocok, mulai dari jump host terjauh. */
+  reached: { address: string; millis: number }[];
+  outcome:
+    | { kind: "signedIn"; password: boolean }
+    | { kind: "newHostKey"; host: string; fingerprint: string }
+    | { kind: "secretMissing"; address: string }
+    | { kind: "failed"; stage: "connect" | "hostKey" | "login"; message: string };
+}
+
+/** Login tanpa membuka shell, lalu koneksinya langsung ditutup. Password hanya diambil Rust dari vault. */
+export function testHost(host: string): Promise<HostTestResult> {
+  return invoke("host_test", { host });
+}
+
+export function stopHostTest(host: string): Promise<void> {
+  return invoke("host_test_stop", { host });
+}
+
+export type SecretKind = "login" | "passphrase" | "sudo" | "root";
+
+/** Hanya jenisnya. Isi secret diketik di dialog native dan tidak pernah sampai ke sini. */
+export function listSecrets(host: string): Promise<SecretKind[]> {
+  return invoke("secret_list", { host });
+}
+
+export function storeSecret(host: string, kind: SecretKind): Promise<void> {
+  return invoke("secret_store", { host, kind });
+}
+
+/**
+ * Mengisi password untuk host yang belum disimpan. Isinya menunggu di Rust sampai `saveHost`. `false` kalau user
+ * membatalkan.
+ */
+export function draftSecret(draft: string, kind: SecretKind): Promise<boolean> {
+  return invoke("secret_draft", { draft, kind });
+}
+
+/** `null` = semuanya. */
+export function discardDraft(draft: string, kind: SecretKind | null): Promise<void> {
+  return invoke("secret_draft_discard", { draft, kind });
+}
+
+export function removeSecret(host: string, kind: SecretKind): Promise<void> {
+  return invoke("secret_remove", { host, kind });
+}
+
+export interface Settings {
+  /** Font terminal. Kosong = font bawaan. */
+  font: string;
+  fontSize: number;
+  /** Font di luar terminal. Kosong = mengikuti tema. */
+  uiFont: string;
+  /** `null` = mengikuti tema. */
+  uiFontSize: number | null;
+  scrollback: number;
+  backdrop: Backdrop;
+  /** Persen. */
+  opacity: number;
+  /** Tag dari `LANGUAGES` di i18n. */
+  language: string;
+  icons: IconPack;
+}
+
+export function loadSettings(): Promise<Settings> {
+  return invoke("settings_load");
+}
+
+/** Hasilnya nilai yang benar-benar disimpan, setelah dirapikan. */
+export function saveSettings(settings: Settings): Promise<Settings> {
+  return invoke("settings_save", { settings });
+}
+
+export interface Font {
+  name: string;
+  monospace: boolean;
+}
+
+/** Font terpasang yang bisa menampilkan teks Latin, urut abjad. */
+export function listFonts(): Promise<Font[]> {
+  return invoke("font_list");
+}
+
+export interface LogEntry {
+  id: number;
+  /** UTC, RFC 3339. */
+  time: string;
+  level: "ERROR" | "WARN" | "INFO" | "DEBUG";
+  text: string;
+}
+
+/** Log aplikasi, bukan isi terminal. `onEntry` dipanggil untuk setiap catatan baru. */
+export function logState(onEntry: (entry: LogEntry) => void): Promise<LogEntry[]> {
+  return invoke("log_state", { onEntry: new Channel<LogEntry>(onEntry) });
+}
+
+export function openLogFolder(): Promise<void> {
+  return invoke("log_open_folder");
+}
+
 export interface TerminalSize {
   columns: number;
   rows: number;
 }
 
-export type TabState = "connected" | "ended";
+export type TabState = { kind: "connected" } | { kind: "ended"; notice: SessionNotice };
+
+/** Cara sebuah sesi berakhir. Detailnya ada di log. */
+export interface SessionNotice {
+  message: string;
+  /** `info` = berakhir biasa atau dibatalkan. `security` tidak boleh hilang sendiri. */
+  severity: "info" | "error" | "security";
+}
 
 export interface TerminalSession {
   /** Dipanggil lagi untuk menyambung ulang setelah `ended`. */
@@ -189,6 +392,8 @@ export interface TerminalSession {
     onState: (state: TabState) => void,
   ): Promise<void>;
   input(data: string): Promise<void>;
+  /** Mengirim password tersimpan beserta Enter. Hanya untuk tombol yang ditekan user. */
+  inject(kind: "sudo" | "root"): Promise<void>;
   resize(size: TerminalSize): Promise<void>;
   /** Memberi tahu Rust bahwa output sebanyak ini sudah diproses. */
   ack(bytes: number): Promise<void>;
@@ -206,6 +411,7 @@ export function sshSession(id: number, host: string): TerminalSession {
         onState: new Channel<TabState>(onState),
       }),
     input: (data) => invoke("ssh_input", { id, data }),
+    inject: (kind) => invoke("ssh_inject", { id, kind }),
     resize: (size) => invoke("ssh_resize", { id, ...size }),
     ack: (bytes) => invoke("ssh_ack", { id, bytes }),
     close: () => invoke("ssh_close", { id }),

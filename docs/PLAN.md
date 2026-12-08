@@ -1,6 +1,7 @@
 # Plan: TermUL versi Rust
 
-- Status: Fase 1 berjalan atas permintaan user (ADR 0001), sedang di M4. G1 dan G4 masih menunggu konfirmasi user
+- Status: Fase 1 berjalan atas permintaan user (ADR 0001), M1–M5 sebagian besar selesai. G1 dan G4 masih menunggu konfirmasi user.
+  Perapian tampilan di luar plan (ikon, tooltip, form, dropdown, dialog native mengikuti tema) dicatat di `CHANGELOG.md`
 - Tanggal: 2026-12-07, diperbarui 2026-12-08
 - Versi Java (acuan perilaku): `D:\IdeaProjects\my-personal-terminal`
 
@@ -187,10 +188,10 @@ Auto-sudo sengaja ditunda. Hotkey sudah menyelesaikan masalahnya, dan auto-sudo 
 Setiap langkah menghasilkan sesuatu yang bisa dijalankan.
 
 **M1. Fondasi**
-- [~] Cargo workspace, aplikasi Tauri, CI Windows: `fmt`, `clippy`, test, `cargo-deny`.
-  Workspace dan aplikasi sudah ada. CI sudah ditulis (`.github/workflows/ci.yml`) tetapi belum pernah berjalan
-- [~] CSP ketat, tanpa konten remote, izin Tauri seminimal mungkin.
-  Sudah dipasang, dan build release berjalan tanpa pelanggaran CSP. Belum ada uji bahwa konten remote benar-benar diblokir
+- [x] Cargo workspace, aplikasi Tauri, CI Windows: `fmt`, `clippy`, test, `cargo-deny`.
+  Workspace dan aplikasi sudah ada. CI lolos di Windows dan Linux sejak 2026-12-08
+- [x] CSP ketat, tanpa konten remote, izin Tauri seminimal mungkin.
+  Diuji di build release: fetch, gambar, script, WebSocket, iframe, dan script inline diblokir
 - [x] Window dari prototipe dirapikan ke `termul-platform`. Generator output untuk uji sudah dibuang
 - [x] Log ke file, tanpa secret dan tanpa isi terminal. Hanya log dari crate TermUL yang ditulis
 
@@ -201,7 +202,7 @@ Dibuat di Fase 0 bagian B dan sudah diuji ke container. Server staging tetap men
 - [x] Koneksi dengan auth key/password dan verifikasi host key sejak awal (tidak ada mode "terima semua", termasuk saat dev)
 - [x] Output SSH → xterm.js dengan backpressure: Rust berhenti membaca saat UI tertinggal
 - [x] Input, resize, dan penutupan channel yang rapi
-- [~] Integration test ke container OpenSSH. Sudah ada; belum dijalankan di CI
+- [x] Integration test ke container OpenSSH, juga di CI
 
 **M3. Host dan tab**
 - [x] Model profil dengan arti field yang sama seperti versi Java, ditulis atomic.
@@ -218,23 +219,23 @@ Dibuat di Fase 0 bagian B dan sudah diuji ke container. Server staging tetap men
 > dari vault yang diimpor.
 
 **M4. Vault dan inject**
-- [~] Baca/tulis format `vault.bin` versi 1, dengan test memakai vault buatan versi Java (berisi secret palsu).
-  Membaca sudah; menulis belum
-- [~] Impor vault sebagai salinan. "Ingat di PC ini" dinyalakan ulang oleh user, tidak ikut diimpor.
-  Impor sudah berjalan, juga dengan vault asli (ADR 0004, dikonfirmasi user 2026-12-08). "Ingat di PC ini" belum ada
-- [~] Dialog secret native untuk master password, password login, sudo, root, dan passphrase.
-  Sudah untuk master password, password login, dan passphrase; sudo dan root belum
-- [~] Auth dari vault, hotkey inject, auto-lock. Kunci manual tidak dibuka lagi oleh DPAPI sampai user memintanya.
-  Auth dari vault dan auto-lock 15 menit sudah; hotkey inject dan kunci manual belum
+- [x] Baca/tulis format `vault.bin` versi 1, dengan test memakai vault buatan versi Java (berisi secret palsu).
+  Vault yang ditulis versi Rust juga sudah dibuka dengan kode versi Java
+- [x] Impor vault sebagai salinan. "Ingat di PC ini" dinyalakan ulang oleh user, tidak ikut diimpor.
+  Impor sudah berjalan, juga dengan vault asli (ADR 0004, dikonfirmasi user 2026-12-08)
+- [x] Dialog secret native untuk master password, password login, sudo, root, dan passphrase.
+  Sejak 2026-12-08 warnanya mengikuti tema, dengan penjaga kontras supaya peringatan tetap terbaca (ADR 0008)
+- [x] Auth dari vault, hotkey inject, auto-lock. Kunci manual tidak dibuka lagi oleh DPAPI sampai user memintanya.
+  Diuji dengan `sudo` dan `su` di container (ADR 0005)
 
 **M5. Siap dipakai harian**
-- [~] Warna environment, bingkai host sensitif, konfirmasi paste. Baru warna environment di panel host dan tab
-- [~] Pengaturan font, tema, scrollback, transparansi.
+- [x] Warna environment, bingkai host sensitif, konfirmasi paste
+- [x] Pengaturan font, tema, scrollback, transparansi.
   Tema gelap dan terang sudah ada, dikerjakan lebih awal atas permintaan user (tambahannya di luar plan ada di
-  `CHANGELOG.md`). Font terminal, scrollback, dan penyimpanan transparansi belum
-- [ ] Cari di terminal. Sudah ada di daftar fitur MVP, tetapi sebelumnya belum punya task
-- [ ] Single instance
-- [ ] Installer Windows
+  `CHANGELOG.md`)
+- [x] Cari di terminal (`Ctrl+Shift+F`)
+- [x] Single instance
+- [~] Installer Windows. Sudah bisa dibuat dengan `npx tauri build`; pemasangannya belum dicoba, dan belum bertanda tangan
 
 ### MVP selesai kalau
 
@@ -296,6 +297,9 @@ Dikerjakan hanya kalau terasa kurang setelah dipakai: FTP/FTPS, highlight teks, 
 antar-server, ikuti folder terminal, lepas tab, shortcut yang bisa diganti, tray, run at startup, menu Explorer, layar
 idle, streak, agent SSH, dan Linux.
 
+Perapian kecil yang tertunda: efek hover di tombol dialog native, ellipsis di teks dropdown yang terlalu panjang, Tes untuk
+isian form yang belum disimpan, dan pesan di window kalau UI gagal dimuat.
+
 Catatan agent SSH: pilihan `AGENT` di versi Java saat ini mencoba key default di `~/.ssh` lalu password, bukan agent
 sungguhan. MVP meniru perilaku itu supaya profil lama tetap jalan.
 
@@ -308,8 +312,9 @@ sungguhan. MVP meniru perilaku itu supaya profil lama tetap jalan.
 | `russh` masih 0.x dan belum seteruji MINA | Diuji di Fase 0, hanya dipakai di `termul-ssh`, versi dikunci |
 | Output terminal dari server tidak tepercaya, dan UI-nya webview | CSP ketat, izin minimal, tulis clipboard lewat OSC 52 mati, link dibuka hanya setelah diklik |
 | Perbaikan kecil di versi Java hilang | Test Java dibaca sebagai spesifikasi sebelum tiap modul ditulis |
-| Dua vault berbeda isi selama masa transisi | Sampai versi Rust bisa menulis vault, password diubah di versi Java lalu diimpor lagi. Setelah itu diubah di versi Rust. Vault yang berbeda hanya diganti setelah konfirmasi |
+| Dua vault berbeda isi selama masa transisi | Password baru diubah di versi Rust. Vault yang berbeda hanya diganti setelah konfirmasi |
 | Cakupan melebar | Fitur baru masuk backlog sampai MVP selesai |
+| Warna dialog native datang dari webview, padahal dialog itu dipakai untuk peringatan keamanan | Hanya warna yang dikirim; palet yang kontrasnya kurang diganti palet bawaan (ADR 0008) |
 
 ## Keputusan terbuka
 
@@ -317,13 +322,15 @@ sungguhan. MVP meniru perilaku itu supaya profil lama tetap jalan.
 |---|---|---|---|
 | D1 | Framework UI | Diputuskan: React | Selesai |
 | D2 | Folder data | Diputuskan: `%APPDATA%\TermUL-Rust` sampai versi Java diarsipkan | Selesai |
-| D3 | Bentuk dialog secret native | Diputuskan: dialog Win32 sendiri (ADR 0003) | Selesai |
+| D3 | Bentuk dialog secret native | Diputuskan: dialog Win32 sendiri (ADR 0003), digambar mengikuti tema (ADR 0008) | Selesai |
 | D4 | Lisensi dan visibilitas repo | Privat dulu | Sebelum rilis pertama |
 
 ## Langkah berikutnya
 
 1. User: nilai window berdampingan dengan versi Java (G1).
 2. User: coba skenario SSH lain di server staging: key, keyboard-interactive, dan jump host (G4).
-3. M4, berurutan: hotkey inject sudo/root, menulis vault (tambah dan ubah password), "Ingat di PC ini", kunci manual.
-4. Sisa M1 dan M3: jalankan CI setelah kodenya di-push, uji bahwa konten remote diblokir, dan koneksi bersama.
-5. M5, lalu masa uji pakai 5 hari kerja.
+3. User: coba hotkey sudo/root di server staging, lalu pasang lewat installer.
+   Sekalian lihat tampilan baru (ikon, form, dropdown, dialog password) di tema yang dipakai sehari-hari.
+4. Ukur ulang RAM dan startup, karena vault dan profil sudah ada.
+5. Masa uji pakai 5 hari kerja.
+6. Koneksi bersama beberapa tab (M3) tidak menghalangi uji pakai, karena setiap tab sudah punya koneksi sendiri.

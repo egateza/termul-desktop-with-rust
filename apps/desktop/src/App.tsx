@@ -1,78 +1,119 @@
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
 import { Appearance } from "./Appearance";
-import { HostForm } from "./HostForm";
+import { type FormTarget, HostManager } from "./HostManager";
 import { HostPanel } from "./HostPanel";
+import type { ImportSource } from "./ImportButtons";
+import { hostsIn } from "./hosts";
+import { Icon, IconPackContext } from "./icons";
+import { MessagesContext, messagesFor } from "./i18n";
 import {
-  type Backdrop,
-  deleteHost,
+  changeHosts,
+  deleteHosts,
   type Host,
-  type HostGroup,
-  type ImportResult,
+  type HostChange,
+  type HostList,
+  importHostFile,
   importHosts,
   importVault,
+  javaFound,
   listHosts,
+  lockVault,
   type MaxButtonLook,
+  rememberVault,
+  type SessionNotice,
   saveHost,
   sshSession,
   type TerminalSession,
-  type VaultImport,
+  type ThemeProblem,
+  unlockVault,
+  type VaultStatus,
+  vaultState,
   windowReady,
 } from "./ipc";
+import { LogPanel } from "./LogPanel";
+import { addNotice, type Notice } from "./notices";
 import { TerminalView } from "./TerminalView";
 import { TitleBar } from "./TitleBar";
+import { SessionToast, Toast } from "./Toast";
+import { TooltipLayer } from "./TooltipLayer";
+import { useSettings } from "./useSettings";
 import { useThemes } from "./useThemes";
 
 interface Tab {
   id: number;
-  label: string;
-  environment: Host["environment"];
+  /** Saat tab dibuka. Dipakai kalau host-nya sudah dihapus. */
+  host: Host;
   session: TerminalSession;
 }
 
-function describeImport({ hosts, keysAdded, keysSkipped }: ImportResult): string {
-  const parts = [`${hosts.added} host dan ${keysAdded} host key ditambahkan`];
-  if (hosts.existing > 0) {
-    parts.push(`${hosts.existing} host sudah ada dan tidak diubah`);
-  }
-  if (hosts.skipped.length > 0) {
-    const names = hosts.skipped.map(({ name, reason }) => `${name} (${reason})`);
-    parts.push(`dilewati: ${names.join(", ")}`);
-  }
-  if (keysSkipped > 0) {
-    parts.push(`${keysSkipped} host key dilewati karena host-nya sudah dikenal dengan key lain`);
-  }
-  return `Impor selesai. ${parts.join("; ")}.`;
-}
-
-const VAULT_NOTICE: Record<VaultImport, string> = {
-  missing: "Versi Java tidak punya vault, jadi tidak ada password yang diimpor.",
-  imported: "Vault password ikut diimpor; master password-nya sama dengan versi Java.",
-  unchanged: "Vault password sudah sama dengan versi Java.",
-  kept: "Vault password tidak diganti.",
-};
+const NO_HOSTS: HostList = { groups: [], favorites: [], recent: [] };
 
 export function App() {
   const [maximized, setMaximized] = useState(false);
   const [maxLook, setMaxLook] = useState<MaxButtonLook>("normal");
-  const [backdrop, setBackdrop] = useState<Backdrop>("none");
-  const [opacity, setOpacity] = useState(70);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
-  const [groups, setGroups] = useState<HostGroup[]>([]);
-  /** `undefined` = form tertutup, `null` = host baru. */
-  const [editing, setEditing] = useState<Host | null | undefined>(undefined);
+  const [logOpen, setLogOpen] = useState(false);
+  const [vault, setVault] = useState<VaultStatus | null>(null);
+  const [list, setList] = useState(NO_HOSTS);
+  const [hasJava, setHasJava] = useState(false);
+  /** `null` = pengelola host tertutup. */
+  const [manager, setManager] = useState<{ start: FormTarget | null } | null>(null);
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [active, setActive] = useState(0);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [ended, setEnded] = useState<ReadonlyMap<TerminalSession, SessionNotice>>(new Map());
+  const [notices, setNotices] = useState<Notice[]>([]);
+  /** Setiap perubahan file membuat object baru, jadi masalah yang muncul lagi tampil lagi. */
+  const [closedProblems, setClosedProblems] = useState<ThemeProblem[]>([]);
   const nextTab = useRef(1);
+  const nextNotice = useRef(1);
 
-  const report = useCallback((reason: unknown) => setError(String(reason)), []);
-  const { ready, theme, themes, problems, terminal, select, duplicate } = useThemes(report);
+  const notify = useCallback((text: string, { failed = false, keep = false } = {}) => {
+    const id = nextNotice.current++;
+    setNotices((existing) => addNotice(existing, { id, text, failed, keep }));
+  }, []);
+  const report = useCallback((reason: unknown) => notify(String(reason), { failed: true }), [notify]);
+  const setSessionNotice = useCallback((session: TerminalSession, notice: SessionNotice | null) => {
+    setEnded((existing) => {
+      const next = new Map(existing);
+      next.delete(session);
+      return notice ? next.set(session, notice) : next;
+    });
+  }, []);
+  const { ready: settingsReady, settings, change: changeSettings } = useSettings(report);
+  const t = messagesFor(settings.language);
+  const { ready: themeReady, theme, themes, problems, terminal, select, duplicate } = useThemes(report);
 
   useEffect(() => {
-    listHosts().then(setGroups, report);
+    listHosts().then(setList, report);
+    javaFound().then(setHasJava, report);
+    vaultState(setVault).then(setVault, report);
   }, [report]);
 
+  useEffect(() => {
+    document.documentElement.lang = t.locale;
+  }, [t]);
+
+  const openManager = useCallback(
+    (start: FormTarget | null) => {
+      setManager({ start });
+      // Daftar "Terakhir dipakai" diubah Rust setiap kali sebuah host tersambung.
+      listHosts().then(setList, report);
+    },
+    [report],
+  );
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const pressed = event.ctrlKey && event.shiftKey && !event.altKey && event.code === "KeyH";
+      if (pressed && !document.querySelector("dialog[open]")) {
+        event.preventDefault();
+        openManager(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [openManager]);
+
+  const ready = themeReady && settingsReady;
   useEffect(() => {
     if (!ready) {
       return;
@@ -89,125 +130,187 @@ export function App() {
   const connect = (host: Host) => {
     const id = nextTab.current++;
     const session = sshSession(id, host.id);
-    setError(null);
-    setTabs((existing) => [
-      ...existing,
-      { id, label: host.name, environment: host.environment, session },
-    ]);
+    setTabs((existing) => [...existing, { id, host, session }]);
     setActive(id);
   };
   const closeTab = (id: number) => {
+    const closing = tabs.find((tab) => tab.id === id);
+    if (closing) {
+      setSessionNotice(closing.session, null);
+    }
     setTabs((existing) => existing.filter((tab) => tab.id !== id));
     if (id === active) {
       const rest = tabs.filter((tab) => tab.id !== id);
       setActive(rest[rest.length - 1]?.id ?? 0);
     }
   };
-  const importFromJava = () => {
-    setError(null);
-    setNotice(null);
-    importHosts()
-      .then(async (result) => {
-        setGroups(result.groups);
-        const hosts = describeImport(result);
-        setNotice(hosts);
-        setNotice(`${hosts} ${VAULT_NOTICE[await importVault()]}`);
-      })
-      .catch(report);
+  // Perubahan host langsung berlaku untuk tab yang sudah terbuka.
+  const hosts = new Map(hostsIn(list, { kind: "all" }).map((host) => [host.id, host]));
+  const current = tabs.map((tab) => ({ ...tab, host: hosts.get(tab.host.id) ?? tab.host }));
+  const importFrom = async (source: ImportSource) => {
+    if (source === "file") {
+      const imported = await importHostFile();
+      if (imported) {
+        setList(imported.list);
+      }
+      return imported && t.import.fileResult(imported.hosts);
+    }
+    const result = await importHosts();
+    setList(result.list);
+    return t.import.javaResult(result, await importVault());
   };
+  const change = async (update: HostChange) => {
+    const next = await changeHosts(update);
+    setList(next);
+    return next;
+  };
+  const appToasts = (
+    <>
+      {problems
+        .filter((problem) => !closedProblems.includes(problem))
+        .map((problem) => (
+          <Toast
+            key={problem.file}
+            title={problem.file}
+            message={problem.message}
+            failed
+            expires={false}
+            onDismiss={() => setClosedProblems([...closedProblems.filter((old) => problems.includes(old)), problem])}
+          />
+        ))}
+      {notices.map(({ id, text, failed, keep }) => (
+        <Toast
+          key={id}
+          message={text}
+          failed={failed}
+          expires={!keep}
+          onDismiss={() => setNotices((existing) => existing.filter((notice) => notice.id !== id))}
+        />
+      ))}
+    </>
+  );
 
   return (
-    <div className="app">
-      <TitleBar maximized={maximized} maxLook={maxLook}>
-        <nav className="tabs">
-          {tabs.map(({ id, label, environment }) => (
-            <span key={id} className={id === active ? "tab active" : "tab"}>
-              <button type="button" onClick={() => setActive(id)}>
-                <span className="environment" data-environment={environment} />
-                {label}
-              </button>
-              <button type="button" aria-label={`Tutup ${label}`} onClick={() => closeTab(id)}>
-                ×
-              </button>
-            </span>
-          ))}
-        </nav>
-      </TitleBar>
+    <MessagesContext value={t}>
+      <IconPackContext value={settings.icons}>
+        <div className="app">
+          <TitleBar maximized={maximized} maxLook={maxLook}>
+            <nav className="tabs">
+              {current.map(({ id, host }) => (
+                <span key={id} className={id === active ? "tab active" : "tab"}>
+                  <button type="button" onClick={() => setActive(id)}>
+                    <span className="environment" data-environment={host.environment} />
+                    {host.name}
+                  </button>
+                  <button type="button" aria-label={t.app.closeTab(host.name)} onClick={() => closeTab(id)}>
+                    <Icon name="close" size={14} />
+                  </button>
+                </span>
+              ))}
+            </nav>
+          </TitleBar>
 
-      {appearanceOpen && (
-        <Appearance
-          theme={theme}
-          themes={themes}
-          onTheme={(id) => {
-            setNotice(null);
-            select(id);
-          }}
-          onCopyTheme={() => {
-            duplicate().then((path) => setNotice(path && `Edit tema ini di ${path}`), report);
-          }}
-          backdrop={backdrop}
-          onBackdrop={setBackdrop}
-          opacity={opacity}
-          onOpacity={setOpacity}
-          onError={report}
-        />
-      )}
-
-      <div className="workspace">
-        <HostPanel
-          groups={groups}
-          onConnect={connect}
-          onEdit={setEditing}
-          onImport={importFromJava}
-          onSettings={() => setAppearanceOpen(!appearanceOpen)}
-        />
-        <main style={{ "--terminal-opacity": `${opacity}%` } as CSSProperties}>
-          {tabs.length === 0 && <p className="empty">Pilih host di kiri untuk menyambung.</p>}
-          {tabs.map(({ id, session }) => (
-            <TerminalView
-              key={id}
-              session={session}
-              active={id === active}
-              theme={terminal}
+          {appearanceOpen && (
+            <Appearance
+              theme={theme}
+              themes={themes}
+              onTheme={select}
+              onCopyTheme={() => {
+                // Lokasi filenya masih dibutuhkan selama mencari filenya.
+                duplicate().then(
+                  (path) => path && notify(t.app.themeCopied(path), { keep: true }),
+                  report,
+                );
+              }}
+              settings={settings}
+              onSettings={changeSettings}
+              vault={vault}
+              onRemember={(remember) => void rememberVault(remember).catch(report)}
               onError={report}
             />
-          ))}
-        </main>
-      </div>
-
-      {(error || notice || problems.length > 0) && (
-        <footer>
-          {error && <span role="alert">{error}</span>}
-          {problems.map(({ file, message }) => (
-            <span key={file} role="alert">
-              {file}: {message}
-            </span>
-          ))}
-          {notice && <span className="notice">{notice}</span>}
-          {(error || notice) && (
-            <button
-              type="button"
-              className="button dismiss"
-              onClick={() => {
-                setError(null);
-                setNotice(null);
-              }}
-            >
-              Tutup pesan
-            </button>
           )}
-        </footer>
-      )}
 
-      {editing !== undefined && (
-        <HostForm
-          host={editing}
-          groups={groups}
-          onSave={(host) => saveHost(host).then(setGroups)}
-          onDelete={(host) => deleteHost(host.id).then(setGroups)}
-          onClose={() => setEditing(undefined)}
-        />
-      )}
-    </div>
+          <div className="workspace">
+            <HostPanel
+              groups={list.groups}
+              vault={vault}
+              onConnect={connect}
+              onEdit={(host) => openManager({ host, group: "" })}
+              onManage={() => openManager(null)}
+              hasJava={hasJava}
+              onImport={(source) => {
+                importFrom(source).then((text) => text && notify(text), report);
+              }}
+              onSettings={() => setAppearanceOpen(!appearanceOpen)}
+              logOpen={logOpen}
+              onLog={() => setLogOpen(!logOpen)}
+              onLock={() => void lockVault().catch(report)}
+              onUnlock={() => void unlockVault().catch(report)}
+            />
+            <div className="content">
+              <main style={{ "--terminal-opacity": `${settings.opacity}%` } as CSSProperties}>
+                {tabs.length === 0 && <p className="empty">{t.app.pickHost}</p>}
+                {current.map(({ id, host, session }) => (
+                  <TerminalView
+                    key={id}
+                    session={session}
+                    active={id === active}
+                    theme={terminal}
+                    settings={settings}
+                    hostName={host.name}
+                    guarded={host.guarded}
+                    onError={report}
+                    onEnded={setSessionNotice}
+                  />
+                ))}
+                <div className="toasts">
+                  {current.map(({ id, host, session }) => {
+                    const notice = ended.get(session);
+                    return (
+                      notice && (
+                        <SessionToast
+                          key={id}
+                          hostName={host.name}
+                          notice={notice}
+                          onShowTab={id === active ? undefined : () => setActive(id)}
+                          onShowLog={() => setLogOpen(true)}
+                          onDismiss={() => setSessionNotice(session, null)}
+                        />
+                      )
+                    );
+                  })}
+                  {!manager && appToasts}
+                </div>
+              </main>
+              {logOpen && <LogPanel onClose={() => setLogOpen(false)} onError={report} />}
+            </div>
+          </div>
+
+          {manager && (
+            <HostManager
+              list={list}
+              start={manager.start}
+              onChange={change}
+              onDelete={(ids) => deleteHosts(ids).then(setList)}
+              onConnect={(hosts) => {
+                setManager(null);
+                hosts.forEach(connect);
+              }}
+              onSave={async (host, draft) => {
+                const result = await saveHost(host, draft);
+                setList(result.list);
+                return result;
+              }}
+              hasJava={hasJava}
+              onImport={importFrom}
+              onNotify={notify}
+              toasts={appToasts}
+              onClose={() => setManager(null)}
+            />
+          )}
+        </div>
+        <TooltipLayer />
+      </IconPackContext>
+    </MessagesContext>
   );
 }

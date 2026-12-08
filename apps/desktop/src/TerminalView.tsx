@@ -1,8 +1,14 @@
 import { FitAddon } from "@xterm/addon-fit";
+import { SearchAddon } from "@xterm/addon-search";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { type ITheme, Terminal } from "@xterm/xterm";
 import { useEffect, useRef, useState } from "react";
-import type { TabState, TerminalSession } from "./ipc";
+import { useMessages } from "./i18n";
+import { Icon } from "./icons";
+import type { SessionNotice, Settings, TabState, TerminalSession } from "./ipc";
+import { PasteDialog } from "./PasteDialog";
+import { runsImmediately } from "./paste";
+import { SearchBar } from "./SearchBar";
 
 /** Konfirmasi digabung supaya tidak ada satu IPC per potongan. Harus jauh di bawah MAX_IN_FLIGHT di Rust. */
 const ACK_EVERY = 128 * 1024;
@@ -13,19 +19,42 @@ function copyKey(event: KeyboardEvent): boolean {
   return ctrlKey && !altKey && (shiftKey ? code === "KeyC" : code === "Insert");
 }
 
+function fontFamily(font: string): string {
+  const fallback = '"Cascadia Mono", Consolas, monospace';
+  return font ? `"${font}", ${fallback}` : fallback;
+}
+
 interface Props {
   /** Harus nilai yang sama selama tab hidup: nilai baru berarti terminal baru. */
   session: TerminalSession;
   active: boolean;
   theme: ITheme | undefined;
+  settings: Settings;
+  hostName: string;
+  /** Host sensitif: berbingkai merah, dan paste yang bisa langsung berjalan dikonfirmasi dulu. */
+  guarded: boolean;
   onError: (reason: unknown) => void;
+  /** `null` = mulai menyambung lagi. */
+  onEnded: (session: TerminalSession, notice: SessionNotice | null) => void;
 }
 
-export function TerminalView({ session, active, theme, onError }: Props) {
+export function TerminalView(props: Props) {
+  const { session, active, theme, settings, hostName, guarded, onError, onEnded } = props;
+  const t = useMessages();
   const host = useRef<HTMLDivElement>(null);
   const terminal = useRef<Terminal>(null);
+  const fitter = useRef<FitAddon>(null);
+  const search = useRef<SearchAddon>(null);
   const reconnect = useRef<() => void>(null);
-  const [state, setState] = useState<TabState | "connecting">("connecting");
+  const guardedNow = useRef(guarded);
+  const [searching, setSearching] = useState(false);
+  const [pending, setPending] = useState<string | null>(null);
+  const [state, setState] = useState<TabState["kind"] | "connecting">("connecting");
+
+  // Dibaca saat menempel: host bisa diubah menjadi sensitif selagi tab terbuka.
+  useEffect(() => {
+    guardedNow.current = guarded;
+  }, [guarded]);
 
   useEffect(() => {
     const element = host.current;
@@ -34,16 +63,28 @@ export function TerminalView({ session, active, theme, onError }: Props) {
     }
     const term = new Terminal({
       allowTransparency: true,
-      fontFamily: '"Cascadia Mono", Consolas, monospace',
-      fontSize: 14,
-      scrollback: 10_000,
       // Bawaannya membuka link OSC 8 dari server. Link belum didukung, jadi tidak melakukan apa pun.
       linkHandler: { activate: () => undefined },
     });
     const fit = new FitAddon();
+    const finder = new SearchAddon();
     term.loadAddon(fit);
+    term.loadAddon(finder);
     term.open(element);
     terminal.current = term;
+    fitter.current = fit;
+    search.current = finder;
+
+    // Tahap capture: sebelum xterm.js mengirimnya ke server.
+    const onPaste = (event: ClipboardEvent) => {
+      const text = event.clipboardData?.getData("text/plain") ?? "";
+      if (guardedNow.current && runsImmediately(text)) {
+        event.preventDefault();
+        event.stopPropagation();
+        setPending(text);
+      }
+    };
+    element.addEventListener("paste", onPaste, { capture: true });
 
     const observer = new ResizeObserver(() => {
       // Tab tersembunyi berukuran 0; ukuran lamanya dipertahankan.
@@ -73,7 +114,25 @@ export function TerminalView({ session, active, theme, onError }: Props) {
         }
         return false;
       }
-      return !(event.ctrlKey && event.shiftKey && event.code === "KeyV");
+      if (!event.ctrlKey || !event.shiftKey || event.altKey) {
+        return true;
+      }
+      const injected = { KeyP: "sudo", KeyR: "root" } as const;
+      if (event.code === "KeyP" || event.code === "KeyR") {
+        // Tombol yang ditahan tidak boleh mengirim password berkali-kali.
+        if (event.type === "keydown" && !event.repeat) {
+          session.inject(injected[event.code]).catch(onError);
+        }
+        return false;
+      }
+      if (event.code === "KeyF") {
+        if (event.type === "keydown") {
+          setSearching(true);
+        }
+        return false;
+      }
+      // Ctrl+Shift+V ditangani browser, dan Ctrl+Shift+H membuka pengelola host di App.tsx.
+      return event.code !== "KeyV" && event.code !== "KeyH";
     });
     const resize = term.onResize(({ cols, rows }) => {
       if (!ended) {
@@ -81,14 +140,19 @@ export function TerminalView({ session, active, theme, onError }: Props) {
       }
     });
     const onState = (next: TabState) => {
-      ended = next === "ended";
-      if (!disposed) {
-        setState(next);
+      ended = next.kind === "ended";
+      if (disposed) {
+        return;
+      }
+      setState(next.kind);
+      if (next.kind === "ended") {
+        onEnded(session, next.notice);
       }
     };
     const connect = () => {
       ended = false;
       setState("connecting");
+      onEnded(session, null);
       let unacked = 0;
       const onOutput = (data: ArrayBuffer) => {
         if (disposed) {
@@ -104,10 +168,9 @@ export function TerminalView({ session, active, theme, onError }: Props) {
       };
       session
         .open({ columns: term.cols, rows: term.rows }, onOutput, onState)
-        .catch((reason: unknown) => {
-          onState("ended");
-          onError(reason);
-        });
+        .catch((reason: unknown) =>
+          onState({ kind: "ended", notice: { message: String(reason), severity: "error" } }),
+        );
     };
     reconnect.current = connect;
     connect();
@@ -115,13 +178,28 @@ export function TerminalView({ session, active, theme, onError }: Props) {
     return () => {
       disposed = true;
       observer.disconnect();
+      element.removeEventListener("paste", onPaste, { capture: true });
       input.dispose();
       resize.dispose();
       void session.close();
       terminal.current = null;
       term.dispose();
     };
-  }, [session, onError]);
+  }, [session, onError, onEnded]);
+
+  const { font, fontSize, scrollback } = settings;
+  useEffect(() => {
+    const term = terminal.current;
+    if (term) {
+      term.options.fontFamily = fontFamily(font);
+      term.options.fontSize = fontSize;
+      term.options.scrollback = scrollback;
+      // Tab tersembunyi dihitung ulang oleh ResizeObserver saat ditampilkan.
+      if (host.current?.clientWidth) {
+        fitter.current?.fit();
+      }
+    }
+  }, [font, fontSize, scrollback]);
 
   // Setelah terminal dibuat: ganti tema tidak boleh membuat ulang terminal dan menghapus isinya.
   useEffect(() => {
@@ -152,8 +230,40 @@ export function TerminalView({ session, active, theme, onError }: Props) {
   }, [active]);
 
   return (
-    <div className="terminal-pane" hidden={!active}>
+    <div className="terminal-pane" data-guarded={guarded || undefined} hidden={!active}>
       <div className="terminal-host" ref={host} />
+      {searching && (
+        <SearchBar
+          onSearch={(text, direction, typing) =>
+            direction === "next"
+              ? (search.current?.findNext(text) ?? false)
+              : (search.current?.findPrevious(text, { incremental: typing }) ?? false)
+          }
+          onClose={() => {
+            setSearching(false);
+            terminal.current?.clearSelection();
+            terminal.current?.focus();
+          }}
+        />
+      )}
+      {pending !== null && (
+        <PasteDialog
+          text={pending}
+          hostName={hostName}
+          onAnswer={(accepted) => {
+            setPending(null);
+            if (accepted) {
+              terminal.current?.paste(pending);
+            }
+            terminal.current?.focus();
+          }}
+        />
+      )}
+      {state === "connecting" && (
+        <p className="connecting" role="status">
+          {t.terminal.connecting(hostName)}
+        </p>
+      )}
       {state === "ended" && (
         <button
           type="button"
@@ -163,7 +273,8 @@ export function TerminalView({ session, active, theme, onError }: Props) {
             terminal.current?.focus();
           }}
         >
-          Sambung lagi (Enter)
+          <Icon name="reconnect" />
+          {t.terminal.reconnect}
         </button>
       )}
     </div>

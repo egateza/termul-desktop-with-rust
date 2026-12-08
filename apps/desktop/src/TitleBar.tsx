@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef } from "react";
+import { useMessages } from "./i18n";
 import { type MaxButtonLook, setMaxButtonBounds, windowAction } from "./ipc";
 
 interface Props {
@@ -9,6 +10,7 @@ interface Props {
 
 /** Area kosongnya menyeret window lewat CSS `app-region: drag`, jadi dobel klik dan menu sistem ditangani Windows. */
 export function TitleBar({ maximized, maxLook, children }: Props) {
+  const t = useMessages();
   const maxButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -53,13 +55,13 @@ export function TitleBar({ maximized, maxLook, children }: Props) {
       <span className="brand">termul_</span>
       {children}
       <div className="window-buttons">
-        <button type="button" aria-label="Minimize" onClick={() => void windowAction("minimize")}>
+        <button type="button" aria-label={t.app.minimize} onClick={() => void windowAction("minimize")}>
           {""}
         </button>
         <button
           type="button"
           ref={maxButton}
-          aria-label={maximized ? "Restore" : "Maximize"}
+          aria-label={maximized ? t.app.restore : t.app.maximize}
           className={`max ${maxLook}`}
           onClick={() => void windowAction("toggleMaximize")}
         >
@@ -67,7 +69,7 @@ export function TitleBar({ maximized, maxLook, children }: Props) {
         </button>
         <button
           type="button"
-          aria-label="Tutup"
+          aria-label={t.common.close}
           className="close"
           onClick={() => void windowAction("close")}
         >

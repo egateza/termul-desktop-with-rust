@@ -4,6 +4,61 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
 ## 2026-12-08
 
+- **Dialog password dan pertanyaan Ya/Tidak mengikuti warna tema.** Latar, teks, kolom, tombol, dan judul window memakai
+  warna tema aktif; kolomnya bergaris aksen saat difokus, dan tombol "Ya" di pertanyaan berisiko bergaris merah. Dialog
+  tetap native, dan warna yang membuat teks sulit dibaca diganti warna bawaan. Alasannya di ADR 0008. Tombol di aplikasi
+  juga memakai sudut yang sama dengan kolom isian.
+- **Kolom isian lebih tinggi dan sudutnya lebih tajam, dan daftar dropdown digambar sendiri.** Kolom 6 px lebih tinggi
+  dari tombol; tombol yang sebaris dengan kolom ikut setinggi kolomnya. Radius kolom setengah dari radius tema. Daftar
+  pilihan dropdown memakai `appearance: base-select` (WebView2 135 ke atas), jadi warnanya ikut tema dan pilihan aktif
+  ditandai seperti baris terpilih di daftar host. Di WebView2 yang lebih lama dropdown kembali ke daftar bawaan Windows.
+  Tombol yang hanya berisi ikon dibuat 1,4 kali lebih lebar dari tingginya supaya tidak terlihat bantet.
+- **Tooltip buatan sendiri, menggantikan atribut `title`.** Tooltip bawaan WebView2 baru muncul setelah jeda yang lama dan
+  tidak bisa diatur, jadi sering tidak tampil kalau mouse hanya lewat sebentar. Sekarang tooltip muncul setelah 300 ms,
+  langsung muncul saat pindah ke tombol sebelahnya, tampil juga saat tombol difokus dengan keyboard, dan tetap di atas
+  dialog. Tombol password di form host juga menjadi tombol ikon (pensil dan hapus) dengan tooltip.
+- **Ikon di tombol dan menu, dengan dua paket yang bisa dipilih di Pengaturan**: Termul Line (garis tipis, bawaan) dan
+  Termul Flat (berwarna). Ikonnya disalin dari prototyper `termul-icon-pack`, jadi bisa disamakan lagi kalau paketnya
+  berubah. Warna kedua Termul Line memakai kuning icon aplikasi (`#f0b34a`); di tema terang dipakai versi yang lebih gelap
+  (`#b07410`) supaya tetap terbaca. Tombol Pengaturan, Log, dan vault di panel host menjadi tombol ikon dengan tooltip,
+  supaya tetap muat satu baris.
+- **Semua pesan aplikasi tampil sebagai notifikasi.** Sebelumnya hanya koneksi yang gagal; hasil impor, hasil simpan, dan error
+  lain masih di baris bawah, dan "Koneksi ditutup" ditulis di terminal. Pesan biasa dan kegagalan dibedakan warnanya.
+  Masalah di file tema dan lokasi salinan tema tidak hilang sendiri. Yang tetap di tempatnya: kesalahan isian di form dan
+  dialog grup, serta hasil Tes, karena menyangkut isi yang sedang dilihat.
+- **Impor profil dari file**, yaitu file Ekspor versi Java atau sebuah `profiles.json`. Yang diambil hanya daftar host beserta
+  grup dan favoritnya; host dengan id yang sama tidak diubah. Field yang belum dikenal seperti auto-sudo dibuang, karena
+  file-nya bisa berasal dari orang lain. Tombol "Impor dari Java", yang mengambil semuanya termasuk host key dan vault,
+  sekarang hanya tampil kalau data versi Java ada di PC.
+- **Font window dan ukurannya bisa dipilih di Pengaturan**, atau tetap mengikuti tema. Font terminal sekarang juga dipilih
+  dari daftar font monospace yang terpasang, bukan diketik. Daftarnya dibaca lewat DirectWrite, sama dengan WebView2, supaya
+  nama yang ditawarkan dikenali di CSS.
+- **Tombol Tes di pengelola host**, seperti versi Java: mencoba login ke host yang dipilih, menampilkan hasil setiap
+  langkahnya, lalu langsung menutup koneksi. Aturannya ada di ADR 0007. Beda dengan versi Java, isi form yang belum
+  disimpan belum bisa dites.
+- **Form tambah dan edit host pindah ke panel kanan pengelola host**, bukan lagi dialog terpisah, seperti versi Java. Tombol
+  Tambah dan Edit di panel host membuka pengelola dengan form itu. Isian yang belum disimpan ditanyakan dulu sebelum
+  dibuang. Tombol Hapus di form hilang, karena sudah ada di panel detail.
+- **Pengelola host** (`Ctrl+Shift+H` atau tombol "Kelola host"), mengikuti Profile manager versi Java: favorit,
+  terakhir dipakai, pencarian, detail dengan perintah `ssh`-nya, duplikat, urutan, dan aksi untuk banyak host sekaligus.
+  Grup bisa ditambah, diganti nama, diurutkan, dan dihapus; host di grup yang dihapus tidak ikut terhapus. Bedanya dengan
+  versi Java: jump host yang masih dipakai host lain tidak bisa dihapus, dan password tidak ikut disalin saat duplikat.
+- **UI siap untuk banyak bahasa** (ADR 0006). Bahasa Indonesia dan Inggris bisa dipilih di Pengaturan. Pesan error dan
+  dialog native dari Rust masih berbahasa Indonesia.
+- **Unit test untuk UI dengan Vitest**, dijalankan juga di CI. Isinya logika yang paling mudah salah: kapan paste perlu
+  dikonfirmasi, pencarian dan pemilihan host, penggabungan log, dan kelengkapan terjemahan.
+- **Password bisa diisi saat menambah host**, tidak perlu lagi menyimpan host lalu membukanya lewat Edit. Bagian password
+  juga pindah ke bawah pilihan Login, karena di ujung form mudah terlewat. Password tetap diketik di dialog native
+  (ADR 0005).
+- **Koneksi yang gagal atau terputus tampil sebagai notifikasi**, bukan lagi teks di terminal. Pesannya singkat dan
+  punya tombol "Lihat log"; pesan teknis dari OS hanya ada di log. Notifikasinya hilang sendiri setelah 8 detik dengan
+  progress bar, yang berhenti selama kursor di atasnya. Notifikasi tab di belakang menunggu sampai tab-nya dibuka, dan
+  peringatan host key berubah menunggu sampai ditutup, supaya keduanya tidak terlewat. Status "Menyambung" juga pindah
+  dari isi terminal ke pojok kanan bawah.
+- **Panel Log di aplikasi**, dibuka lewat tombol "Log" di panel host, supaya masalah koneksi bisa diperiksa tanpa mencari
+  file-nya. Isinya log aplikasi yang sama dengan `termul.log` (maksimal 1.000 catatan terakhir, termasuk dari sebelum
+  aplikasi dibuka ulang), bertambah langsung, bisa disaring dan dicari, dan memakai waktu lokal. Isi terminal tetap tidak
+  dicatat. Satu catatan dibatasi 2.000 karakter, karena pesannya bisa memuat teks dari server.
 - **Perbaikan: sesi SSH tertinggal saat tab ditutup ketika server tidak membaca input**, misalnya setelah paste beberapa MB
   ke program yang tidak membacanya. Task tab tertahan di pengiriman input dan tidak melihat tab ditutup. Sekarang penutupan
   punya sinyal sendiri. Diuji lewat aplikasi ke container; belum ada test otomatis di repo untuk keadaan ini.

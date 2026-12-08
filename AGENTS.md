@@ -64,6 +64,7 @@ Lokasi: `D:\IdeaProjects\my-personal-terminal`. Repo itu **hanya dibaca**, kecua
 - Mode `strict`, tanpa `any`.
 - UI hanya menampilkan dan meneruskan aksi. SSH, file, dan keputusan keamanan ada di Rust.
 - Output server tidak pernah dirender sebagai HTML.
+- Teks UI ditulis di `src/i18n` (`id.ts` acuannya), tidak langsung di komponen. Lihat ADR 0006.
 
 **Dependensi**
 - Cek lisensi dan aktivitas rilis sebelum menambah. GPL/AGPL tidak dipakai tanpa persetujuan user.
@@ -80,6 +81,8 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo deny check
+npm run build   # di apps/desktop
+npm test        # di apps/desktop
 ```
 
 - Laporkan apa adanya kalau ada yang gagal atau tidak dijalankan. Jangan mematikan test atau lint supaya lolos.

@@ -1,13 +1,20 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
+import { HostSecrets } from "./HostSecrets";
+import { useMessages } from "./i18n";
 import type { Host, HostGroup, HostInput } from "./ipc";
 
 interface Props {
   /** `null` berarti host baru. */
   host: Host | null;
+  /** Grup awal untuk host baru. */
+  group: string;
   groups: HostGroup[];
-  onSave: (host: HostInput) => Promise<void>;
-  onDelete: (host: Host) => Promise<void>;
-  onClose: () => void;
+  /** `draft` menunjuk password yang diisi sebelum host baru disimpan. */
+  onSave: (host: HostInput, draft: string) => Promise<void>;
+  saving: boolean;
+  /** Ada isian yang hilang kalau form ditinggalkan. */
+  onTouch: () => void;
+  onCancel: () => void;
 }
 
 const EMPTY: HostInput = {
@@ -27,23 +34,22 @@ const EMPTY: HostInput = {
 
 type TextField = "name" | "group" | "host" | "username" | "privateKeyPath" | "initialDirectory";
 
-/** Tidak ada kolom password: Rust memintanya lewat dialog native saat menyambung. */
-export function HostForm({ host, groups, onSave, onDelete, onClose }: Props) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [value, setValue] = useState<HostInput>(host ?? EMPTY);
+/** Mengisi panel kanan pengelola host. Tidak ada kolom password: Rust memintanya lewat dialog native, dari tombol di HostSecrets. */
+export function HostForm({ host, group, groups, onSave, saving, onTouch, onCancel }: Props) {
+  const t = useMessages();
+  const [value, setValue] = useState<HostInput>(host ?? { ...EMPTY, group });
   const [port, setPort] = useState(String(value.port));
   const [error, setError] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState(false);
+  const [draft] = useState(() => crypto.randomUUID());
 
-  useEffect(() => dialog.current?.showModal(), []);
+  const showError = useCallback((reason: unknown) => setError(String(reason)), []);
 
-  const set = (change: Partial<HostInput>) => setValue((current) => ({ ...current, ...change }));
-  const run = (action: Promise<void>) => {
-    setError(null);
-    action.then(onClose, (reason: unknown) => setError(String(reason)));
+  const set = (change: Partial<HostInput>) => {
+    onTouch();
+    setValue((current) => ({ ...current, ...change }));
   };
   const text = (name: TextField, label: string, required = false, hint?: string) => (
-    <label>
+    <label className="wide">
       {label}
       <input
         className="field"
@@ -51,6 +57,7 @@ export function HostForm({ host, groups, onSave, onDelete, onClose }: Props) {
         value={value[name] ?? ""}
         required={required}
         placeholder={hint}
+        autoFocus={name === "name"}
         spellCheck={false}
         autoComplete="off"
         list={name === "group" ? "host-groups" : undefined}
@@ -60,129 +67,138 @@ export function HostForm({ host, groups, onSave, onDelete, onClose }: Props) {
   );
 
   return (
-    <dialog ref={dialog} className="host-form" onClose={onClose}>
+    <section className="manager-detail host-form">
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          run(onSave({ ...value, port: Number(port) }));
+          // Menyimpan bisa menunggu vault dibuka; submit kedua akan membuat host ganda.
+          if (!saving) {
+            setError(null);
+            onSave({ ...value, port: Number(port) }, draft).catch(showError);
+          }
         }}
       >
-        <h1>{host ? "Edit host" : "Host baru"}</h1>
-        <div className="form-grid">
-          {text("name", "Nama", true)}
-          {text("group", "Grup", false, "mis. Produksi/Backend")}
-          <datalist id="host-groups">
-            {groups.map(({ name }) => name && <option key={name} value={name} />)}
-          </datalist>
-          {text("host", "Alamat host", true)}
-          <label>
-            Port
-            <input
-              className="field"
-              name="port"
-              type="number"
-              min={1}
-              max={65535}
-              required
-              value={port}
-              onChange={(event) => setPort(event.target.value)}
-            />
-          </label>
-          {text("username", "Username", true)}
-          <label>
-            Login
-            <select
-              className="field"
-              name="authMethod"
-              value={value.authMethod}
-              onChange={(event) => set({ authMethod: event.target.value as Host["authMethod"] })}
-            >
-              <option value="AGENT">Key di ~/.ssh, lalu password</option>
-              <option value="KEY">File private key</option>
-              <option value="PASSWORD">Password</option>
-            </select>
-          </label>
-          {value.authMethod === "KEY" &&
-            text("privateKeyPath", "Lokasi private key", true, "~/.ssh/id_ed25519")}
-          <label>
-            Jump host
-            <select
-              className="field"
-              name="jumpHostId"
-              value={value.jumpHostId ?? ""}
-              onChange={(event) => set({ jumpHostId: event.target.value || null })}
-            >
-              <option value="">Tanpa jump host</option>
-              {groups
-                .flatMap(({ hosts }) => hosts)
-                .filter(({ id }) => id !== host?.id)
-                .map(({ id, name }) => (
-                  <option key={id} value={id}>
-                    {name}
+        <div className="detail-content">
+          <h2>{host ? t.form.editTitle : t.form.newTitle}</h2>
+          <div className="form-grid">
+            {text("name", t.form.name, true)}
+            {text("group", t.form.group, false, t.form.groupHint)}
+            <datalist id="host-groups">
+              {groups.map(({ name }) => name && <option key={name} value={name} />)}
+            </datalist>
+            <div className="wide host-port">
+              {text("host", t.form.host, true)}
+              <label>
+                {t.form.port}
+                <input
+                  className="field"
+                  name="port"
+                  type="number"
+                  min={1}
+                  max={65535}
+                  required
+                  value={port}
+                  onChange={(event) => {
+                    onTouch();
+                    setPort(event.target.value);
+                  }}
+                />
+              </label>
+            </div>
+            {text("username", t.form.username, true)}
+            <label className="wide">
+              {t.form.jump}
+              <select
+                className="field"
+                name="jumpHostId"
+                value={value.jumpHostId ?? ""}
+                onChange={(event) => set({ jumpHostId: event.target.value || null })}
+              >
+                <option value="">{t.form.noJump}</option>
+                {groups
+                  .flatMap(({ hosts }) => hosts)
+                  .filter(({ id }) => id !== host?.id)
+                  .map(({ id, name }) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label className="wide">
+              {t.form.auth}
+              <select
+                className="field"
+                name="authMethod"
+                value={value.authMethod}
+                onChange={(event) => set({ authMethod: event.target.value as Host["authMethod"] })}
+              >
+                {(["AGENT", "KEY", "PASSWORD"] as const).map((method) => (
+                  <option key={method} value={method}>
+                    {t.form.authMethods[method]}
                   </option>
                 ))}
-            </select>
-          </label>
-          <label>
-            Environment
-            <select
-              className="field"
-              name="environment"
-              value={value.environment}
-              onChange={(event) => set({ environment: event.target.value as Host["environment"] })}
-            >
-              <option value="NONE">Tidak ditentukan</option>
-              <option value="DEV">Development</option>
-              <option value="STAGING">Staging</option>
-              <option value="PROD">Produksi</option>
-            </select>
-          </label>
-          <label>
-            Host sensitif
-            <select
-              className="field"
-              name="sensitive"
-              value={String(value.sensitive)}
-              onChange={({ target }) =>
-                set({ sensitive: target.value === "null" ? null : target.value === "true" })
-              }
-            >
-              <option value="null">Ya kalau produksi</option>
-              <option value="true">Ya</option>
-              <option value="false">Tidak</option>
-            </select>
-          </label>
-          {text("initialDirectory", "Folder awal")}
-          <label className="wide">
-            Catatan (jangan isi password)
-            <textarea
-              className="field"
-              name="notes"
-              rows={2}
-              value={value.notes ?? ""}
-              onChange={(event) => set({ notes: event.target.value })}
-            />
-          </label>
+              </select>
+            </label>
+            {value.authMethod === "KEY" &&
+              text("privateKeyPath", t.form.keyPath, true, "~/.ssh/id_ed25519")}
+            <HostSecrets host={host} draft={draft} onDraft={onTouch} onError={showError} />
+            <label>
+              {t.form.environment}
+              <select
+                className="field"
+                name="environment"
+                value={value.environment}
+                onChange={(event) =>
+                  set({ environment: event.target.value as Host["environment"] })
+                }
+              >
+                {(["NONE", "DEV", "STAGING", "PROD"] as const).map((environment) => (
+                  <option key={environment} value={environment}>
+                    {t.form.environments[environment]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {t.form.sensitive}
+              <select
+                className="field"
+                name="sensitive"
+                value={String(value.sensitive)}
+                onChange={({ target }) =>
+                  set({ sensitive: target.value === "null" ? null : target.value === "true" })
+                }
+              >
+                <option value="null">{t.form.sensitiveAuto}</option>
+                <option value="true">{t.form.yes}</option>
+                <option value="false">{t.form.no}</option>
+              </select>
+            </label>
+            {text("initialDirectory", t.form.directory)}
+            <label className="wide">
+              {t.form.notes}
+              <textarea
+                className="field"
+                name="notes"
+                rows={3}
+                value={value.notes ?? ""}
+                onChange={(event) => set({ notes: event.target.value })}
+              />
+            </label>
+          </div>
         </div>
+        {/* Di luar bagian yang bisa digulir, supaya selalu terlihat. */}
         {error && <p role="alert">{error}</p>}
-        <div className="form-actions">
-          {host && (
-            <button
-              type="button"
-              className="button danger"
-              onClick={() => (confirming ? run(onDelete(host)) : setConfirming(true))}
-            >
-              {confirming ? "Yakin hapus?" : "Hapus"}
-            </button>
-          )}
-          <button type="button" className="button cancel" onClick={onClose}>
-            Batal
+        <div className="detail-actions">
+          <button type="button" className="button cancel" disabled={saving} onClick={onCancel}>
+            {t.common.cancel}
           </button>
-          <button type="submit" className="button primary">
-            Simpan
+          <button type="submit" className="button primary" disabled={saving}>
+            {t.common.save}
           </button>
         </div>
       </form>
-    </dialog>
+    </section>
   );
 }

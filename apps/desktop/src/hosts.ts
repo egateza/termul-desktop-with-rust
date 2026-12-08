@@ -1,0 +1,114 @@
+import type { Host, HostGroup, HostList } from "./ipc";
+
+/** Yang dipilih di kolom kiri pengelola host. */
+export type View = { kind: "all" | "favorites" | "recent" } | { kind: "group"; name: string };
+
+export function address({ username, host, port }: Host): string {
+  return `${username}@${host}${port === 22 ? "" : `:${port}`}`;
+}
+
+/** Semua kata harus ada di nama, alamat, username, grup, atau catatan. */
+export function matches(host: Host, query: string): boolean {
+  const text = [host.name, address(host), host.group, host.notes ?? ""].join("\n").toLowerCase();
+  return query
+    .toLowerCase()
+    .split(/\s+/)
+    .every((word) => text.includes(word));
+}
+
+/** Hanya grup yang masih berisi host. */
+export function searchGroups(groups: HostGroup[], query: string): HostGroup[] {
+  return groups
+    .map(({ name, hosts }) => ({ name, hosts: hosts.filter((host) => matches(host, query)) }))
+    .filter(({ hosts }) => hosts.length > 0);
+}
+
+export function hostsIn({ groups, favorites, recent }: HostList, view: View): Host[] {
+  if (view.kind === "group") {
+    return groups.find(({ name }) => name === view.name)?.hosts ?? [];
+  }
+  // Yang tanpa grup paling akhir.
+  const ordered = [...groups.filter(({ name }) => name), ...groups.filter(({ name }) => !name)];
+  const hosts = ordered.flatMap((group) => group.hosts);
+  if (view.kind === "all") {
+    const favorite = new Set(favorites);
+    return [
+      ...hosts.filter(({ id }) => favorite.has(id)),
+      ...hosts.filter(({ id }) => !favorite.has(id)),
+    ];
+  }
+  const byId = new Map(hosts.map((host) => [host.id, host]));
+  const ids = view.kind === "favorites" ? favorites : recent;
+  return ids.flatMap((id) => byId.get(id) ?? []);
+}
+
+/** Pilihan di daftar. `anchor` adalah awal rentang untuk Shift, `cursor` baris yang terakhir disentuh. */
+export interface Selection {
+  ids: string[];
+  anchor: string | null;
+  cursor: string | null;
+}
+
+export const NO_SELECTION: Selection = { ids: [], anchor: null, cursor: null };
+
+export function select(
+  current: Selection,
+  order: string[],
+  id: string,
+  mode: "only" | "toggle" | "range",
+): Selection {
+  if (mode === "toggle") {
+    const ids = current.ids.includes(id)
+      ? current.ids.filter((other) => other !== id)
+      : [...current.ids, id];
+    return { ids, anchor: id, cursor: id };
+  }
+  const from = current.anchor === null ? -1 : order.indexOf(current.anchor);
+  if (mode === "only" || from < 0) {
+    return { ids: [id], anchor: id, cursor: id };
+  }
+  const to = order.indexOf(id);
+  const ids = order.slice(Math.min(from, to), Math.max(from, to) + 1);
+  return { ids, anchor: current.anchor, cursor: id };
+}
+
+/** `null` kalau sudah di ujung. */
+export function shifted(ids: string[], id: string, step: -1 | 1): string[] | null {
+  const from = ids.indexOf(id);
+  const to = from + step;
+  if (from < 0 || to < 0 || to >= ids.length) {
+    return null;
+  }
+  const next = ids.filter((other) => other !== id);
+  next.splice(to, 0, id);
+  return next;
+}
+
+/** Nama pertama yang belum dipakai host lain. */
+export function freeName(hosts: Host[], format: (number: number) => string): string {
+  const taken = new Set(hosts.map(({ name }) => name.toLowerCase()));
+  let number = 1;
+  while (taken.has(format(number).toLowerCase())) {
+    number++;
+  }
+  return format(number);
+}
+
+/** Perintah OpenSSH yang setara, hanya untuk ditampilkan. */
+export function sshCommand(host: Host, hosts: Host[]): string {
+  const byId = new Map(hosts.map((other) => [other.id, other]));
+  const jumps: Host[] = [];
+  let jump = host.jumpHostId ? byId.get(host.jumpHostId) : undefined;
+  while (jump && !jumps.includes(jump)) {
+    // OpenSSH menyebut jump host dari yang paling dekat dengan komputer ini.
+    jumps.unshift(jump);
+    jump = jump.jumpHostId ? byId.get(jump.jumpHostId) : undefined;
+  }
+  return [
+    "ssh",
+    ...(host.port === 22 ? [] : [`-p ${host.port}`]),
+    ...(host.authMethod === "KEY" && host.privateKeyPath ? [`-i "${host.privateKeyPath}"`] : []),
+    ...(jumps.length > 0 ? [`-J ${jumps.map(address).join(",")}`] : []),
+    `${host.username}@${host.host}`,
+  ].join(" ");
+}

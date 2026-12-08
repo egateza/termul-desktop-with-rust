@@ -1,0 +1,135 @@
+import { describe, expect, it } from "vitest";
+import {
+  freeName,
+  hostsIn,
+  matches,
+  NO_SELECTION,
+  searchGroups,
+  select,
+  shifted,
+  sshCommand,
+} from "./hosts";
+import type { Host, HostList } from "./ipc";
+
+function host(id: string, change: Partial<Host> = {}): Host {
+  return {
+    id,
+    name: id,
+    group: "",
+    host: `${id}.contoh`,
+    port: 22,
+    username: "dev",
+    authMethod: "AGENT",
+    privateKeyPath: null,
+    jumpHostId: null,
+    environment: "NONE",
+    initialDirectory: null,
+    notes: null,
+    sensitive: null,
+    guarded: false,
+    ...change,
+  };
+}
+
+const ids = (hosts: Host[]) => hosts.map(({ id }) => id);
+
+const LIST: HostList = {
+  groups: [
+    { name: "", hosts: [host("lepas")] },
+    { name: "Kosong", hosts: [] },
+    { name: "Produksi", hosts: [host("db", { group: "Produksi" }), host("web", { group: "Produksi" })] },
+  ],
+  favorites: ["web", "sudah-dihapus"],
+  recent: ["lepas", "db"],
+};
+
+describe("daftar host", () => {
+  it("mendahulukan favorit dan menaruh yang tanpa grup paling akhir", () => {
+    expect(ids(hostsIn(LIST, { kind: "all" }))).toEqual(["web", "db", "lepas"]);
+  });
+
+  it("memakai urutannya sendiri untuk favorit, terakhir dipakai, dan grup", () => {
+    expect(ids(hostsIn(LIST, { kind: "favorites" }))).toEqual(["web"]);
+    expect(ids(hostsIn(LIST, { kind: "recent" }))).toEqual(["lepas", "db"]);
+    expect(ids(hostsIn(LIST, { kind: "group", name: "Produksi" }))).toEqual(["db", "web"]);
+    expect(hostsIn(LIST, { kind: "group", name: "Tidak ada" })).toEqual([]);
+  });
+
+  it("mencari semua kata di nama, alamat, grup, dan catatan", () => {
+    const target = host("api", { group: "Produksi", port: 2211, notes: "Server Pembayaran" });
+    expect(matches(target, " PEMBAYARAN produksi ")).toBe(true);
+    expect(matches(target, "dev@api.contoh:2211")).toBe(true);
+    expect(matches(target, "api staging")).toBe(false);
+    expect(matches(target, "")).toBe(true);
+  });
+
+  it("menyembunyikan grup tanpa host", () => {
+    expect(searchGroups(LIST.groups, "").map(({ name }) => name)).toEqual(["", "Produksi"]);
+    expect(searchGroups(LIST.groups, "web").map(({ name }) => name)).toEqual(["Produksi"]);
+  });
+});
+
+describe("pilihan", () => {
+  const order = ["a", "b", "c", "d"];
+
+  it("klik memilih satu, Ctrl menambah dan mengurangi", () => {
+    const one = select(NO_SELECTION, order, "b", "only");
+    const two = select(one, order, "d", "toggle");
+    expect(two.ids).toEqual(["b", "d"]);
+    expect(select(two, order, "b", "toggle").ids).toEqual(["d"]);
+    expect(select(two, order, "a", "only").ids).toEqual(["a"]);
+  });
+
+  it("Shift memilih rentang dari titik awal yang sama, ke dua arah", () => {
+    const start = select(NO_SELECTION, order, "b", "only");
+    const down = select(start, order, "d", "range");
+    expect(down.ids).toEqual(["b", "c", "d"]);
+    expect(select(down, order, "a", "range").ids).toEqual(["a", "b"]);
+  });
+
+  it("Shift tanpa titik awal yang tampil memilih satu", () => {
+    expect(select(NO_SELECTION, order, "c", "range").ids).toEqual(["c"]);
+    const hidden = { ids: ["x"], anchor: "x", cursor: "x" };
+    expect(select(hidden, order, "c", "range").ids).toEqual(["c"]);
+  });
+});
+
+describe("urutan", () => {
+  it("bergeser satu langkah dan berhenti di ujung", () => {
+    expect(shifted(["a", "b", "c"], "b", -1)).toEqual(["b", "a", "c"]);
+    expect(shifted(["a", "b", "c"], "b", 1)).toEqual(["a", "c", "b"]);
+    expect(shifted(["a", "b"], "a", -1)).toBeNull();
+    expect(shifted(["a", "b"], "b", 1)).toBeNull();
+    expect(shifted(["a", "b"], "x", 1)).toBeNull();
+  });
+});
+
+it("nama salinan tidak bentrok", () => {
+  const format = (number: number) => `Web (${number})`;
+  const taken = [host("1", { name: "web (1)" }), host("2", { name: "Web (2)" })];
+  expect(freeName([], format)).toBe("Web (1)");
+  expect(freeName(taken, format)).toBe("Web (3)");
+});
+
+describe("perintah ssh", () => {
+  it("menyebut port, key, dan jump host dari yang terdekat", () => {
+    const luar = host("luar", { port: 2222 });
+    const dalam = host("dalam", { jumpHostId: "luar" });
+    const db = host("db", {
+      port: 2211,
+      authMethod: "KEY",
+      privateKeyPath: "~/.ssh/kunci kerja",
+      jumpHostId: "dalam",
+    });
+    expect(sshCommand(luar, [])).toBe("ssh -p 2222 dev@luar.contoh");
+    expect(sshCommand(db, [luar, dalam, db])).toBe(
+      'ssh -p 2211 -i "~/.ssh/kunci kerja" -J dev@luar.contoh:2222,dev@dalam.contoh dev@db.contoh',
+    );
+  });
+
+  it("berhenti kalau jump host berputar", () => {
+    const a = host("a", { jumpHostId: "b" });
+    const b = host("b", { jumpHostId: "a" });
+    expect(sshCommand(a, [a, b])).toContain("-J ");
+  });
+});
