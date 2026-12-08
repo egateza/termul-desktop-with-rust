@@ -12,14 +12,13 @@ use tokio::task::spawn_blocking;
 use tokio::time::timeout;
 
 use crate::host_key::{HostKeyInfo, HostKeyRejection};
+use crate::keepalive::{self, KeepAlive};
 use crate::known_hosts::Lookup;
 use crate::{KnownHosts, KnownHostsError, Prompter, PtySize, SshError, Target, auth};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const CHANNEL_TIMEOUT: Duration = Duration::from_secs(15);
-const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(10);
-const KEEPALIVE_MISSED: usize = 3;
-/// Membersihkan koneksi yang macet sebelum login, saat keep-alive belum berjalan. Lebih lama daripada batas login
+/// Membersihkan koneksi yang macet sebelum login, saat keep-alive (`keepalive.rs`) belum berjalan. Lebih lama daripada batas login
 /// OpenSSH (2 menit), jadi tidak memotong user yang sedang mengetik password.
 const INACTIVITY_TIMEOUT: Duration = Duration::from_secs(180);
 const MAX_JUMPS: usize = 4;
@@ -32,7 +31,9 @@ const CHANNEL_QUEUE: usize = 8;
 
 /// Koneksi yang sudah login. Men-drop nilai ini beserta semua shell-nya memutus koneksi.
 pub struct Connection {
-    handle: Handle<Client>,
+    handle: Arc<Handle<Client>>,
+    /// Berhenti bersama koneksi ini.
+    _keepalive: KeepAlive,
     /// Koneksi ini lewat di dalam koneksi jump host, jadi jump host harus hidup selama koneksi ini ada.
     jump: Option<Box<Self>>,
 }
@@ -86,7 +87,9 @@ async fn connect_hop(
 
     prompter.host_verified(target);
     auth::authenticate(&mut handle, target, prompter).await?;
+    let handle = Arc::new(handle);
     Ok(Connection {
+        _keepalive: keepalive::start(Arc::clone(&handle)),
         handle,
         jump: jump.map(Box::new),
     })
@@ -103,8 +106,8 @@ async fn handshake(
         client_id: SshId::Standard(Cow::Borrowed("SSH-2.0-TermUL")),
         window_size: WINDOW_SIZE,
         channel_buffer_size: CHANNEL_QUEUE,
-        keepalive_interval: Some(KEEPALIVE_INTERVAL),
-        keepalive_max: KEEPALIVE_MISSED,
+        // Diganti `keepalive@termul` setelah login (`keepalive.rs`).
+        keepalive_interval: None,
         inactivity_timeout: Some(INACTIVITY_TIMEOUT),
         preferred: Preferred {
             key: Cow::Owned(known_first(&known)),

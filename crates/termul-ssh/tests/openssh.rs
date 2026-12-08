@@ -496,6 +496,25 @@ async fn server_yang_membeku_dianggap_putus() {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "butuh Docker"]
+async fn keep_alive_bernama_termul_seperti_versi_java() {
+    let server = Server::start().await;
+    let target = server.target(BY_KEY, server.key("ed25519"));
+    let connection = server
+        .connect(&target, &User::answering(&[]))
+        .await
+        .unwrap();
+
+    // Keep-alive pertama dikirim 10 detik setelah login.
+    tokio::time::sleep(Duration::from_secs(12)).await;
+    let log = server.exec("cat /tmp/sshd_2203.log");
+    drop(connection);
+
+    assert!(log.contains("rtype keepalive@termul"), "{log}");
+    assert!(!log.contains("keepalive@openssh.com"), "{log}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
 async fn tes_login_tidak_memercayai_host_baru_dan_tidak_mengirim_password() {
     let server = Server::start().await;
     let target = server.target(BY_PASSWORD, AuthMethod::Password);

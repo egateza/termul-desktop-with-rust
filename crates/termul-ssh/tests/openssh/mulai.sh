@@ -6,12 +6,14 @@ mulai() {
     cat > "/tmp/sshd_$1" <<EOF
 UsePAM yes
 PidFile none
+# Supaya test bisa membaca request yang diterima server, misalnya "rtype keepalive@termul".
+LogLevel DEBUG1
 PasswordAuthentication $2
 KbdInteractiveAuthentication $3
 PubkeyAuthentication $4
 $5
 EOF
-    /usr/sbin/sshd -f "/tmp/sshd_$1" -p "$1"
+    /usr/sbin/sshd -f "/tmp/sshd_$1" -p "$1" -E "/tmp/sshd_$1.log"
 }
 
 mulai 2201 yes no no

@@ -3,6 +3,7 @@
 mod auth;
 mod connection;
 pub mod host_key;
+mod keepalive;
 mod known_hosts;
 mod login_test;
 
