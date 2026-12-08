@@ -13,13 +13,13 @@ use futures_util::{TryStreamExt, stream::FuturesOrdered};
 use russh_sftp::client::error::Error as ProtocolError;
 use russh_sftp::protocol::{FileAttributes, OpenFlags, StatusCode};
 use tokio::fs::File;
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::task::spawn_blocking;
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::{CHUNK, MAX_DEPTH, MAX_ITEMS, Sftp, SftpError, Summary, paths};
+use crate::{CHUNK, MAX_DEPTH, MAX_ITEMS, Sftp, SftpError, Summary, Version, paths};
 
 /// Potongan yang dikirim tanpa menunggu jawaban. Ini juga batas isi file yang ditahan di memori: 1 MB.
 const WRITES_AT_ONCE: usize = 32;
@@ -33,6 +33,18 @@ const PRIVATE: u32 = 0o600;
 struct Job {
     local: PathBuf,
     remote: String,
+}
+
+type Source<'a> = &'a mut (dyn AsyncRead + Send + Unpin);
+
+/// Yang boleh diganti di tujuan.
+#[derive(Clone, Copy)]
+enum Expected {
+    Anything,
+    /// Tujuannya belum ada.
+    Nothing,
+    /// Hanya versi ini, yang sudah dilihat user.
+    Only(Version),
 }
 
 /// Yang akan diunggah. Isi folder lokal dibaca dulu, supaya jumlah byte-nya diketahui sejak awal.
@@ -166,6 +178,11 @@ impl Sftp {
             }
             self.ensure_directory(directory).await?;
         }
+        let expected = if overwrite {
+            Expected::Anything
+        } else {
+            Expected::Nothing
+        };
         let only_one = plan.files.len() == 1 && plan.directories.is_empty();
         let mut summary = Summary {
             files: 0,
@@ -178,10 +195,18 @@ impl Sftp {
             }
             let before = summary.bytes;
             let report = |done| progress(before + done);
-            match self.upload_file(job, overwrite, cancelled, &report).await {
-                Ok(bytes) => {
+            // Dibuka sebelum apa pun dibuat di server.
+            let uploaded = match File::open(&job.local).await {
+                Ok(mut source) => {
+                    self.upload_file(&mut source, job, expected, cancelled, &report)
+                        .await
+                }
+                Err(error) => Err(read_error(&job.local, error)),
+            };
+            match uploaded {
+                Ok(version) => {
                     summary.files += 1;
-                    summary.bytes += bytes;
+                    summary.bytes += version.size;
                 }
                 Err(error) if !only_one && error.is_about_one_entry() => {
                     summary.skipped.push(error.to_string());
@@ -190,6 +215,51 @@ impl Sftp {
             }
         }
         Ok(summary)
+    }
+
+    /// Mengganti isi `remote` dengan `content`, yang dibaca dari `local`. Kalau `expected` sudah bukan versi yang ada di
+    /// server, hasilnya [`SftpError::Changed`] dan tidak ada yang ditimpa. `None` berarti file-nya sudah tidak ada.
+    pub(crate) async fn upload_content(
+        &self,
+        mut content: &[u8],
+        local: &Path,
+        remote: &str,
+        expected: Option<Version>,
+        cancelled: &CancellationToken,
+    ) -> Result<Version, SftpError> {
+        let job = Job {
+            local: local.to_owned(),
+            remote: remote.to_owned(),
+        };
+        let expected = expected.map_or(Expected::Nothing, Expected::Only);
+        let uploaded = self.upload_file(&mut content, &job, expected, cancelled, &|_| {});
+        match uploaded.await {
+            Err(SftpError::Exists(path)) => Err(SftpError::Changed(path)),
+            result => result,
+        }
+    }
+
+    /// Memastikan file ini bisa diganti tanpa mengubah pemiliknya, dengan cara yang sama seperti upload, supaya user tidak
+    /// baru tahu setelah selesai mengedit. Untuk itu dibuat file sementara kosong, yang langsung dihapus.
+    pub async fn require_replaceable(&self, path: &str) -> Result<(), SftpError> {
+        let failed = |error| SftpError::new(error, path);
+        let target = self.destination(path).await?;
+        let Some(existing) = target.existing else {
+            return Err(SftpError::NotFound(path.to_owned()));
+        };
+        if !existing.is_regular() {
+            return Err(SftpError::NotAFile(path.to_owned()));
+        }
+        self.require_writable(&target.path, path).await?;
+        let temp = sibling(&target.path, "tmp");
+        let flags = OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE;
+        let opened = self.0.open(&temp, flags, private()).await;
+        let handle = opened.map_err(failed)?.handle;
+        let handle: &[u8] = handle.as_ref();
+        let kept = self.keep_owner(handle, &existing, path).await;
+        let _ = self.0.close(handle.to_vec()).await;
+        self.0.remove(&temp).await.map_err(failed)?;
+        kept
     }
 
     async fn ensure_directory(&self, path: &str) -> Result<(), SftpError> {
@@ -205,32 +275,27 @@ impl Sftp {
 
     async fn upload_file(
         &self,
+        source: Source<'_>,
         job: &Job,
-        overwrite: bool,
+        expected: Expected,
         cancelled: &CancellationToken,
         progress: &(dyn Fn(u64) + Sync),
-    ) -> Result<u64, SftpError> {
+    ) -> Result<Version, SftpError> {
         let label = job.remote.as_str();
         let failed = |error| SftpError::new(error, label);
-        // Sebelum apa pun dibuat di server.
-        let source = File::open(&job.local)
-            .await
-            .map_err(|error| read_error(&job.local, error))?;
         let target = self.destination(label).await?;
+        check(expected, target.existing.as_ref(), label)?;
         if let Some(existing) = &target.existing {
             if !existing.is_regular() {
                 return Err(SftpError::NotAFile(label.to_owned()));
-            }
-            if !overwrite {
-                return Err(SftpError::Exists(label.to_owned()));
             }
             self.require_writable(&target.path, label).await?;
         }
 
         let temp = sibling(&target.path, "tmp");
-        let attributes = FileAttributes {
-            permissions: target.existing.as_ref().map(|_| PRIVATE),
-            ..FileAttributes::empty()
+        let attributes = match target.existing {
+            Some(_) => private(),
+            None => FileAttributes::empty(),
         };
         let flags = OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE;
         let opened = self.0.open(&temp, flags, attributes).await;
@@ -249,8 +314,11 @@ impl Sftp {
             Ok(closed) => closed.map(drop).map_err(failed),
             Err(_) => Err(SftpError::TimedOut),
         };
-        let result = match written.and_then(|bytes| closed.map(|()| bytes)) {
-            Ok(bytes) => self.replace(&temp, &target, label).await.map(|()| bytes),
+        let result = match written.and_then(|version| closed.map(|()| version)) {
+            Ok(version) => self
+                .replace(&temp, &target, expected, label)
+                .await
+                .map(|()| version),
             Err(error) => Err(error),
         };
         if result.is_err() {
@@ -264,11 +332,11 @@ impl Sftp {
     async fn write(
         &self,
         handle: &[u8],
-        mut source: File,
+        source: Source<'_>,
         job: &Job,
         existing: Option<&FileAttributes>,
         progress: &(dyn Fn(u64) + Sync),
-    ) -> Result<u64, SftpError> {
+    ) -> Result<Version, SftpError> {
         let label = job.remote.as_str();
         let failed = |error| SftpError::new(error, label);
         if let Some(existing) = existing {
@@ -281,7 +349,7 @@ impl Sftp {
         let (mut sent, mut done, mut ended) = (0, 0, false);
         loop {
             while !ended && writes.len() < WRITES_AT_ONCE {
-                let chunk = read_chunk(&mut source).await;
+                let chunk = read_chunk(source).await;
                 let chunk = chunk.map_err(|error| read_error(&job.local, error))?;
                 ended = chunk.is_empty();
                 if !ended {
@@ -309,7 +377,7 @@ impl Sftp {
         if saved.attrs.size != Some(done) {
             return Err(SftpError::Failed(label.to_owned()));
         }
-        Ok(done)
+        Ok(Version::of(&saved.attrs))
     }
 
     async fn write_chunk(
@@ -359,10 +427,15 @@ impl Sftp {
         &self,
         temp: &[u8],
         target: &Destination,
+        expected: Expected,
         label: &str,
     ) -> Result<(), SftpError> {
         let failed = |error| SftpError::new(error, label);
         let path = &target.path;
+        if let Expected::Only(_) = expected {
+            // Mengirim isinya bisa lama, jadi diperiksa lagi tepat sebelum mengganti.
+            check(expected, self.find(path).await?.as_ref(), label)?;
+        }
         if target.existing.is_none() {
             // Rename biasa gagal kalau file-nya muncul di tengah jalan.
             let renamed = self.0.rename(temp, path).await;
@@ -458,8 +531,29 @@ impl Sftp {
     }
 }
 
+fn check(
+    expected: Expected,
+    existing: Option<&FileAttributes>,
+    label: &str,
+) -> Result<(), SftpError> {
+    match (expected, existing) {
+        (Expected::Nothing, Some(_)) => Err(SftpError::Exists(label.to_owned())),
+        (Expected::Only(version), found) if found.map(Version::of) != Some(version) => {
+            Err(SftpError::Changed(label.to_owned()))
+        }
+        _ => Ok(()),
+    }
+}
+
+fn private() -> FileAttributes {
+    FileAttributes {
+        permissions: Some(PRIVATE),
+        ..FileAttributes::empty()
+    }
+}
+
 /// Kosong di akhir file.
-async fn read_chunk(source: &mut File) -> io::Result<Vec<u8>> {
+async fn read_chunk(source: Source<'_>) -> io::Result<Vec<u8>> {
     let mut chunk = Vec::with_capacity(CHUNK as usize);
     let mut limited = source.take(u64::from(CHUNK));
     limited.read_to_end(&mut chunk).await?;

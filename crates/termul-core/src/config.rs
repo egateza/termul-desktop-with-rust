@@ -44,6 +44,18 @@ pub enum TerminalImage {
     None,
 }
 
+/// Program yang membuka file dari server.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OpenWith {
+    /// Editor pilihan user untuk semua file.
+    Editor,
+    /// Program yang dikaitkan OS dengan jenis file itu. Jenis yang dijalankan OS tetap dibuka dengan editor.
+    #[default]
+    #[serde(other)]
+    System,
+}
+
 /// Tampilan terminal dan window. Nilai di luar batas dirapikan [`Settings::normalized`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -82,7 +94,14 @@ pub struct Settings {
     pub auto_update_check: bool,
     /// Lebar panel file di samping terminal, dalam piksel.
     pub file_panel_width: u32,
+    pub open_with: OpenWith,
+    /// Kolom panel file selain nama, misalnya `size` atau `owner`. Daftarnya ada di [`FILE_COLUMNS`].
+    #[serde(deserialize_with = "only_strings")]
+    pub file_columns: Vec<String>,
 }
+
+/// Kolom panel file yang dikenal, sesuai urutan tampilnya. Sama dengan daftar di UI.
+pub const FILE_COLUMNS: [&str; 5] = ["size", "modified", "mode", "owner", "group"];
 
 impl Default for Settings {
     fn default() -> Self {
@@ -104,6 +123,8 @@ impl Default for Settings {
             terminal_image_blur: 0,
             auto_update_check: true,
             file_panel_width: 420,
+            open_with: OpenWith::System,
+            file_columns: ["size", "modified", "mode"].map(str::to_owned).into(),
         }
     }
 }
@@ -134,6 +155,12 @@ impl Settings {
             terminal_image_blur: self.terminal_image_blur.min(100),
             auto_update_check: self.auto_update_check,
             file_panel_width: self.file_panel_width.clamp(260, 1200),
+            open_with: self.open_with,
+            file_columns: FILE_COLUMNS
+                .into_iter()
+                .filter(|column| self.file_columns.iter().any(|chosen| chosen == column))
+                .map(str::to_owned)
+                .collect(),
         }
     }
 }
@@ -235,9 +262,28 @@ pub struct Config {
         skip_serializing_if = "Option::is_none"
     )]
     pub last_version: Option<String>,
+    /// Program editor pilihan user. Sengaja di luar [`Settings`], yang bisa diganti webview. `None` = dicari sendiri.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editor: Option<String>,
+    /// Daftar editor pilihan user, berurutan. Juga di luar [`Settings`]. Kosong = memakai `editor`, atau dicari sendiri.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub editors: Vec<crate::editors::Editor>,
+    /// Program yang dipilih user lewat "Buka dengan" untuk sebuah ekstensi (huruf kecil, tanpa titik). Juga di luar
+    /// [`Settings`], dengan alasan yang sama.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub programs: BTreeMap<String, ProgramChoice>,
     /// Field dari versi aplikasi yang lebih baru; dipertahankan saat disimpan.
     #[serde(flatten)]
     other: Map<String, Value>,
+}
+
+/// Program untuk membuka satu jenis file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProgramChoice {
+    /// Path program, atau id aplikasi dari Microsoft Store.
+    pub id: String,
+    /// Nama yang ditampilkan.
+    pub label: String,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -320,7 +366,8 @@ mod tests {
                 "collapsedGroups":["group:B"," group:A ","group:B","",null],
                 "shortcuts":{"injectSudo":"Ctrl+Alt+S","copy":"","bad name":"Ctrl+X","fontBigger":"Ctrl+<b>","x":1},
                 "terminalImage":"hologram","terminalImagePath":" C:\\a.png ","terminalImageVisibility":250,
-                "terminalImageBlur":101,"filePanelWidth":1}"#;
+                "terminalImageBlur":101,"filePanelWidth":1,"openWith":"browser",
+                "fileColumns":["group","x","size","size",1]}"#;
         let settings: Settings = serde_json::from_str(json).unwrap();
 
         let expected = Settings {
@@ -343,6 +390,8 @@ mod tests {
             terminal_image_blur: 100,
             auto_update_check: true,
             file_panel_width: 260,
+            open_with: OpenWith::System,
+            file_columns: vec!["size".into(), "group".into()],
         };
         assert_eq!(settings.normalized(), expected);
         assert_eq!(Settings::default().normalized(), Settings::default());

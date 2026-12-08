@@ -4,6 +4,34 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
 ## 2026-12-08
 
+- **Kelola editor seperti versi Java** (permintaan user): Pengaturan → Umum → Kelola editor berisi daftar editor berurutan
+  dengan nama, program, argumen (`{file}` untuk path file), dan mask seperti `*.php;*.html`. File dibuka dengan editor
+  pertama yang mask-nya cocok, dan semua editor ada di Buka dengan → Edit dengan. Program dipilih lewat dialog native, dan
+  program atau argumen yang baru disetujui lagi lewat dialog native sebelum disimpan (ADR 0012).
+- **Buka dengan** (permintaan user): klik kanan file → Buka dengan menampilkan program yang direkomendasikan Windows untuk
+  jenis itu, dengan ikonnya, ditambah "Program lain…". Pilihan "Selalu buka .xyz dengan program yang saya pilih" disimpan di
+  TermUL saja; default Windows tidak berubah. Daftarnya ada di Pengaturan → Umum dan bisa dikembalikan ke bawaan. Program
+  yang menjalankan isi file (PowerShell, wscript, Git Bash, dan sejenisnya) tidak ditawarkan dan ditolak (ADR 0012).
+  Jenis file mengikuti aturan Windows: `.env` dan `.bash_history` adalah ekstensinya sendiri. Kalau Windows tidak
+  merekomendasikan apa pun, misalnya untuk `.bash_history` atau `Makefile`, daftarnya berisi editor teks. File tanpa
+  ekstensi bisa diberi satu program bersama.
+- **Kolom panel file bisa dipilih** (permintaan user): Ukuran, Diubah, Izin, dan dua kolom baru, Pemilik dan Grup, lewat
+  klik kanan di judul kolom atau menu ⋯ → Kolom. Pilihannya tersimpan di `fileColumns`. Kolom yang tidak muat disembunyikan
+  dari yang paling kanan, supaya nama tetap terbaca; menu Kolom menyebutkannya.
+- **Ubah izin dengan centang** (permintaan user), untuk user yang belum hafal angka oktal: Pemilik, Grup, dan Lainnya ×
+  Baca, Ubah, Jalankan (untuk folder: Buka folder), setuid/setgid/sticky di bagian Lanjutan, dan peringatan kalau semua user
+  bisa mengubahnya. Angka oktal tetap ada dan selalu sama dengan centangnya. Kalau beberapa file berizin berbeda, kotak yang
+  berbeda tampil setengah dan hanya bit yang diubah user yang diterapkan, sehingga izin lain di setiap file tidak berubah.
+- **File server dibuka dengan program bawaan Windows** (permintaan user). Bawaannya, Edit dan Lihat saja memakai program
+  yang dikaitkan Windows dengan jenis file itu, seperti klik dua kali di Explorer; pengaturan "Buka file server dengan"
+  bisa diganti ke editor pilihan. Jenis yang dijalankan Windows dan program penjalan script tidak pernah dipakai; file
+  seperti itu dibuka dengan editor (ADR 0012).
+- **Ikon file di panel sama dengan program yang akan membukanya** (permintaan user). Ikonnya diambil dari Windows
+  berdasarkan ekstensi saja, tanpa membuka file-nya, dan dikirim sebagai PNG lewat `blob:` sehingga CSP tidak berubah.
+  File yang akan dibuka dengan editor memakai ikon editor. Folder dan symlink tetap memakai ikon TermUL.
+- **Perbaikan keamanan: variabel `ELECTRON_*`, `NODE_*`, dan `VSCODE_*` dibuang saat aplikasi mulai.** Saat dijalankan
+  dari debugger VS Code, `ELECTRON_RUN_AS_NODE` terwarisi ke VS Code yang membuka salinan file server, dan VS Code
+  menjalankan isi file itu sebagai JavaScript, bukan membukanya (ADR 0012).
 - **Kelola known hosts** (permintaan user, seperti versi Java). Pengaturan → Keamanan → Known hosts menampilkan semua host
   key yang dipercaya, dengan pencarian, hapus, dan tombol buka folder. Tombol "Host key" di Kelola host menampilkan yang
   berlaku untuk satu host, pengganti "Lupakan host key" di versi Java. Setelah dihapus, host itu ditanyakan lagi seperti

@@ -12,19 +12,27 @@ function paths(value: object, prefix = ""): string[] {
 
 function texts(value: object): string[] {
   return Object.values(value).flatMap((child: unknown) =>
-    typeof child === "string" ? [child] : typeof child === "object" && child ? texts(child) : [],
+    typeof child === "string"
+      ? [child]
+      : typeof child === "object" && child
+        ? texts(child)
+        : [],
   );
 }
 
 describe.each(LANGUAGES)("$name", ({ tag, messages }) => {
   it("punya teks yang sama dengan bahasa acuan, dan tidak ada yang kosong", () => {
-    expect(paths(messages).sort()).toEqual(paths(messagesFor(DEFAULT_LANGUAGE)).sort());
+    expect(paths(messages).sort()).toEqual(
+      paths(messagesFor(DEFAULT_LANGUAGE)).sort(),
+    );
     expect(texts(messages).filter((text) => !text.trim())).toEqual([]);
   });
 
   it("memakai locale yang dikenal", () => {
     expect(new Intl.Locale(messages.locale).language).toBe(tag);
-    expect(Intl.DateTimeFormat.supportedLocalesOf(messages.locale)).toHaveLength(1);
+    expect(
+      Intl.DateTimeFormat.supportedLocalesOf(messages.locale),
+    ).toHaveLength(1);
   });
 });
 

@@ -1,5 +1,7 @@
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { EditsDialog } from "./EditsDialog";
 import { emitFileDrag } from "./fileDrag";
+import { baseName, printable } from "./files";
 import { FilePanel } from "./FilePanel";
 import { type FormTarget, HostManager } from "./HostManager";
 import { HostPanel } from "./HostPanel";
@@ -10,12 +12,14 @@ import { MessagesContext, messagesFor } from "./i18n";
 import {
   changeHosts,
   deleteHosts,
+  type EditRow,
   type Host,
   type HostChange,
   type HostList,
   importHostFile,
   importHosts,
   importVault,
+  listEdits,
   listHosts,
   lockVault,
   type MaxButtonLook,
@@ -60,6 +64,8 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [releaseDialog, setReleaseDialog] = useState<"update" | "whatsNew" | null>(null);
   const [logOpen, setLogOpen] = useState(false);
+  const [edits, setEdits] = useState<EditRow[]>([]);
+  const [editsOpen, setEditsOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
   const [connected, setConnected] = useState<ReadonlySet<TerminalSession>>(new Set());
   const [vault, setVault] = useState<VaultStatus | null>(null);
@@ -114,6 +120,26 @@ export function App() {
   useEffect(() => {
     document.documentElement.lang = t.locale;
   }, [t]);
+
+  // Teks notifikasinya mengikuti bahasa yang sedang dipakai, tanpa mendaftar ulang ke Rust.
+  const messages = useRef(t);
+  useEffect(() => {
+    messages.current = t;
+  });
+  useEffect(() => {
+    listEdits((event) => {
+      const t = messages.current;
+      if (event.kind === "changed") {
+        setEdits(event.edits);
+      } else if (event.kind === "uploaded") {
+        const name = printable(baseName(event.path));
+        notify(event.lineEndings ? t.edits.lineEndings(name) : t.edits.uploaded(name));
+      } else {
+        const name = printable(baseName(event.path));
+        notify(t.edits.failed(name, printable(event.message)), { failed: true, keep: true });
+      }
+    }).then(setEdits, report);
+  }, [notify, report]);
 
   const openManager = useCallback(
     (start: FormTarget | null) => {
@@ -271,6 +297,18 @@ export function App() {
                     {t.updates.badge(newest.version)}
                   </button>
                 )}
+                {edits.length > 0 && (
+                  <button
+                    type="button"
+                    className="edits-badge"
+                    data-failed={edits.some((edit) => edit.status === "failed") || undefined}
+                    data-tip={t.edits.title}
+                    onClick={() => setEditsOpen(true)}
+                  >
+                    <Icon name={edits.some((edit) => edit.status === "failed") ? "warning" : "file-text"} size={14} />
+                    {t.edits.button(edits.length)}
+                  </button>
+                )}
                 {hasTabs && (
                   <button
                     type="button"
@@ -376,6 +414,10 @@ export function App() {
                   <FilePanel
                     key={id}
                     tab={id}
+                    hostId={host.id}
+                    openWith={settings.openWith}
+                    columns={settings.fileColumns}
+                    onColumns={(fileColumns) => changeSettings({ fileColumns })}
                     hostName={host.name}
                     connected={connected.has(session)}
                     visible={filesOpen && id === active}
@@ -436,6 +478,8 @@ export function App() {
               onClose={() => setSettingsOpen(false)}
             />
           )}
+
+          {editsOpen && <EditsDialog edits={edits} onError={report} onClose={() => setEditsOpen(false)} />}
 
           {releaseDialog && (
             <ReleaseDialog

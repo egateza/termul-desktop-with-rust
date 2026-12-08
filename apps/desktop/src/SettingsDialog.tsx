@@ -1,11 +1,18 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { closeOnEscape } from "./dialogs";
+import { EditorsDialog } from "./EditorsDialog";
+import { forgetFileIcons } from "./fileIcons";
 import { FontField } from "./FontField";
 import { ICON_PACKS, Icon, type IconName, type IconPack } from "./icons";
 import { LANGUAGES, useMessages } from "./i18n";
 import {
   type Backdrop,
+  type EditorList,
+  listEditors,
   pickTerminalImage,
+  type ProgramDefault,
+  programDefaults,
+  removeProgramDefault,
   type TerminalImageKind,
   type Font,
   listFonts,
@@ -100,6 +107,15 @@ export function SettingsDialog(props: Props) {
   const [section, setSection] = useState<SectionId>("appearance");
   const [knownHostsOpen, setKnownHostsOpen] = useState(false);
   const [fonts, setFonts] = useState<Font[] | null>(null);
+  const [editors, setEditors] = useState<EditorList | null>(null);
+  const [editorsOpen, setEditorsOpen] = useState(false);
+  const [programs, setPrograms] = useState<ProgramDefault[]>([]);
+  useEffect(() => {
+    programDefaults().then(setPrograms, onError);
+  }, [onError]);
+  useEffect(() => {
+    listEditors().then(setEditors, onError);
+  }, [onError]);
 
   useEffect(() => {
     dialog.current?.showModal();
@@ -350,6 +366,54 @@ export function SettingsDialog(props: Props) {
   );
 
   const general = (
+    <>
+    <Row title={t.settings.openWith} hint={t.settings.openWithHint}>
+      <select
+        id="open-with"
+        className="field"
+        value={settings.openWith}
+        onChange={(event) => onSettings({ openWith: event.target.value === "editor" ? "editor" : "system" })}
+      >
+        <option value="system">{t.settings.openWithSystem}</option>
+        <option value="editor">{t.settings.openWithEditor}</option>
+      </select>
+    </Row>
+    <Row
+      title={t.settings.editor}
+      hint={editors ? t.settings.editorHint(editors.editors.map(({ name }) => name), editors.found) : undefined}
+    >
+      <button type="button" id="editor" className="button" onClick={() => setEditorsOpen(true)}>
+        <Icon name="edit" />
+        {t.settings.editorManage}
+      </button>
+    </Row>
+    <Row title={t.settings.programs} hint={programs.length > 0 ? t.settings.programsHint : t.settings.programsEmpty}>
+      {programs.length > 0 && (
+        <ul className="program-defaults">
+          {programs.map(({ extension, label }) => (
+            <li key={extension}>
+              <span>
+                {extension ? `.${extension}` : t.settings.noExtension} → {label}
+              </span>
+              <button
+                type="button"
+                className="plain"
+                aria-label={t.settings.programRemove(extension)}
+                data-tip={t.settings.programRemove(extension)}
+                onClick={() =>
+                  removeProgramDefault(extension).then((next) => {
+                    setPrograms(next);
+                    forgetFileIcons();
+                  }, onError)
+                }
+              >
+                <Icon name="close" size={14} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Row>
     <Row title={t.settings.language} hint={t.settings.languageHint}>
       <select
         id="language"
@@ -364,6 +428,7 @@ export function SettingsDialog(props: Props) {
         ))}
       </select>
     </Row>
+    </>
   );
 
   const { version, releases, checking, problem } = props.updates;
@@ -493,6 +558,7 @@ export function SettingsDialog(props: Props) {
       </div>
       <div className="toasts">{props.toasts}</div>
       {knownHostsOpen && <KnownHostsDialog host={null} onClose={() => setKnownHostsOpen(false)} />}
+      {editorsOpen && <EditorsDialog onSaved={setEditors} onClose={() => setEditorsOpen(false)} />}
     </dialog>
   );
 }

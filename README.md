@@ -12,6 +12,8 @@ SSH client desktop untuk Windows, dibuat dengan Rust dan Tauri 2. Repo ini menul
 - Host baru dikonfirmasi lewat fingerprint; host key yang berubah ditolak, dan yang tersimpan bisa dilihat dan dihapus
 - Vault terenkripsi untuk password login, sudo, root, dan passphrase key, yang tidak pernah melewati webview
 - Panel file lewat SFTP: unduh, unggah, ganti nama, ubah izin, dan hapus, di samping terminal
+- Edit file server di editor PC, dengan upload setiap kali disimpan dan peringatan kalau file-nya berubah di server; gambar
+  dan dokumen bisa dilihat saja; bookmark folder
 - Pengelola host, tes koneksi, impor dari versi Java, dan ekspor
 - Tema, font, shortcut yang bisa diganti, dan gambar latar terminal
 - Pemberitahuan versi baru dari GitHub Releases (bisa dimatikan); pemasangannya tetap manual

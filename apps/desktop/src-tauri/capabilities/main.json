@@ -57,6 +57,19 @@
     "allow-sftp-upload",
     "allow-sftp-delete",
     "allow-sftp-change",
-    "allow-sftp-cancel"
+    "allow-sftp-cancel",
+    "allow-edit-open",
+    "allow-edit-list",
+    "allow-edit-act",
+    "allow-editor-list",
+    "allow-editor-pick-program",
+    "allow-editor-save",
+    "allow-bookmark-list",
+    "allow-bookmark-save",
+    "allow-file-icon",
+    "allow-open-with-list",
+    "allow-open-with-icon",
+    "allow-program-defaults",
+    "allow-program-default-remove"
   ]
 }

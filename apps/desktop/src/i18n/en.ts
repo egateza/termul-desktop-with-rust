@@ -173,6 +173,24 @@ export const en: Messages = {
     remember: "Remember vault on this PC",
     rememberHint: "The vault opens without the master password while you use this Windows account",
     noVault: "No vault yet. It is created when the first password is saved from the host form.",
+    openWith: "Open server files with",
+    openWithHint: "The default program is the one Windows uses for that file type, like double-clicking in Explorer.",
+    openWithSystem: "Windows default program",
+    openWithEditor: "The editor below",
+    editor: "Editor",
+    editorHint: (names, found) =>
+      names.length > 0
+        ? `${names.join(", ")}. Used for files Windows would run, such as .sh and .ps1, and for Edit with.`
+        : found
+          ? `None listed; using ${found}, found automatically.`
+          : "None yet. Add an editor to open files from servers.",
+    editorManage: "Manage editors…",
+    programs: "Program per file type",
+    programsHint: "Chosen with right-click on a file → Open with, using Always open.",
+    programsEmpty: "None yet. All files open as chosen above.",
+    programRemove: (extension) =>
+      extension ? `Reset .${extension} to the default` : "Reset files without an extension to the default",
+    noExtension: "files without an extension",
   },
 
   updates: {
@@ -308,7 +326,19 @@ export const en: Messages = {
     filter: "Filter names",
     filterTip: "Part of a name, or a pattern like *.log (Ctrl+F)",
     list: "Folder contents",
-    columns: { name: "Name", size: "Size", modified: "Modified", mode: "Permissions" },
+    columns: { name: "Name", size: "Size", modified: "Modified", mode: "Permissions", owner: "Owner", group: "Group" },
+    chooseColumns: "Columns",
+    openWith: "Open with",
+    openWithOther: "Another program…",
+    openWithChosen: "chosen",
+    openWithAlways: (extension) =>
+      extension
+        ? `Always open .${extension} files with the program I pick`
+        : "Always open files without an extension with the program I pick",
+    openWithNoExtension: "This file's extension is unusual, so no program can be chosen for it.",
+    openWithTextEditors: "Text editors",
+    openWithEditors: "Edit with",
+    columnsHidden: "Some columns are hidden because the panel is too narrow. Widen the panel to see them.",
     link: "symlink",
     count: (shown, total) =>
       shown === total ? `${total} ${total === 1 ? "item" : "items"}` : `${shown} of ${total} items`,
@@ -353,7 +383,6 @@ export const en: Messages = {
     renameLabel: (name) => `New name for ${name}`,
     changeMode: "Change permissions…",
     modeTitle: "Change permissions",
-    modeLabel: (name) => `Permissions of ${name} in octal, such as 644 or 0755`,
     modeHint: "3 or 4 digits, 0 to 7. Folder contents are not changed.",
     copyPath: "Copy path",
     copyFolderPath: "Copy this folder's path",
@@ -361,6 +390,104 @@ export const en: Messages = {
     notCopied:
       "The path was not copied, because it contains invisible characters that are dangerous to paste into a terminal.",
     reload: "Reload",
+    edit: "Edit",
+    editTip: "Open in an editor. Every save replaces the file on the server.",
+    view: "View only",
+    viewTip: "Open a temporary copy. Changes are not sent to the server.",
+    opening: (name) => `Open ${name}`,
+    openFailed: (name, reason) => `${name} could not be opened. ${reason}`,
+    readOnly: (name) =>
+      `${name} was opened as view only, because this user cannot save it. Editing as root is not available yet.`,
+    bookmarks: "Bookmarks",
+    bookmarksTip: "Folders you open often (Ctrl+D adds this folder)",
+    bookmarksHost: "This host",
+    bookmarksShared: "All hosts",
+    bookmarkAdd: "Add this folder for this host",
+    bookmarkAddShared: "Add this folder for all hosts",
+    bookmarkRemove: "Remove this folder from bookmarks",
+    bookmarkAdded: (path) => `${path} added to bookmarks`,
+    bookmarkEmpty: "No bookmarks yet",
+  },
+
+  editors: {
+    title: "Editors",
+    intro:
+      "A file opens with the first editor whose mask matches; set the order with Up and Down. Every editor is also in right-click → Open with.",
+    columnName: "Editor",
+    columnMask: "Mask",
+    columnProgram: "Program",
+    empty: "No editors yet.",
+    emptyFound: (program) => `No editors yet. Using ${program}, found automatically, for now.`,
+    add: "Add…",
+    change: "Edit…",
+    up: "Up",
+    down: "Down",
+    addTitle: "Add editor",
+    editTitle: "Edit editor",
+    sectionEditor: "Editor",
+    sectionAuto: "Automatic choice",
+    name: "Name",
+    nameTaken: (name) => `The name ${name} is used by another editor.`,
+    program: "Program",
+    programEmpty: "Not chosen",
+    browse: "Choose…",
+    arguments: "Arguments (optional)",
+    argumentsHint:
+      "{file} becomes the file path. Empty means just the file path. No shell: every argument is passed as is, for example -n {file}.",
+    mask: "Used for files",
+    maskHint: "Patterns separated by semicolons, for example *.php;*.html. *.* means every file.",
+    ok: "OK",
+  },
+
+  mode: {
+    title: (name) => `Permissions of ${name}`,
+    owner: "Owner",
+    ownerNamed: (user) => `Owner (${user})`,
+    group: "Group",
+    groupNamed: (group) => `Group (${group})`,
+    others: "Others",
+    whoHint: {
+      owner: "The user who owns this file",
+      group: "Members of this file's group",
+      others: "Every other user on the server",
+    },
+    read: "Read",
+    write: "Change",
+    execute: "Run",
+    enter: "Open folder",
+    executeOrEnter: "Run / open folder",
+    special: "Advanced",
+    specials: { setuid: "Run as owner (setuid)", setgid: "Run as group (setgid)", sticky: "Sticky" },
+    specialHints: {
+      setuid: "The program runs with its owner's rights, whoever starts it. Rarely needed.",
+      setgid: "For folders: new files inside get this folder's group.",
+      sticky: "For folders: users can only delete their own files, like /tmp.",
+    },
+    octal: "Number (octal)",
+    mixed: "differs",
+    mixedShort: "mixed",
+    multiple: "A half box (–) means the permission differs between the selected files and is left unchanged.",
+    unknown: "Some files' permissions are unknown. Choose every box first.",
+    othersWrite: "Every user on the server will be able to change this.",
+  },
+
+  edits: {
+    title: "Files being edited",
+    button: (count) => `${count} edited`,
+    intro:
+      "Every save in the editor replaces the file on the server. A change that fails to upload stays on this computer until you upload or discard it.",
+    empty: "No files are being edited.",
+    status: { editing: "In sync", uploading: "Uploading…", failed: "Not uploaded" },
+    uploadedAt: (time) => `Last uploaded ${time}`,
+    reopen: "Open again",
+    upload: "Upload again",
+    viewServer: "View server version",
+    openFolder: "Open folder",
+    finish: "Done",
+    finishTip: "Stop editing and delete the copy",
+    uploaded: (name) => `${name} uploaded`,
+    lineEndings: (name) => `${name} uploaded. CRLF line endings from the editor were changed to LF, like the original file.`,
+    failed: (name, reason) => `${name} is not uploaded yet. ${reason}`,
   },
 
   toast: {

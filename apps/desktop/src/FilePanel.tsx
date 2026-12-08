@@ -1,16 +1,31 @@
-import { type KeyboardEvent, type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  type MouseEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { FileFieldDialog } from "./FileFieldDialog";
+import { ModeDialog } from "./ModeDialog";
 import { onFileDrag } from "./fileDrag";
+import { forgetFileIcons, iconExtension, iconKey, useFileIcons } from "./fileIcons";
 import {
   baseName,
   childPath,
   copyablePaths,
+  COLUMN_WIDTHS,
+  FILE_COLUMNS,
+  type FileColumn,
+  fileColumns,
+  fittingColumns,
   formatMode,
   formatSize,
   isNewName,
   nameFilter,
   parentPath,
-  parseMode,
   printable,
   type Sort,
   type SortKey,
@@ -28,9 +43,19 @@ import {
   deleteFiles,
   downloadFiles,
   type FileChange,
+  type HostBookmarks,
+  listBookmarks,
+  listOpenWith,
+  loadOpenWithIcon,
+  type OpenWithChoice,
+  type OpenWithList,
   listFolder,
+  type OpenHow,
+  openRemoteFile,
   type RemoteEntry,
   type RemoteFolder,
+  saveBookmarks,
+  type Settings,
   type TransferProgress,
   type UploadSource,
   uploadFiles,
@@ -45,7 +70,6 @@ const WIDTH = { min: 260, max: 1200 };
 /** Milidetik antar huruf saat mengetik nama untuk melompat ke barisnya. */
 const TYPE_AHEAD = 800;
 const SKIPPED_SHOWN = 5;
-const COLUMNS: SortKey[] = ["name", "size", "modified", "mode"];
 
 interface Transfer {
   id: number;
@@ -59,8 +83,25 @@ type Editing =
   | { kind: "rename"; name: string }
   | { kind: "mode"; entries: RemoteEntry[] };
 
+/** Menu "Buka dengan" untuk satu file. */
+interface OpenWithMenu {
+  entry: RemoteEntry;
+  extension: string;
+  list: OpenWithList;
+  /** URL ikon, sejajar dengan `list.programs`. */
+  images: (string | null)[];
+  /** Pilihan berikutnya dipakai lagi untuk semua file berekstensi sama. */
+  always: boolean;
+}
+
 interface Props {
   tab: number;
+  hostId: string;
+  /** Pengaturan yang menentukan ikon file. */
+  openWith: Settings["openWith"];
+  /** Kolom selain nama, dari pengaturan. */
+  columns: string[];
+  onColumns: (columns: FileColumn[]) => void;
   hostName: string;
   connected: boolean;
   /** Panel tab lain tetap hidup, supaya foldernya tidak berubah dan unduhannya tetap terlihat. */
@@ -73,7 +114,9 @@ interface Props {
 
 const clampWidth = (value: number) => Math.round(Math.min(WIDTH.max, Math.max(WIDTH.min, value)));
 
-export function FilePanel({ tab, hostName, connected, visible, width, onWidth, onClose, onNotify }: Props) {
+export function FilePanel(props: Props) {
+  const { tab, hostId, openWith, columns: chosenColumns, onColumns, hostName, connected, visible } = props;
+  const { width, onWidth, onClose, onNotify } = props;
   const t = useMessages();
   const [folder, setFolder] = useState<RemoteFolder | null>(null);
   const [loading, setLoading] = useState(false);
@@ -84,11 +127,21 @@ export function FilePanel({ tab, hostName, connected, visible, width, onWidth, o
   /** Id-nya nama file. */
   const [selection, setSelection] = useState(NO_SELECTION);
   const [transfers, setTransfers] = useState<Transfer[]>([]);
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{
+    x: number;
+    y: number;
+    bookmarks?: HostBookmarks;
+    columns?: boolean;
+    openWith?: OpenWithMenu;
+  } | null>(null);
+  const wanted = useMemo(() => fileColumns(chosenColumns), [chosenColumns]);
   const [editing, setEditing] = useState<Editing | null>(null);
   /** File dari aplikasi lain sedang ditarik di atas panel ini. */
   const [dropping, setDropping] = useState(false);
-  const [view, setView] = useState({ top: 0, height: 0 });
+  const [view, setView] = useState({ top: 0, height: 0, width: 0, em: 14 });
+  // Sebelum ukurannya diketahui, semua kolom pilihan ditampilkan.
+  const columns = view.width > 0 ? fittingColumns(wanted, view.width, view.em) : wanted;
+  const grid = ["16px", "minmax(0, 1fr)", ...columns.map((column) => `${COLUMN_WIDTHS[column]}em`)].join(" ");
   /** Lebar selama garisnya ditarik; disimpan setelah dilepas. */
   const [dragged, setDragged] = useState<number | null>(null);
   /** Sama dengan `dragged`, tetapi sudah benar sebelum render berikutnya: gerakan terakhir bisa langsung disusul lepas. */
@@ -184,7 +237,8 @@ export function FilePanel({ tab, hostName, connected, visible, width, onWidth, o
       return;
     }
     const observer = new ResizeObserver(() => {
-      setView({ top: element.scrollTop, height: element.clientHeight });
+      const em = Number.parseFloat(getComputedStyle(element).fontSize) || 14;
+      setView({ top: element.scrollTop, height: element.clientHeight, width: element.clientWidth, em });
     });
     observer.observe(element);
     return () => observer.disconnect();
@@ -198,6 +252,11 @@ export function FilePanel({ tab, hostName, connected, visible, width, onWidth, o
     );
   }, [folder, query, sort]);
   const order = useMemo(() => rows.map(({ name }) => name), [rows]);
+  const fileNames = useMemo(
+    () => (folder?.entries ?? []).filter(({ kind, link }) => kind === "file" && !link).map(({ name }) => name),
+    [folder],
+  );
+  const fileIcons = useFileIcons(fileNames, openWith);
   const chosen = useMemo(() => new Set(selection.ids), [selection.ids]);
   // Yang tersembunyi karena disaring tidak ikut diunduh.
   const picked = useMemo(() => rows.filter(({ name }) => chosen.has(name)), [rows, chosen]);
@@ -363,12 +422,149 @@ export function FilePanel({ tab, hostName, connected, visible, width, onWidth, o
   const change = (next: FileChange, directory: string, pick?: string) =>
     changeFiles(tab, next).finally(() => reloadIfShown(directory, pick));
 
+  const openFile = (entry: RemoteEntry, how: OpenHow, choice?: { with: OpenWithChoice; always: boolean }) => {
+    if (!usable) {
+      return;
+    }
+    const name = printable(entry.name);
+    const path = childPath(folder.path, entry.name);
+    track(how === "view" ? "show" : "edit", t.files.opening(name), (id, onProgress) =>
+      openRemoteFile(tab, id, path, how, onProgress, choice),
+    )
+      .then(
+        (opened) => opened === "readOnly" && onNotify(t.files.readOnly(name), { keep: true }),
+        (reason: unknown) => onNotify(t.files.openFailed(name, printable(String(reason))), { failed: true }),
+      )
+      .finally(() => {
+        if (choice?.always) {
+          forgetFileIcons();
+        }
+      });
+  };
+
+  /** Daftar program untuk "Buka dengan", beserta ikonnya, lalu menunya. */
+  const showOpenWith = (entry: RemoteEntry, at: { x: number; y: number }) => {
+    const extension = iconExtension(entry.name);
+    if (extension === null) {
+      onNotify(t.files.openWithNoExtension, { failed: true });
+      return;
+    }
+    listOpenWith(extension)
+      .then(async (list) => {
+        const ids = [...list.programs.map(({ id }) => id), ...list.editors.map((name) => `editor:${name}`)];
+        const images = await Promise.all(
+          ids.map((id) =>
+            loadOpenWithIcon(extension, id).then(
+              (bytes) => (bytes.byteLength > 0 ? URL.createObjectURL(new Blob([bytes], { type: "image/png" })) : null),
+              () => null,
+            ),
+          ),
+        );
+        setMenu({ ...at, openWith: { entry, extension, list, images, always: false } });
+      })
+      .catch((reason: unknown) => onNotify(String(reason), { failed: true }));
+  };
+  const openWithGroups = ({ entry, extension, list, images, always }: OpenWithMenu): MenuItem[][] => [
+    list.editors.map((name, index) => ({
+      icon: "edit",
+      image: images[list.programs.length + index] ?? undefined,
+      label: printable(name),
+      keys: `editor:${name}` === list.chosen ? t.files.openWithChosen : undefined,
+      run: () => openFile(entry, "edit", { with: { kind: "editor", name }, always }),
+    })),
+    list.programs.map(({ id, label }, index) => ({
+      icon: "file",
+      image: images[index] ?? undefined,
+      label: printable(label),
+      keys: id === list.chosen ? t.files.openWithChosen : undefined,
+      run: () => openFile(entry, "edit", { with: { kind: "program", id }, always }),
+    })),
+    [
+      {
+        icon: "open-external",
+        label: t.files.openWithOther,
+        run: () => openFile(entry, "edit", { with: { kind: "other" }, always }),
+      },
+    ],
+    [
+      {
+        icon: "check",
+        label: t.files.openWithAlways(extension),
+        checked: always,
+        run: () =>
+          setMenu((old) => (old?.openWith ? { ...old, openWith: { ...old.openWith, always: !always } } : old)),
+      },
+    ],
+  ];
+
   const open = (entry: RemoteEntry) => {
     if (usable && entry.kind === "directory") {
       load(childPath(folder.path, entry.name));
+    } else if (entry.kind === "file") {
+      openFile(entry, "auto");
     } else {
       download([entry]);
     }
+  };
+
+  const showBookmarks = (at: { x: number; y: number }) => {
+    listBookmarks(hostId).then(
+      (bookmarks) => setMenu({ ...at, bookmarks }),
+      (reason: unknown) => onNotify(String(reason), { failed: true }),
+    );
+  };
+  /** `shared` = daftar untuk semua host. `add` = tambah atau hapus folder ini. */
+  const changeBookmark = (lists: HostBookmarks, shared: boolean, path: string, add: boolean) => {
+    const current = shared ? lists.shared : lists.host;
+    const next = add ? [...current, path] : current.filter((saved) => saved !== path);
+    saveBookmarks(hostId, shared, next).then(
+      () => add && onNotify(t.files.bookmarkAdded(printable(path))),
+      (reason: unknown) => onNotify(String(reason), { failed: true }),
+    );
+  };
+  const bookmarkGroups = (path: string, lists: HostBookmarks): MenuItem[][] => {
+    const go = (saved: string): MenuItem => ({ icon: "folder", label: printable(saved), run: () => load(saved) });
+    const saved = lists.host.includes(path) || lists.shared.includes(path);
+    const changes: MenuItem[] = [];
+    if (!lists.host.includes(path)) {
+      const run = () => changeBookmark(lists, false, path, true);
+      changes.push({ icon: "tag", label: t.files.bookmarkAdd, keys: "Ctrl+D", run });
+    }
+    if (!lists.shared.includes(path)) {
+      const run = () => changeBookmark(lists, true, path, true);
+      changes.push({ icon: "tag", label: t.files.bookmarkAddShared, run });
+    }
+    if (saved) {
+      changes.push({
+        icon: "delete",
+        label: t.files.bookmarkRemove,
+        run: () => {
+          if (lists.host.includes(path)) {
+            changeBookmark(lists, false, path, false);
+          }
+          if (lists.shared.includes(path)) {
+            changeBookmark(lists, true, path, false);
+          }
+        },
+      });
+    }
+    return [lists.host.map(go), lists.shared.map(go), changes];
+  };
+  const addBookmark = () => {
+    if (!usable) {
+      return;
+    }
+    const path = folder.path;
+    listBookmarks(hostId).then(
+      (lists) => {
+        if (lists.host.includes(path)) {
+          onNotify(t.files.bookmarkAdded(printable(path)));
+        } else {
+          changeBookmark(lists, false, path, true);
+        }
+      },
+      (reason: unknown) => onNotify(String(reason), { failed: true }),
+    );
   };
 
   const renamePicked = () => {
@@ -386,6 +582,13 @@ export function FilePanel({ tab, hostName, connected, visible, width, onWidth, o
     if (single?.kind === "directory") {
       forPicked.push({ icon: "folder-open", label: t.files.open, keys: "Enter", run: () => open(single) });
     }
+    if (single?.kind === "file") {
+      forPicked.push(
+        { icon: "edit", label: t.files.edit, run: () => openFile(single, "edit") },
+        { icon: "show", label: t.files.view, run: () => openFile(single, "view") },
+        { icon: "open-external", label: t.files.openWith, run: () => showOpenWith(single, lastMenu) },
+      );
+    }
     if (first) {
       forPicked.push(
         { icon: "download", label: t.files.download, run: () => download(picked) },
@@ -393,7 +596,7 @@ export function FilePanel({ tab, hostName, connected, visible, width, onWidth, o
       );
     }
     if (single) {
-      changes.push({ icon: "edit", label: t.files.rename, keys: "F2", run: renamePicked });
+      changes.push({ icon: "file-text", label: t.files.rename, keys: "F2", run: renamePicked });
     }
     if (first) {
       changes.push(
@@ -421,9 +624,22 @@ export function FilePanel({ tab, hostName, connected, visible, width, onWidth, o
       [
         { icon: "copy", label: t.files.copyFolderPath, run: () => copyPaths([path]) },
         { icon: "refresh", label: t.files.reload, keys: "F5", run: refresh },
+        { icon: "display-settings", label: t.files.chooseColumns, run: () => setMenu({ ...lastMenu, columns: true }) },
       ],
     ];
   };
+  const lastMenu = menu ?? { x: 0, y: 0 };
+  const columnGroups = (): MenuItem[][] => [
+    FILE_COLUMNS.map((column) => ({
+      icon: "check",
+      label: t.files.columns[column],
+      checked: wanted.includes(column),
+      run: () => {
+        const shown = wanted.includes(column);
+        onColumns(shown ? wanted.filter((other) => other !== column) : fileColumns([...wanted, column]));
+      },
+    })),
+  ];
   const onContextMenu = (event: MouseEvent) => {
     event.preventDefault();
     if (!usable) {
@@ -476,23 +692,13 @@ export function FilePanel({ tab, hostName, connected, visible, width, onWidth, o
       );
     }
     const { entries } = what;
-    const [mode, ...otherModes] = new Set(entries.map((entry) => entry.mode));
-    const isSame = otherModes.length === 0 && mode !== undefined && mode !== null;
     return (
-      <FileFieldDialog
-        title={t.files.modeTitle}
-        label={t.files.modeLabel(nameOf(entries))}
-        accept={t.common.save}
-        initial={isSame ? mode.toString(8).padStart(3, "0") : ""}
-        valid={(text) => parseMode(text) !== null}
-        hint={(text) => {
-          const next = parseMode(text);
-          return next === null ? t.files.modeHint : formatMode(next);
-        }}
-        onSubmit={async (text) => {
-          const next = parseMode(text);
-          if (next !== null) {
-            await change({ kind: "setMode", paths: pathsOf(path, entries), mode: next }, path);
+      <ModeDialog
+        name={nameOf(entries)}
+        entries={entries}
+        onSubmit={async (changes) => {
+          for (const { entries: changed, mode } of changes) {
+            await change({ kind: "setMode", paths: pathsOf(path, changed), mode }, path);
           }
         }}
         onClose={onDone}
@@ -567,6 +773,9 @@ export function FilePanel({ tab, hostName, connected, visible, width, onWidth, o
     } else if (event.ctrlKey && !event.shiftKey && !event.altKey && event.code === "KeyF") {
       event.preventDefault();
       filterField.current?.select();
+    } else if (event.ctrlKey && !event.shiftKey && !event.altKey && event.code === "KeyD") {
+      event.preventDefault();
+      addBookmark();
     }
   };
   const onRowClick = (event: MouseEvent, name: string) => {
@@ -676,6 +885,20 @@ export function FilePanel({ tab, hostName, connected, visible, width, onWidth, o
         <button
           type="button"
           className="plain"
+          aria-label={t.files.bookmarks}
+          aria-haspopup="menu"
+          data-tip={t.files.bookmarksTip}
+          disabled={!usable}
+          onClick={({ currentTarget }) => {
+            const box = currentTarget.getBoundingClientRect();
+            showBookmarks({ x: box.left, y: box.bottom + 2 });
+          }}
+        >
+          <Icon name="tag" />
+        </button>
+        <button
+          type="button"
+          className="plain"
           aria-label={t.files.refresh}
           data-tip={t.files.refresh}
           disabled={!connected}
@@ -754,9 +977,17 @@ export function FilePanel({ tab, hostName, connected, visible, width, onWidth, o
         </p>
       )}
       {folder?.truncated && <p className="file-message">{t.files.truncated(folder.entries.length)}</p>}
-      <div className="file-table">
-        <div className="file-row file-head">
-          {COLUMNS.map((key) => (
+      <div className="file-table" style={{ "--file-grid": grid } as CSSProperties}>
+        <div
+          className="file-row file-head"
+          onContextMenu={(event) => {
+            event.preventDefault();
+            if (usable) {
+              setMenu({ x: event.clientX, y: event.clientY, columns: true });
+            }
+          }}
+        >
+          {(["name", ...columns] as SortKey[]).map((key) => (
             <button
               key={key}
               type="button"
@@ -783,7 +1014,7 @@ export function FilePanel({ tab, hostName, connected, visible, width, onWidth, o
           onKeyDown={onListKey}
           onContextMenu={onContextMenu}
           onScroll={({ currentTarget }) =>
-            setView({ top: currentTarget.scrollTop, height: currentTarget.clientHeight })
+            setView((old) => ({ ...old, top: currentTarget.scrollTop, height: currentTarget.clientHeight }))
           }
         >
           {notice && <p className="muted">{notice}</p>}
@@ -794,6 +1025,8 @@ export function FilePanel({ tab, hostName, connected, visible, width, onWidth, o
               const mode = entry.mode === null ? "" : formatMode(entry.mode);
               const owner = [entry.owner, entry.group].filter(Boolean).map(printable).join(":");
               const details = [name, `${mode} ${owner}`.trim(), entry.link && t.files.link];
+              const extension = entry.kind === "file" && !entry.link ? iconExtension(entry.name) : null;
+              const image = extension === null ? undefined : fileIcons.get(iconKey(openWith, extension));
               return (
                 <div
                   key={index}
@@ -810,13 +1043,23 @@ export function FilePanel({ tab, hostName, connected, visible, width, onWidth, o
                   onClick={(event) => onRowClick(event, entry.name)}
                   onDoubleClick={() => open(entry)}
                 >
-                  <Icon name={entry.kind === "directory" ? "folder" : entry.link ? "symlink" : "file"} />
+                  {image ? (
+                    <img className="icon file-icon" src={image} alt="" width={16} height={16} draggable={false} />
+                  ) : (
+                    <Icon name={entry.kind === "directory" ? "folder" : entry.link ? "symlink" : "file"} />
+                  )}
                   <span>{name}</span>
-                  <span className="file-size">{entry.kind === "file" && formatSize(entry.size, t.locale)}</span>
-                  <span className="file-modified">
-                    {entry.modified !== null && dates.format(entry.modified * 1000)}
-                  </span>
-                  <span className="file-mode">{mode}</span>
+                  {columns.map((column) => (
+                    <span key={column} className={`file-${column}`}>
+                      {column === "size"
+                        ? entry.kind === "file" && formatSize(entry.size, t.locale)
+                        : column === "modified"
+                          ? entry.modified !== null && dates.format(entry.modified * 1000)
+                          : column === "mode"
+                            ? mode
+                            : printable(entry[column])}
+                    </span>
+                  ))}
                 </div>
               );
             })}
@@ -863,8 +1106,33 @@ export function FilePanel({ tab, hostName, connected, visible, width, onWidth, o
       </div>
       {menu && usable && (
         <Menu
-          label={t.files.actions}
-          groups={menuGroups(folder.path)}
+          label={
+            menu.columns
+              ? t.files.chooseColumns
+              : menu.bookmarks
+                ? t.files.bookmarks
+                : menu.openWith
+                  ? t.files.openWith
+                  : t.files.actions
+          }
+          groups={
+            menu.columns
+              ? columnGroups()
+              : menu.bookmarks
+                ? bookmarkGroups(folder.path, menu.bookmarks)
+                : menu.openWith
+                  ? openWithGroups(menu.openWith)
+                  : menuGroups(folder.path)
+          }
+          titles={
+            menu.bookmarks
+              ? [t.files.bookmarksHost, t.files.bookmarksShared]
+              : menu.openWith
+                ? [t.files.openWithEditors, menu.openWith.list.textEditors ? t.files.openWithTextEditors : undefined]
+                : undefined
+          }
+          empty={menu.bookmarks && t.files.bookmarkEmpty}
+          note={menu.columns && columns.length < wanted.length ? t.files.columnsHidden : undefined}
           at={menu}
           onClose={() => {
             setMenu(null);

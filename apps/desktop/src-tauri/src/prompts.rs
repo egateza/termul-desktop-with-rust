@@ -119,6 +119,67 @@ impl NativePrompter {
         self.confirm("Hapus file di server", message).await
     }
 
+    pub async fn pick_editor(&self) -> Option<PathBuf> {
+        let programs = FileType {
+            label: "Program (*.exe)",
+            pattern: "*.exe",
+        };
+        self.show(move |owner| open_file::pick(owner, "Pilih editor", programs))
+            .await
+    }
+
+    /// Program dan argumen editor yang baru, sebelum disimpan.
+    pub async fn confirm_editors(&self, editors: &[termul_core::editors::Editor]) -> bool {
+        let mut message =
+            String::from("TermUL akan menjalankan program ini untuk membuka file dari server:\n\n");
+        for editor in editors.iter().take(5) {
+            let arguments = if editor.arguments.is_empty() {
+                "(path file)"
+            } else {
+                &editor.arguments
+            };
+            message += &format!(
+                "{}\n{}\nArgumen: {}\n\n",
+                printable(&editor.name),
+                printable(&editor.program),
+                printable(arguments)
+            );
+        }
+        if editors.len() > 5 {
+            message += &format!("dan {} lainnya\n\n", editors.len() - 5);
+        }
+        message += "Simpan? Pastikan ini program yang Anda pilih sendiri.";
+        self.confirm("Simpan editor", message).await
+    }
+
+    /// File yang diedit user sudah berubah di server. `is_gone` kalau sudah dihapus.
+    pub async fn replace_changed(&self, place: &str, path: &str, is_gone: bool) -> bool {
+        let (what, question) = if is_gone {
+            ("sudah dihapus", "Buat lagi dengan versi Anda?")
+        } else {
+            (
+                "sudah diubah di server sejak Anda membukanya",
+                "Timpa dengan versi Anda?",
+            )
+        };
+        let message = format!(
+            "File ini {what}:\n\n{}{}\n\n{question} Kalau tidak, perubahan Anda tetap tersimpan di komputer ini dan bisa \
+             diunggah lagi dari daftar file yang diedit.",
+            item_list(&[path.to_owned()]),
+            printable(place),
+        );
+        self.confirm("File berubah di server", message).await
+    }
+
+    pub async fn discard_edit(&self, place: &str, path: &str) -> bool {
+        let message = format!(
+            "Perubahan Anda di file ini belum terunggah:\n\n{}{}\n\nBuang perubahan itu? Tidak bisa dikembalikan.",
+            item_list(&[path.to_owned()]),
+            printable(place),
+        );
+        self.confirm("Buang perubahan", message).await
+    }
+
     pub async fn forget_host_keys(&self, message: String) -> bool {
         self.confirm("Hapus host key", message).await
     }

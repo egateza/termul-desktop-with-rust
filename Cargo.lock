@@ -4589,6 +4589,8 @@ version = "0.1.1"
 dependencies = [
  "futures-util",
  "russh-sftp",
+ "serde",
+ "sha2",
  "tempfile",
  "termul-core",
  "termul-ssh",

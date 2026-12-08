@@ -4,6 +4,7 @@
 //! sebelum dipakai di disk lokal.
 
 mod download;
+pub mod edit;
 mod manage;
 pub mod paths;
 mod upload;
@@ -19,6 +20,7 @@ use russh_sftp::client::error::Error as ProtocolError;
 use russh_sftp::client::{Config, RawSftpSession};
 use russh_sftp::extensions::POSIX_RENAME;
 use russh_sftp::protocol::{File, FileAttributes, StatusCode};
+use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncWrite};
 
 /// Permintaan baca yang dikirim sekaligus bisa menunggu giliran di jaringan lambat, jadi lebih lama dari bawaannya.
@@ -49,6 +51,8 @@ pub enum SftpError {
     Closed,
     #[error("Isi folder terlalu banyak atau terlalu dalam: {0}")]
     TooLarge(String),
+    #[error("Terlalu besar untuk diedit (paling besar 50 MB): {0}")]
+    TooLargeToEdit(String),
     #[error("Nama {0} tidak bisa dipakai di komputer ini")]
     LocalName(String),
     #[error("Gagal menulis {}: {source}", path.display())]
@@ -59,6 +63,9 @@ pub enum SftpError {
     RemoteName(String),
     #[error("Sudah ada di server: {0}")]
     Exists(String),
+    /// Isi yang akan ditimpa bukan lagi yang dilihat user.
+    #[error("Sudah berubah di server: {0}")]
+    Changed(String),
     #[error("Bukan file biasa: {0}")]
     NotAFile(String),
     /// Menimpa berarti mengganti file-nya, dan file baru selalu milik user yang login.
@@ -97,6 +104,7 @@ impl SftpError {
                 | Self::LocalRead { .. }
                 | Self::RemoteName(_)
                 | Self::Exists(_)
+                | Self::Changed(_)
                 | Self::NotAFile(_)
                 | Self::OwnerWouldChange(_)
         )
@@ -175,6 +183,23 @@ pub struct Listing {
     pub truncated: bool,
 }
 
+/// Untuk mengetahui apakah sebuah file di server sudah berubah. Waktunya hanya teliti sampai detik, jadi perubahan dalam
+/// detik yang sama dengan ukuran yang sama tidak terlihat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Version {
+    pub size: u64,
+    pub modified: Option<u32>,
+}
+
+impl Version {
+    fn of(attributes: &FileAttributes) -> Self {
+        Self {
+            size: attributes.len(),
+            modified: attributes.mtime,
+        }
+    }
+}
+
 /// Hasil download atau upload.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Summary {
@@ -218,6 +243,18 @@ impl Sftp {
         let file = name.files.into_iter().next();
         file.map(|file| file.filename.to_string_lossy().into_owned())
             .ok_or_else(|| SftpError::Failed(path.to_owned()))
+    }
+
+    /// `None` kalau tidak ada. Symlink diikuti.
+    pub async fn version(&self, path: &str) -> Result<Option<Version>, SftpError> {
+        match self.0.stat(path).await {
+            Ok(found) if found.attrs.is_regular() => Ok(Some(Version::of(&found.attrs))),
+            Ok(_) => Err(SftpError::NotAFile(path.to_owned())),
+            Err(error) => match SftpError::new(error, path) {
+                SftpError::NotFound(_) => Ok(None),
+                error => Err(error),
+            },
+        }
     }
 
     /// Isi folder tanpa `.` dan `..`, sesuai urutan server.

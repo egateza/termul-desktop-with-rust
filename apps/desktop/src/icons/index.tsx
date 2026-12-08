@@ -11,6 +11,7 @@ export const ICON_PACKS = (Object.keys(PACKS) as IconPack[]).map((id) => ({ id, 
 
 /** Ikon yang dipakai UI. Semuanya harus ada di setiap paket; dicek di icons.test.ts. */
 export const ICON_NAMES = [
+  "add",
   "check",
   "chevron-down",
   "close",
@@ -43,10 +44,12 @@ export const ICON_NAMES = [
   "reconnect",
   "refresh",
   "settings",
+  "show",
   "sftp",
   "sort",
   "success",
   "symlink",
+  "tag",
   "terminal",
   "unlock",
   "upload",

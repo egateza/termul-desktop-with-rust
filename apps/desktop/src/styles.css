@@ -210,6 +210,34 @@ input[type="range"] {
   --icon-accent: currentColor;
 }
 
+.titlebar .edits-badge {
+  display: flex;
+  align-items: center;
+  align-self: center;
+  gap: 6px;
+  flex: none;
+  height: calc(var(--titlebar-height) - 12px);
+  margin: 0 8px 0 auto;
+  padding: 0 10px;
+  white-space: nowrap;
+  border: max(1px, var(--border-width)) solid var(--border);
+  border-radius: var(--radius);
+  background: transparent;
+}
+
+.titlebar .edits-badge:hover {
+  background: var(--hover);
+}
+
+.titlebar .edits-badge[data-failed] {
+  border-color: var(--danger);
+}
+
+.titlebar .edits-badge + .panel-toggle,
+.titlebar .update-badge + .edits-badge {
+  margin-left: 0;
+}
+
 .titlebar .panel-toggle {
   display: grid;
   place-items: center;
@@ -1070,6 +1098,121 @@ li:hover .host-edit,
   width: min(440px, calc(100vw - 48px));
 }
 
+/* File yang sedang diedit: lihat EditsDialog.tsx. */
+.modal.edits {
+  width: min(760px, calc(100vw - 48px));
+}
+
+.edit-list {
+  max-height: min(400px, 55vh);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  border: max(1px, var(--border-width)) solid var(--border);
+  border-radius: var(--control-radius);
+  background: var(--surface);
+}
+
+.edit-list li {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px;
+  padding: 10px 12px;
+}
+
+.edit-list li + li {
+  border-top: 1px solid var(--border);
+}
+
+.edit-list li[data-status="failed"] > .icon {
+  color: var(--danger);
+}
+
+.edit-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.edit-name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.edit-name [role="alert"] {
+  color: var(--danger);
+  white-space: normal;
+}
+
+.edit-actions {
+  display: flex;
+  gap: 2px;
+}
+
+.edit-actions .plain {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+}
+
+/* Daftar editor: lihat EditorsDialog.tsx. */
+.modal.editors {
+  width: min(820px, calc(100vw - 48px));
+}
+
+.editors-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+}
+
+.editors-table {
+  margin-top: 0;
+}
+
+.editors-row {
+  grid-template-columns: 10em 9em minmax(0, 1fr);
+}
+
+.editors-row small {
+  opacity: 0.75;
+}
+
+.editors-buttons {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+}
+
+.editors-buttons .button {
+  justify-content: flex-start;
+}
+
+.editor-form fieldset {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: max(1px, var(--border-width)) solid var(--border);
+  border-radius: var(--control-radius);
+}
+
+.editor-form label {
+  display: grid;
+  gap: 4px;
+}
+
+.editor-program {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+}
+
 /* Host key yang dipercaya: lihat KnownHostsDialog.tsx. */
 .modal.known-hosts {
   width: min(880px, calc(100vw - 48px));
@@ -1909,6 +2052,85 @@ main[data-image] {
   width: min(440px, calc(100vw - 48px));
 }
 
+/* Ubah izin: lihat ModeDialog.tsx. */
+.modal.mode-dialog {
+  width: min(520px, calc(100vw - 48px));
+}
+
+.mode-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.mode-table th,
+.mode-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+
+.mode-table thead th {
+  font-size: 0.9em;
+  text-align: center;
+}
+
+.mode-table tbody th {
+  font-weight: 600;
+  text-align: left;
+}
+
+.mode-table th small,
+.mode-special small {
+  display: block;
+  font-weight: 400;
+  opacity: 0.75;
+}
+
+.mode-table td {
+  text-align: center;
+}
+
+.mode-table input,
+.mode-special input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+
+.mode-special {
+  margin-top: 12px;
+}
+
+.mode-special summary {
+  cursor: default;
+}
+
+.mode-special label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.mode-octal {
+  display: grid;
+  grid-template-columns: auto 6em auto;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.mode-octal code {
+  font-family: "Cascadia Mono", Consolas, monospace;
+}
+
+.mode-dialog p {
+  margin: 8px 0 0;
+}
+
+.mode-warning {
+  color: var(--danger);
+}
+
 .file-field label {
   display: grid;
   gap: 6px;
@@ -1937,6 +2159,54 @@ main[data-image] {
   border-radius: var(--control-radius);
   background: var(--background);
   box-shadow: 0 6px 20px rgb(0 0 0 / 35%);
+}
+
+/* Ikon dari Windows untuk jenis file: lihat fileIcons.ts. */
+.file-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+}
+
+.menu > p {
+  margin: 0;
+  padding: 6px 8px;
+}
+
+.program-defaults {
+  display: grid;
+  gap: 2px;
+  min-width: 220px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.program-defaults li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.program-defaults .plain {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+}
+
+.menu .menu-note {
+  max-width: 240px;
+  font-size: 0.85em;
+  white-space: normal;
+}
+
+.menu .menu-title {
+  margin: 0;
+  padding: 2px 8px;
+  font-size: 0.85em;
 }
 
 .menu [role="group"] + [role="group"] {
@@ -2062,7 +2332,7 @@ main[data-image] {
 /* Tingginya sama dengan ROW di FilePanel.tsx. */
 .file-row {
   display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) 5.5em 11em 6em;
+  grid-template-columns: var(--file-grid, 16px minmax(0, 1fr));
   align-items: center;
   gap: 8px;
   height: 28px;
@@ -2157,26 +2427,6 @@ main[data-image] {
   }
 }
 
-/* Kolom yang paling jarang dibutuhkan hilang lebih dulu. */
-@container (width < 460px) {
-  .file-row {
-    grid-template-columns: 16px minmax(0, 1fr) 5.5em 11em;
-  }
-
-  .file-row .file-mode {
-    display: none;
-  }
-}
-
-@container (width < 360px) {
-  .file-row {
-    grid-template-columns: 16px minmax(0, 1fr) 5.5em;
-  }
-
-  .file-row .file-modified {
-    display: none;
-  }
-}
 
 .file-status {
   display: flex;

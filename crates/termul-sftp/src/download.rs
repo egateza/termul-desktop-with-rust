@@ -13,7 +13,7 @@ use tokio::fs::File;
 use tokio::io::{AsyncWriteExt, BufWriter};
 use tokio::task::spawn_blocking;
 
-use crate::{CHUNK, Kind, MAX_DEPTH, MAX_ITEMS, Sftp, SftpError, Summary, paths};
+use crate::{CHUNK, Kind, MAX_DEPTH, MAX_ITEMS, Sftp, SftpError, Summary, Version, paths};
 
 /// Permintaan baca yang dikirim tanpa menunggu jawaban. Hasil kalinya sama dengan window channel SSH (1 MB).
 const READS_AT_ONCE: usize = 32;
@@ -187,6 +187,25 @@ impl Sftp {
             }
         }
         Ok(summary)
+    }
+
+    /// Mengunduh satu file ke path lokal tertentu, dan menimpa yang sudah ada. Hasilnya versi sebelum dibaca: kalau
+    /// file-nya berubah di tengah jalan, pemeriksaan berikutnya menganggapnya sudah berubah.
+    pub async fn download_to(
+        &self,
+        remote: &str,
+        local: &Path,
+        progress: &(dyn Fn(u64) + Sync),
+    ) -> Result<Version, SftpError> {
+        let version = self.version(remote).await?;
+        let version = version.ok_or_else(|| SftpError::NotFound(remote.to_owned()))?;
+        let job = Job {
+            remote: remote.as_bytes().to_vec(),
+            local: local.to_owned(),
+            size: version.size,
+        };
+        self.download_file(&job, true, progress).await?;
+        Ok(version)
     }
 
     async fn download_file(

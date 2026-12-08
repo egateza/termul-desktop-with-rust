@@ -290,14 +290,19 @@ Potong dengan urutan ini: tema terang, pencarian di terminal, pengaturan transpa
   - [x] Upload dan kelola: upload, rename, mkdir, hapus, chmod, menu klik kanan, salin path. Upload-nya atomic dan menolak
     file yang pemiliknya akan berubah (ADR 0011). Diuji otomatis dan lewat aplikasi ke container OpenSSH
   - [ ] Drag & drop dari Explorer: kodenya selesai, menunggu dicoba user di layar
-- [ ] Edit dengan editor lokal: unduh, pantau perubahan, upload otomatis
-- [ ] Upload atomic, mode file dipertahankan, deteksi konflik, penjaga line ending
-- [ ] Daftar file yang sedang diedit; upload yang gagal bisa diulang
-- [ ] Lihat saja: buka salinan sementara dengan aplikasi bawaan, tanpa upload
-- [ ] Bookmark folder, per host dan bersama
+- [~] Edit dengan editor lokal: unduh, pantau perubahan, upload otomatis. Klik dua kali file teks membukanya dengan
+  program yang dikaitkan Windows, atau editor pilihan user; jenis yang dijalankan Windows selalu dengan editor (ADR 0012). Diuji otomatis dan lewat aplikasi dengan editor tiruan; menunggu dicoba user dengan editor
+  sungguhan
+- [x] Upload atomic, mode file dipertahankan, deteksi konflik, penjaga line ending. Konflik diperiksa sebelum dan sesudah
+  isinya dikirim; CRLF dari editor diganti LF kalau file aslinya tanpa CRLF (ADR 0012)
+- [x] Daftar file yang sedang diedit; upload yang gagal bisa diulang, juga setelah aplikasi ditutup dan dibuka lagi
+- [~] Lihat saja: buka salinan sementara dengan aplikasi bawaan, tanpa upload. Hanya jenis file yang diizinkan yang dibuka
+  aplikasi bawaan; menunggu dicoba user untuk gambar dan PDF
+- [x] Bookmark folder, per host dan bersama (`Ctrl+D` menambah folder yang sedang dibuka)
 
 **Selesai kalau:** transfer 500 MB bisa dibatalkan tanpa UI macet, dan file yang berubah di server tidak pernah tertimpa
-tanpa konfirmasi.
+tanpa konfirmasi. Pembatalan diuji dengan file 143 MB; user memutuskan 2026-12-08 bahwa uji 500 MB tidak perlu karena
+hasilnya sama. Konflik diuji otomatis dan lewat aplikasi (ADR 0012).
 
 ## Fase 3: Pengganti versi Java
 

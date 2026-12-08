@@ -2,7 +2,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod background;
+mod bookmarks;
 mod commands;
+mod edits;
 mod host_test;
 mod hosts;
 mod instance;
@@ -19,14 +21,17 @@ mod window;
 use std::sync::Arc;
 use std::time::Instant;
 
-use tauri::Manager;
+use tauri::{Manager, RunEvent};
 use termul_core::AppPaths;
+use termul_core::bookmarks::BookmarkStore;
 use termul_core::config::ConfigStore;
 use termul_core::profile::ProfileStore;
 use termul_ssh::KnownHosts;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let started = Instant::now();
+    // Sebelum thread apa pun dibuat. Editor dan aplikasi yang membuka salinan file server mewarisi lingkungan ini.
+    let removed = termul_platform::environment::remove_risky();
     let paths = AppPaths::detect()?;
     // Sebelum file apa pun ditulis, termasuk log.
     let Some(instance) = instance::Instance::acquire(paths.config_dir())? else {
@@ -34,6 +39,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let app_log = logging::init(&paths.log_dir());
     log::info!("TermUL {} mulai", env!("CARGO_PKG_VERSION"));
+    if !removed.is_empty() {
+        log::info!("Variabel lingkungan dibuang: {}", removed.join(", "));
+    }
     let profiles = Arc::new(ProfileStore::new(paths.profiles_file()));
     let known_hosts = Arc::new(KnownHosts::new(paths.known_hosts_file()));
     let config = Arc::new(ConfigStore::new(paths.config_file()));
@@ -45,6 +53,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     tauri::Builder::default()
         .manage(app_log)
         .manage(updates::RunningVersion::record(&config))
+        .manage(edits::Edits::new(&paths, Arc::clone(&config)))
+        .manage(BookmarkStore::new(paths.bookmarks_file()))
+        .manage(edits::FileIcons::default())
         .manage(themes::Themes::new(&paths, Arc::clone(&config)))
         .manage(config)
         .manage(Arc::clone(&profiles))
@@ -69,6 +80,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .manage(sftp::Dropped::default())
         .manage(paths)
         .setup(move |app| {
+            app.state::<edits::Edits>().restore(app.handle());
             window::setup(app, started, &instance)?;
             // Lock-nya harus dipegang selama aplikasi berjalan.
             app.manage(instance);
@@ -130,7 +142,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             sftp::sftp_delete,
             sftp::sftp_change,
             sftp::sftp_cancel,
+            edits::edit_open,
+            edits::edit_list,
+            edits::edit_act,
+            edits::editor_list,
+            edits::editor_pick_program,
+            edits::editor_save,
+            bookmarks::bookmark_list,
+            bookmarks::bookmark_save,
+            edits::file_icon,
+            edits::open_with_list,
+            edits::open_with_icon,
+            edits::program_defaults,
+            edits::program_default_remove,
         ])
-        .run(tauri::generate_context!())?;
+        .build(tauri::generate_context!())?
+        .run(|app, event| {
+            if let RunEvent::Exit = event {
+                app.state::<edits::Edits>().clean();
+            }
+        });
     Ok(())
 }

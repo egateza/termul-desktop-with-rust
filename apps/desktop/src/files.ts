@@ -46,6 +46,37 @@ export function parseMode(text: string): number | null {
   return /^[0-7]{3,4}$/.test(text.trim()) ? Number.parseInt(text, 8) : null;
 }
 
+/** Bit izin yang bisa dicentang, dari setuid sampai execute untuk user lain. */
+export const MODE_BITS = [0o4000, 0o2000, 0o1000, 0o400, 0o200, 0o100, 0o40, 0o20, 0o10, 0o4, 0o2, 0o1] as const;
+
+/**
+ * Bit yang sama di semua mode: `true` atau `false`, atau `null` kalau berbeda atau ada mode yang tidak diketahui.
+ */
+export function commonBits(modes: readonly (number | null)[]): Map<number, boolean | null> {
+  return new Map(
+    MODE_BITS.map((bit) => {
+      const values = new Set(modes.map((mode) => (mode === null ? null : (mode & bit) !== 0)));
+      const [value] = values;
+      return [bit, values.size === 1 && value !== undefined ? value : null];
+    }),
+  );
+}
+
+/** Mode baru: bit yang `null` tetap seperti `old`. `null` kalau `old` tidak diketahui padahal dibutuhkan. */
+export function applyBits(old: number | null, bits: ReadonlyMap<number, boolean | null>): number | null {
+  let mode = 0;
+  for (const bit of MODE_BITS) {
+    const wanted = bits.get(bit) ?? null;
+    if (wanted === null && old === null) {
+      return null;
+    }
+    if (wanted ?? (old !== null && (old & bit) !== 0)) {
+      mode |= bit;
+    }
+  }
+  return mode;
+}
+
 /**
  * Path untuk clipboard, satu per baris. `null` kalau ada karakter tak terlihat di dalamnya: baris baru di sebuah nama
  * membuat terminal langsung menjalankan sisanya saat ditempel.
@@ -101,7 +132,34 @@ export function nameFilter(query: string): (name: string) => boolean {
   return (name) => regex.test(name.toLowerCase());
 }
 
-export type SortKey = "name" | "size" | "modified" | "mode";
+/** Kolom yang bisa dipilih, sesuai urutan tampilnya. Nama selalu tampil. Sama dengan daftar di Rust. */
+export const FILE_COLUMNS = ["size", "modified", "mode", "owner", "group"] as const;
+export type FileColumn = (typeof FILE_COLUMNS)[number];
+
+/** Pilihan dari pengaturan, tanpa nama yang tidak dikenal, dengan urutan tetap. */
+export function fileColumns(chosen: readonly string[]): FileColumn[] {
+  return FILE_COLUMNS.filter((column) => chosen.includes(column));
+}
+
+/** Lebar kolom dalam em. */
+export const COLUMN_WIDTHS: Record<FileColumn, number> = { size: 5.5, modified: 11, mode: 6, owner: 6, group: 6 };
+/** Nama selalu mendapat sekurang-kurangnya selebar ini, dalam em. */
+const NAME_MIN = 6;
+/** Jarak antar kolom, padding baris, dan ikon, dalam px. Sama dengan styles.css. */
+const GAP = 8;
+const FIXED = 16 + 16 + GAP;
+
+/** Kolom pilihan yang muat di lebar `width` px. Yang paling kanan disembunyikan lebih dulu. */
+export function fittingColumns(columns: readonly FileColumn[], width: number, em: number): FileColumn[] {
+  const shown = [...columns];
+  const needed = () => FIXED + NAME_MIN * em + shown.reduce((sum, column) => sum + COLUMN_WIDTHS[column] * em + GAP, 0);
+  while (shown.length > 0 && needed() > width) {
+    shown.pop();
+  }
+  return shown;
+}
+
+export type SortKey = "name" | FileColumn;
 
 export interface Sort {
   key: SortKey;
@@ -120,6 +178,9 @@ export function sortEntries(entries: RemoteEntry[], { key, descending }: Sort): 
     const byName = collator.compare(a.name, b.name);
     if (key === "name") {
       return byName * direction;
+    }
+    if (key === "owner" || key === "group") {
+      return collator.compare(a[key], b[key]) * direction || byName;
     }
     // Ukuran folder hanya ukuran daftar isinya, jadi tidak dipakai mengurutkan.
     const difference = key === "size" && isFolder ? 0 : (a[key] ?? 0) - (b[key] ?? 0);

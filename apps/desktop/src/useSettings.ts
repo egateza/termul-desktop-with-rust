@@ -24,6 +24,8 @@ const DEFAULTS: Settings = {
   terminalImageBlur: 0,
   autoUpdateCheck: true,
   filePanelWidth: 420,
+  openWith: "system",
+  fileColumns: ["size", "modified", "mode"],
 };
 
 export function useSettings(report: (reason: unknown) => void) {

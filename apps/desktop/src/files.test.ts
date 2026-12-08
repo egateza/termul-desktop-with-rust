@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { iconExtension } from "./fileIcons";
 import {
   baseName,
   childPath,
   copyablePaths,
+  applyBits,
+  commonBits,
+  fileColumns,
+  fittingColumns,
   formatMode,
   formatSize,
   isNewName,
@@ -107,4 +112,56 @@ it("folder selalu di atas", () => {
   expect(names("name", true)).toEqual(["b", "a", "f10", "f2"]);
   expect(names("size", false)).toEqual(["a", "b", "f10", "f2"]);
   expect(names("size", true)).toEqual(["a", "b", "f2", "f10"]);
+});
+
+describe("iconExtension", () => {
+  it("hanya ekstensi sederhana yang ditanyakan ke Windows", () => {
+    expect(iconExtension("Laporan.XLSX")).toBe("xlsx");
+    expect(iconExtension("arsip.tar.gz")).toBe("gz");
+    // Seperti Windows: nama berawalan titik adalah ekstensinya.
+    expect(iconExtension(".env")).toBe("env");
+    expect(iconExtension(".bash_history")).toBe("bash_history");
+    expect(iconExtension("Makefile")).toBe("");
+    expect(iconExtension("a.")).toBe("");
+    for (const name of ["a.b c", "a.‮txt", `a.${"x".repeat(17)}`]) {
+      expect(iconExtension(name)).toBeNull();
+    }
+  });
+});
+
+describe("izin dengan centang", () => {
+  it("bit yang berbeda di antara file tidak ikut diubah", () => {
+    const bits = commonBits([0o644, 0o755]);
+    expect(bits.get(0o400)).toBe(true);
+    expect(bits.get(0o100)).toBeNull();
+    expect(bits.get(0o2)).toBe(false);
+    // Hanya grup boleh menulis yang diubah user.
+    const changed = new Map(bits).set(0o20, true);
+    expect(applyBits(0o644, changed)).toBe(0o664);
+    expect(applyBits(0o755, changed)).toBe(0o775);
+  });
+
+  it("mode yang tidak diketahui butuh semua bit dipilih", () => {
+    const bits = commonBits([null]);
+    expect([...bits.values()].every((value) => value === null)).toBe(true);
+    expect(applyBits(null, bits)).toBeNull();
+    const all = new Map([...bits.keys()].map((bit) => [bit, bit === 0o400 || bit === 0o200]));
+    expect(applyBits(null, all)).toBe(0o600);
+  });
+});
+
+describe("fileColumns", () => {
+  it("urutannya tetap dan nama asing dibuang", () => {
+    expect(fileColumns(["group", "x", "size", "size"])).toEqual(["size", "group"]);
+    expect(fileColumns([])).toEqual([]);
+  });
+});
+
+describe("fittingColumns", () => {
+  it("kolom paling kanan disembunyikan lebih dulu saat panel sempit", () => {
+    const all = fileColumns(["size", "modified", "mode", "owner", "group"]);
+    expect(fittingColumns(all, 2000, 14)).toEqual(all);
+    expect(fittingColumns(all, 420, 14)).toEqual(["size", "modified"]);
+    expect(fittingColumns(all, 100, 14)).toEqual([]);
+  });
 });

@@ -71,8 +71,62 @@ pub fn local_name(name: &str) -> Option<&str> {
     (!is_port && !RESERVED.contains(&stem.as_str())).then_some(name)
 }
 
+/// Nama lokal untuk salinan sementara `name`. Selalu bisa dipakai: karakter lain diganti, dan ekstensinya dipertahankan
+/// karena menentukan aplikasi yang membukanya.
+pub fn copy_name(name: &str) -> String {
+    const MAX: usize = 100;
+    const MAX_EXTENSION: usize = 20;
+    let is_safe = |c: char| c.is_alphanumeric() || " ._-".contains(c);
+    let safe: String = name
+        .chars()
+        .map(|c| if is_safe(c) { c } else { '_' })
+        .collect();
+    let safe = safe.trim_end_matches(['.', ' ']);
+    let count = safe.chars().count();
+    let mut short = safe.to_owned();
+    if count > MAX {
+        let extension = safe.rfind('.').map_or("", |dot| &safe[dot..]);
+        let extension = if extension.chars().count() > MAX_EXTENSION {
+            ""
+        } else {
+            extension
+        };
+        short = safe
+            .chars()
+            .take(MAX - extension.chars().count())
+            .chain(extension.chars())
+            .collect();
+        short.truncate(short.trim_end_matches(['.', ' ']).len());
+    }
+    if local_name(&short).is_some() {
+        short
+    } else {
+        format!("_{short}")
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn nama_salinan_selalu_aman_dan_ekstensinya_tetap() {
+        for (name, expected) in [
+            ("nginx.conf", "nginx.conf"),
+            (".env", ".env"),
+            ("a b.log", "a b.log"),
+            ("a:b\"c|d.yml", "a_b_c_d.yml"),
+            ("..", "_"),
+            ("", "_"),
+            ("nul.txt", "_nul.txt"),
+            ("foto\u{202e}gpj.exe", "foto_gpj.exe"),
+            ("a.exe. ", "a.exe"),
+        ] {
+            assert_eq!(copy_name(name), expected, "{name:?}");
+        }
+        let long = copy_name(&format!("{}.conf", "é".repeat(250)));
+        assert!(long.ends_with("é.conf") && long.chars().count() == 100);
+        assert_eq!(copy_name(&format!("a.{}", "b".repeat(200))).len(), 100);
+    }
+
     use super::*;
 
     #[test]

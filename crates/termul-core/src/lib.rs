@@ -1,6 +1,8 @@
 //! Dasar yang dipakai semua crate TermUL. Tidak bergantung pada Tauri maupun crate TermUL lain.
 
+pub mod bookmarks;
 pub mod config;
+pub mod editors;
 pub mod files;
 pub mod image;
 pub mod paths;

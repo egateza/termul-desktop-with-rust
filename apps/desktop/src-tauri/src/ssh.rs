@@ -24,6 +24,7 @@ use tokio::task::spawn_blocking;
 use tokio::time::{Instant, timeout_at};
 use uuid::Uuid;
 
+use crate::edits::Edits;
 use crate::prompts::NativePrompter;
 use crate::sftp::Files;
 use crate::vault::{Found, SecretKind, Vault, VaultPrompter, label};
@@ -235,9 +236,22 @@ impl Sessions {
     }
 
     pub fn files(&self, id: u32) -> Result<Arc<Files>, String> {
+        Ok(self.tab(id)?.1)
+    }
+
+    pub fn tab(&self, id: u32) -> Result<(Uuid, Arc<Files>), String> {
         let tabs = self.lock();
         let tab = tabs.get(&id).ok_or("Tab tidak ditemukan")?;
-        Ok(Arc::clone(&tab.files))
+        Ok((tab.host, Arc::clone(&tab.files)))
+    }
+
+    /// Tab mana pun yang sedang tersambung ke `address` lewat profil `host`.
+    pub fn online(&self, host: Uuid, address: &str) -> Option<Arc<Files>> {
+        let tabs = self.lock();
+        let online = tabs
+            .values()
+            .find(|tab| tab.host == host && tab.files.is_online(address));
+        online.map(|tab| Arc::clone(&tab.files))
     }
 
     fn send(&self, id: u32, input: Input) -> Result<(), String> {
@@ -414,10 +428,17 @@ pub fn ssh_ack(sessions: State<'_, Sessions>, id: u32, bytes: usize) {
 }
 
 #[tauri::command]
-pub fn ssh_close(sessions: State<'_, Sessions>, id: u32) {
-    if let Some(tab) = sessions.lock().remove(&id) {
-        // Task yang sedang menunggu UI harus ikut berhenti.
-        tab.screen.credit.close();
+pub fn ssh_close(sessions: State<'_, Sessions>, edits: State<'_, Edits>, id: u32) {
+    let mut tabs = sessions.lock();
+    let Some(tab) = tabs.remove(&id) else {
+        return;
+    };
+    // Task yang sedang menunggu UI harus ikut berhenti.
+    tab.screen.credit.close();
+    let host = tab.host;
+    if !tabs.values().any(|other| other.host == host) {
+        let edits = edits.inner().clone();
+        tauri::async_runtime::spawn(async move { edits.host_closed(host).await });
     }
 }
 

@@ -56,6 +56,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "sftp_delete",
         "sftp_change",
         "sftp_cancel",
+        "edit_open",
+        "edit_list",
+        "edit_act",
+        "editor_list",
+        "editor_pick_program",
+        "editor_save",
+        "bookmark_list",
+        "bookmark_save",
+        "file_icon",
+        "open_with_list",
+        "open_with_icon",
+        "program_defaults",
+        "program_default_remove",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))?;
     Ok(())

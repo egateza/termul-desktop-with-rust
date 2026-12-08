@@ -494,6 +494,142 @@ export function changeFiles(tab: number, change: FileChange): Promise<void> {
   return invoke("sftp_change", { id: tab, change });
 }
 
+/** `auto`: gambar, dokumen, dan sejenisnya dilihat; file teks diedit. */
+export type OpenHow = "auto" | "edit" | "view";
+/** `readOnly`: diminta untuk diedit, tetapi user yang login tidak bisa menyimpannya. */
+export type Opened = "edit" | "view" | "readOnly";
+
+/** Membuka file server di aplikasi lokal yang dipilih Rust. `null` kalau dibatalkan lewat `cancelTransfer`. */
+/** Dari "Buka dengan": program dari `listOpenWith`, atau program lain yang dipilih di dialog native. */
+export type OpenWithChoice = { kind: "program"; id: string } | { kind: "editor"; name: string } | { kind: "other" };
+
+export function openRemoteFile(
+  tab: number,
+  transfer: number,
+  path: string,
+  how: OpenHow,
+  onProgress: (progress: TransferProgress) => void,
+  choice?: { with: OpenWithChoice; always: boolean },
+): Promise<Opened | null> {
+  return invoke("edit_open", {
+    id: tab,
+    transfer,
+    path,
+    how,
+    with: choice?.with ?? null,
+    always: choice?.always ?? false,
+    onProgress: new Channel<TransferProgress>(onProgress),
+  });
+}
+
+export interface OpenWithList {
+  programs: { id: string; label: string }[];
+  /** Nama editor dari daftar user. */
+  editors: string[];
+  /** Id program yang dipilih untuk jenis ini. */
+  chosen: string | null;
+  /** Windows tidak merekomendasikan apa pun untuk jenis ini, jadi daftarnya untuk file teks. */
+  textEditors: boolean;
+}
+
+/** Program yang direkomendasikan Windows untuk ekstensi ini, tanpa penjalan script. */
+export function listOpenWith(extension: string): Promise<OpenWithList> {
+  return invoke("open_with_list", { extension });
+}
+
+/** PNG. Kosong kalau tidak ada. */
+export function loadOpenWithIcon(extension: string, id: string): Promise<ArrayBuffer> {
+  return invoke("open_with_icon", { extension, id });
+}
+
+export interface ProgramDefault {
+  extension: string;
+  label: string;
+}
+
+export function programDefaults(): Promise<ProgramDefault[]> {
+  return invoke("program_defaults");
+}
+
+export function removeProgramDefault(extension: string): Promise<ProgramDefault[]> {
+  return invoke("program_default_remove", { extension });
+}
+
+export interface EditRow {
+  id: number;
+  address: string;
+  path: string;
+  status: "editing" | "uploading" | "failed";
+  message: string | null;
+  /** Milidetik sejak 1970. */
+  uploaded: number | null;
+}
+
+export type EditEvent =
+  | { kind: "changed"; edits: EditRow[] }
+  | { kind: "uploaded"; host: string; path: string; lineEndings: boolean }
+  | { kind: "failed"; path: string; message: string };
+
+export function listEdits(onEvent: (event: EditEvent) => void): Promise<EditRow[]> {
+  return invoke("edit_list", { onEvent: new Channel<EditEvent>(onEvent) });
+}
+
+export type EditAction = "reopen" | "upload" | "viewServer" | "openFolder" | "finish";
+
+/** `finish` dengan perubahan yang belum terunggah dikonfirmasi Rust lewat dialog native. */
+export function actOnEdit(edit: number, action: EditAction): Promise<void> {
+  return invoke("edit_act", { edit, action });
+}
+
+export interface EditorEntry {
+  name: string;
+  /** Path program, dari `pickEditorProgram`. */
+  program: string;
+  /** Argumen tambahan; `{file}` diganti path file. Kosong = hanya path file. */
+  arguments: string;
+  /** Pola nama file dipisah `;`, misalnya `*.php;*.html`. `*.*` = semua. */
+  mask: string;
+}
+
+export interface EditorList {
+  editors: EditorEntry[];
+  /** Dipakai kalau daftar kosong atau tidak ada yang cocok. */
+  found: string | null;
+}
+
+export function listEditors(): Promise<EditorList> {
+  return invoke("editor_list");
+}
+
+/** Lewat dialog native. `null` kalau dibatalkan. */
+export function pickEditorProgram(): Promise<string | null> {
+  return invoke("editor_pick_program");
+}
+
+/** Program dan argumen yang baru disetujui lagi lewat dialog native sebelum disimpan. */
+export function saveEditors(editors: EditorEntry[]): Promise<EditorList> {
+  return invoke("editor_save", { editors });
+}
+
+/** PNG ikon program yang dikaitkan Windows dengan ekstensi ini. Kosong kalau tidak ada. */
+export function loadFileIcon(extension: string, openWith: Settings["openWith"]): Promise<ArrayBuffer> {
+  return invoke("file_icon", { extension, openWith });
+}
+
+export interface HostBookmarks {
+  host: string[];
+  shared: string[];
+}
+
+export function listBookmarks(host: string): Promise<HostBookmarks> {
+  return invoke("bookmark_list", { host });
+}
+
+/** Mengganti daftar milik `host`, atau daftar bersama kalau `shared`. */
+export function saveBookmarks(host: string, shared: boolean, paths: string[]): Promise<HostBookmarks> {
+  return invoke("bookmark_save", { host, shared, paths });
+}
+
 export function cancelTransfer(tab: number, transfer: number): Promise<void> {
   return invoke("sftp_cancel", { id: tab, transfer });
 }
@@ -529,6 +665,10 @@ export interface Settings {
   autoUpdateCheck: boolean;
   /** Piksel. */
   filePanelWidth: number;
+  /** `system`: program yang dikaitkan Windows; jenis file yang dijalankan Windows tetap dibuka dengan editor. */
+  openWith: "system" | "editor";
+  /** Kolom panel file selain nama; lihat `FILE_COLUMNS`. */
+  fileColumns: string[];
 }
 
 export type TerminalImageKind = "none" | "file" | "wallpaper";

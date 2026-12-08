@@ -1,5 +1,6 @@
 //! Membuka halaman web di browser bawaan OS.
 
+use std::ffi::OsStr;
 use std::io;
 
 /// Hanya `https://`, karena OS juga mau membuka file dan program lewat jalan yang sama.
@@ -11,11 +12,12 @@ pub fn open(url: &str) -> io::Result<()> {
             "alamatnya tidak diizinkan",
         ));
     }
-    launch(url)
+    launch(OsStr::new(url))
 }
 
+/// Pemanggil memastikan `target` aman: OS juga menjalankan program lewat fungsi ini.
 #[cfg(windows)]
-fn launch(url: &str) -> io::Result<()> {
+pub(crate) fn launch(target: &OsStr) -> io::Result<()> {
     use windows::Win32::Foundation::GetLastError;
     use windows::Win32::System::Com::{
         COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
@@ -24,13 +26,13 @@ fn launch(url: &str) -> io::Result<()> {
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     use windows::core::{HSTRING, w};
 
-    let url = HSTRING::from(url);
+    let target = HSTRING::from(target);
     // Sebagian browser didaftarkan lewat extension shell yang butuh apartment COM sendiri.
     let run = move || {
         // SAFETY: thread ini baru dibuat dan belum memakai COM.
         unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) }.ok()?;
         // SAFETY: semua string berakhir dengan nol dan hidup sampai panggilan selesai.
-        let code = unsafe { ShellExecuteW(None, w!("open"), &url, None, None, SW_SHOWNORMAL) };
+        let code = unsafe { ShellExecuteW(None, w!("open"), &target, None, None, SW_SHOWNORMAL) };
         // Nilai di atas 32 berarti berhasil. Kode error dibaca sebelum panggilan lain mengubahnya.
         let result = if code.0 as usize > 32 {
             Ok(())
@@ -49,9 +51,9 @@ fn launch(url: &str) -> io::Result<()> {
 }
 
 #[cfg(target_os = "macos")]
-fn launch(url: &str) -> io::Result<()> {
+pub(crate) fn launch(target: &OsStr) -> io::Result<()> {
     let status = std::process::Command::new("/usr/bin/open")
-        .arg(url)
+        .arg(target)
         .status()?;
     if status.success() {
         Ok(())
@@ -61,10 +63,10 @@ fn launch(url: &str) -> io::Result<()> {
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-fn launch(url: &str) -> io::Result<()> {
+pub(crate) fn launch(target: &OsStr) -> io::Result<()> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
-        format!("belum didukung di OS ini. Alamatnya {url}"),
+        format!("belum didukung di OS ini. Alamatnya {}", target.display()),
     ))
 }
 

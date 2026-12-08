@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use tempfile::TempDir;
 use termul_core::Secret;
+use termul_sftp::edit::{Synced, Uploaded};
 use termul_sftp::{Kind, Sftp, SftpError, Summary, UploadPlan};
 use termul_ssh::host_key::HostKeyInfo;
 use termul_ssh::{
@@ -708,4 +709,124 @@ async fn upload_menimpa_tanpa_ekstensi_posix_rename() {
         server.exec("cat a; stat -c ' %a' a; find . -name '.termul-*'"),
         "baru 600"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn edit_mengirim_perubahan_tanpa_crlf_dan_mempertahankan_mode() {
+    let server = Server::start().await;
+    server.exec(r"printf 'a=1\nb=2\n' > app.conf && chmod 640 app.conf && ln -s app.conf tautan");
+    let connection = server.connect(WITH_SFTP).await;
+    let sftp = open(&connection).await;
+    let local = server.local().join("app.conf");
+    let never = CancellationToken::new();
+    let remote = "/home/dev/tautan";
+
+    let downloaded = Synced::download(&sftp, remote, &local, &|_| {}).await;
+    let (mut synced, text) = downloaded.unwrap();
+    assert!(text);
+    let unchanged = synced.upload(&sftp, &local, remote, &never).await;
+    assert_eq!(unchanged.unwrap(), Uploaded::Unchanged);
+
+    fs::write(&local, "a=1\r\nb=3\r\n").unwrap();
+    let done = Uploaded::Done {
+        bytes: 8,
+        line_endings: true,
+    };
+    let uploaded = synced.upload(&sftp, &local, remote, &never).await;
+    assert_eq!(uploaded.unwrap(), done);
+    // Salinan lokal tidak diubah di bawah editor, dan tidak dianggap berubah lagi.
+    assert_eq!(fs::read(&local).unwrap(), b"a=1\r\nb=3\r\n");
+    let again = synced.upload(&sftp, &local, remote, &never).await;
+    assert_eq!(again.unwrap(), Uploaded::Unchanged);
+    assert_eq!(server.exec("grep -c $'\\r' app.conf || true"), "0");
+    assert_eq!(
+        server.exec("cat app.conf; stat -c %a app.conf; readlink tautan"),
+        "a=1\nb=3\n640\napp.conf"
+    );
+
+    // Menyimpan berkali-kali bukan konflik dengan upload sendiri.
+    fs::write(&local, "a=1\nb=4\n").unwrap();
+    synced.upload(&sftp, &local, remote, &never).await.unwrap();
+    let after = server.exec("tail -1 app.conf; ls -A | grep -c termul- || true");
+    assert_eq!(after, "b=4\n0");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn edit_tidak_menimpa_perubahan_orang_lain() {
+    let server = Server::start().await;
+    server.exec("echo awal > a");
+    let connection = server.connect(WITH_SFTP).await;
+    let sftp = open(&connection).await;
+    let local = server.local().join("a");
+    let never = CancellationToken::new();
+    let remote = "/home/dev/a";
+    let downloaded = Synced::download(&sftp, remote, &local, &|_| {}).await;
+    let (mut synced, _) = downloaded.unwrap();
+
+    server.exec("echo orang lain > a");
+    fs::write(&local, "saya\n").unwrap();
+    let refused = synced.upload(&sftp, &local, remote, &never).await;
+    assert!(matches!(refused, Err(SftpError::Changed(_))));
+    assert_eq!(server.exec("cat a"), "orang lain");
+
+    // Yang disetujui hanya versi yang dilihat user, bukan perubahan setelahnya.
+    let seen = sftp.version(remote).await.unwrap();
+    server.exec("echo lebih baru lagi > a");
+    synced.accept(seen);
+    let refused = synced.upload(&sftp, &local, remote, &never).await;
+    assert!(matches!(refused, Err(SftpError::Changed(_))));
+    synced.accept(sftp.version(remote).await.unwrap());
+    synced.upload(&sftp, &local, remote, &never).await.unwrap();
+    assert_eq!(server.exec("cat a"), "saya");
+
+    // Berubah selama isinya dikirim.
+    fs::write(&local, vec![b'x'; 40 * 1024 * 1024]).unwrap();
+    let container = server.container.clone();
+    let meanwhile = tokio::task::spawn_blocking(move || {
+        let script = "cd /home/dev; until ls .termul-*.tmp 2>/dev/null; do :; done; echo sela > a";
+        let args = ["exec", "-u", "dev", &container, "timeout", "20"];
+        docker(&[&args[..], &["bash", "-c", script]].concat())
+    });
+    sleep(Duration::from_secs(1)).await;
+    let refused = synced.upload(&sftp, &local, remote, &never).await;
+    meanwhile.await.unwrap();
+    assert!(matches!(refused, Err(SftpError::Changed(_))), "{refused:?}");
+    let after = server.exec("cat a; ls -A | grep -c termul- || true");
+    assert_eq!(after, "sela\n0");
+
+    server.exec("rm a");
+    fs::write(&local, "saya lagi\n").unwrap();
+    let refused = synced.upload(&sftp, &local, remote, &never).await;
+    assert!(matches!(refused, Err(SftpError::Changed(_))));
+    assert_eq!(sftp.version(remote).await.unwrap(), None);
+    synced.accept(None);
+    synced.upload(&sftp, &local, remote, &never).await.unwrap();
+    assert_eq!(server.exec("cat a"), "saya lagi");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn file_yang_tidak_bisa_diganti_diketahui_sebelum_diedit() {
+    let server = Server::start().await;
+    server.exec("touch milikku terkunci && chmod 400 terkunci && mkdir folder");
+    server.root("cd /home/dev && touch root && chmod 666 root");
+    server.root("mkdir /srv/r && touch /srv/r/a && chmod 666 /srv/r/a");
+    let connection = server.connect(WITH_SFTP).await;
+    let sftp = open(&connection).await;
+
+    sftp.require_replaceable("/home/dev/milikku").await.unwrap();
+    let check = async |path| sftp.require_replaceable(path).await.unwrap_err();
+    let error = check("/home/dev/terkunci").await;
+    assert!(matches!(error, SftpError::Denied(_)), "{error}");
+    let error = check("/home/dev/root").await;
+    assert!(matches!(error, SftpError::OwnerWouldChange(_)), "{error}");
+    let error = check("/srv/r/a").await; // Foldernya tidak bisa ditulis.
+    assert!(matches!(error, SftpError::Denied(_)), "{error}");
+    let error = check("/home/dev/folder").await;
+    assert!(matches!(error, SftpError::NotAFile(_)), "{error}");
+    let error = check("/home/dev/hilang").await;
+    assert!(matches!(error, SftpError::NotFound(_)), "{error}");
+    assert_eq!(server.exec("ls -A | grep -c termul- || true"), "0");
 }

@@ -7,6 +7,10 @@ export interface MenuItem {
   /** Shortcut yang ditampilkan di kanan. */
   keys?: string;
   danger?: boolean;
+  /** Pilihan yang bisa dinyalakan dan dimatikan. Menu tetap terbuka setelah diklik. */
+  checked?: boolean;
+  /** URL gambar pengganti ikon, misalnya ikon program. */
+  image?: string;
   run: () => void;
 }
 
@@ -16,6 +20,12 @@ interface Props {
   groups: MenuItem[][];
   /** Posisi sudut kiri atas di window. Digeser kalau tidak muat. */
   at: { x: number; y: number };
+  /** Judul kecil di atas kelompok dengan nomor yang sama. */
+  titles?: (string | undefined)[];
+  /** Ditampilkan di atas kelompok terakhir kalau kelompok lainnya kosong. */
+  empty?: string;
+  /** Keterangan di bawah semua pilihan. */
+  note?: string;
   /** Dipanggil sebelum aksinya dijalankan, jadi tempat yang tepat untuk mengembalikan fokus. */
   onClose: () => void;
 }
@@ -23,7 +33,7 @@ interface Props {
 const MARGIN = 4;
 
 /** Menu klik kanan. Memakai popover, jadi Esc dan klik di luar ditangani browser. */
-export function Menu({ label, groups, at, onClose }: Props) {
+export function Menu({ label, groups, at, titles = [], empty, note, onClose }: Props) {
   const menu = useRef<HTMLDivElement>(null);
   const { x, y } = at;
 
@@ -76,29 +86,42 @@ export function Menu({ label, groups, at, onClose }: Props) {
         }
       }}
     >
+      {empty && groups.slice(0, -1).every((items) => items.length === 0) && <p className="muted">{empty}</p>}
       {groups
-        .filter((items) => items.length > 0)
-        .map((items, index) => (
-          <div key={index} role="group">
-            {items.map(({ icon, label: text, keys, danger, run }) => (
+        .map((items, index) => ({ items, index }))
+        .filter(({ items }) => items.length > 0)
+        .map(({ items, index }) => (
+          <div key={index} role="group" aria-label={titles[index]}>
+            {titles[index] && <p className="menu-title muted">{titles[index]}</p>}
+            {items.map(({ icon, label: text, keys, danger, checked, image, run }) => (
               <button
                 key={text}
                 type="button"
-                role="menuitem"
+                role={checked === undefined ? "menuitem" : "menuitemcheckbox"}
+                aria-checked={checked}
                 tabIndex={-1}
                 className={danger ? "danger" : undefined}
                 onClick={() => {
-                  onClose();
+                  if (checked === undefined) {
+                    onClose();
+                  }
                   run();
                 }}
               >
-                <Icon name={icon} />
+                {image ? (
+                  <img className="icon" src={image} alt="" width={16} height={16} />
+                ) : checked === false ? (
+                  <span />
+                ) : (
+                  <Icon name={checked ? "check" : icon} />
+                )}
                 <span>{text}</span>
                 {keys && <kbd>{keys}</kbd>}
               </button>
             ))}
           </div>
         ))}
+      {note && <p className="menu-note muted">{note}</p>}
     </div>
   );
 }

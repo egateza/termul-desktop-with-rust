@@ -6,17 +6,18 @@
 
 use std::collections::HashMap;
 use std::mem;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::{State, WebviewWindow};
+use termul_sftp::edit::{Synced, Uploaded};
 use termul_sftp::paths::is_entry;
-use termul_sftp::{Entry, Kind, Listing, Sftp, SftpError, Summary, UploadPlan};
+use termul_sftp::{Entry, Kind, Listing, Sftp, SftpError, Summary, UploadPlan, Version};
 use termul_ssh::{Connection, SshError};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, RwLock};
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
@@ -29,12 +30,12 @@ const MAX_TRANSFERS: usize = 20;
 /// Item yang dilewati dan disebut satu per satu ke UI.
 const MAX_SKIPPED_SHOWN: usize = 100;
 const NOT_CONNECTED: &str = "Tab belum tersambung";
-const INVALID_PATH: &str = "Path di server tidak valid";
+pub const INVALID_PATH: &str = "Path di server tidak valid";
 /// Waktu untuk menghapus file sementara di server sebelum koneksinya ditutup.
 const CLEANUP_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, thiserror::Error)]
-enum FilesError {
+pub enum FilesError {
     #[error("{NOT_CONNECTED}")]
     NotConnected,
     #[error(transparent)]
@@ -59,6 +60,8 @@ pub struct Files {
     browser: Mutex<Option<Arc<Sftp>>>,
     /// Satu transfer pada satu waktu. Yang lain menunggu sesuai urutan.
     turn: Mutex<()>,
+    /// Dipegang selama file yang diedit dikirim. Tidak menunggu transfer lain, karena user baru saja menyimpannya.
+    saving: RwLock<()>,
     transfers: StdMutex<HashMap<u32, CancellationToken>>,
     closed: CancellationToken,
 }
@@ -82,7 +85,11 @@ impl Files {
     pub async fn close(&self) {
         self.closed.cancel();
         // Upload yang sedang berjalan memegang gilirannya sampai file sementaranya terhapus.
-        if timeout(CLEANUP_TIMEOUT, self.turn.lock()).await.is_err() {
+        let stopped = async {
+            drop(self.turn.lock().await);
+            drop(self.saving.write().await);
+        };
+        if timeout(CLEANUP_TIMEOUT, stopped).await.is_err() {
             log::warn!(
                 "{}: upload belum berhenti saat koneksi ditutup",
                 self.address()
@@ -90,7 +97,32 @@ impl Files {
         }
     }
 
-    fn address(&self) -> &str {
+    pub fn is_online(&self, address: &str) -> bool {
+        self.online().is_ok_and(|online| online.address == address)
+    }
+
+    /// Mengirim perubahan file yang sedang diedit.
+    pub async fn upload_edit(
+        &self,
+        synced: &mut Synced,
+        local: &Path,
+        remote: &str,
+    ) -> Result<Uploaded, FilesError> {
+        let _saving = self.saving.read().await;
+        let sftp = self.until_closed(self.worker()).await?;
+        // Tidak lewat `until_closed`: pembatalan harus sempat menghapus file sementara di server.
+        match synced.upload(&sftp, local, remote, &self.closed).await {
+            Err(SftpError::Cancelled) => Err(SshError::Disconnected.into()),
+            result => Ok(result?),
+        }
+    }
+
+    pub async fn version(&self, path: &str) -> Result<Option<Version>, FilesError> {
+        let work = self.with_browser(|sftp| async move { Ok(sftp.version(path).await?) });
+        self.until_closed(work).await
+    }
+
+    pub fn address(&self) -> &str {
         self.online.get().map_or("", |online| &online.address)
     }
 
@@ -119,7 +151,7 @@ impl Files {
 
     /// Channel sendiri untuk pekerjaan yang lama, supaya isi folder lain tetap cepat dibuka. Server yang membatasi jumlah
     /// channel memakai yang sudah ada.
-    async fn worker(&self) -> Result<Arc<Sftp>, FilesError> {
+    pub async fn worker(&self) -> Result<Arc<Sftp>, FilesError> {
         match self.open().await {
             Ok(sftp) => Ok(Arc::new(sftp)),
             Err(FilesError::Ssh(SshError::SftpRefused)) => self.browser().await,
@@ -149,7 +181,7 @@ impl Files {
         }
     }
 
-    async fn until_closed<T>(
+    pub async fn until_closed<T>(
         &self,
         work: impl Future<Output = Result<T, FilesError>>,
     ) -> Result<T, FilesError> {
@@ -200,7 +232,7 @@ impl Files {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn begin(&self, id: u32) -> Result<Transfer<'_>, String> {
+    pub fn begin(&self, id: u32) -> Result<Transfer<'_>, String> {
         self.online().map_err(|error| error.to_string())?;
         let mut transfers = self.transfers();
         if transfers.len() >= MAX_TRANSFERS || transfers.contains_key(&id) {
@@ -223,7 +255,7 @@ impl Files {
 }
 
 /// Terdaftar selama berjalan, supaya bisa dibatalkan.
-struct Transfer<'a> {
+pub struct Transfer<'a> {
     files: &'a Files,
     id: u32,
     cancelled: CancellationToken,
@@ -237,7 +269,7 @@ impl Drop for Transfer<'_> {
 
 impl Transfer<'_> {
     /// `None` kalau dibatalkan user. Men-drop `work` menghentikannya dan menghapus file sementaranya.
-    async fn run<T>(
+    pub async fn run<T>(
         &self,
         work: impl Future<Output = Result<Option<T>, FilesError>>,
     ) -> Result<Option<T>, FilesError> {
@@ -356,13 +388,13 @@ pub enum Progress {
 }
 
 /// Mengirim kemajuan ke UI, tetapi tidak lebih sering dari [`PROGRESS_INTERVAL`].
-struct Reporter {
+pub struct Reporter {
     channel: Channel<Progress>,
     sent: StdMutex<Instant>,
 }
 
 impl Reporter {
-    fn new(channel: Channel<Progress>) -> Self {
+    pub fn new(channel: Channel<Progress>) -> Self {
         let sent = StdMutex::new(Instant::now());
         Self { channel, sent }
     }
@@ -372,7 +404,7 @@ impl Reporter {
         let _ = self.channel.send(progress);
     }
 
-    fn sometimes(&self, progress: Progress) {
+    pub fn sometimes(&self, progress: Progress) {
         let mut sent = self.sent.lock().unwrap_or_else(PoisonError::into_inner);
         if sent.elapsed() >= PROGRESS_INTERVAL {
             *sent = Instant::now();
