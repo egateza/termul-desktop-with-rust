@@ -24,11 +24,14 @@ const SHOW_FALLBACK: Duration = Duration::from_secs(5);
 #[serde(tag = "kind", content = "value", rename_all = "camelCase")]
 pub enum WindowUiEvent {
     Maximized(bool),
+    /// Hanya Windows, dari Snap Layouts.
+    #[cfg_attr(not(windows), allow(dead_code))]
     MaxButton(MaxButtonLook),
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(not(windows), allow(dead_code))]
 pub enum MaxButtonLook {
     Normal,
     Hover,
