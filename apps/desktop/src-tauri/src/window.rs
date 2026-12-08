@@ -1,4 +1,4 @@
-//! Window utama: tombol title bar, Snap Layouts, dan efek latar. Prototipe Fase 0.
+//! Window utama: tombol title bar, Snap Layouts, dan efek latar.
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -114,7 +114,7 @@ fn attach_snap(window: &WebviewWindow, channel: UiChannel) -> Option<SnapButton>
     });
     // Tanpa Snap, tombol maximize tetap berfungsi sebagai tombol biasa di webview.
     attached
-        .inspect_err(|error| eprintln!("Snap Layouts tidak terpasang: {error}"))
+        .inspect_err(|error| log::warn!("Snap Layouts tidak terpasang: {error}"))
         .ok()
 }
 
@@ -170,7 +170,7 @@ pub fn window_max_button_bounds(ui: State<'_, WindowUi>, x: i32, y: i32, width: 
             height,
         };
         if let Err(error) = snap.set_bounds(bounds) {
-            eprintln!("Area Snap Layouts gagal dipindah: {error}");
+            log::warn!("Area Snap Layouts gagal dipindah: {error}");
         }
     }
 }
@@ -218,7 +218,7 @@ fn enable_blur(window: &WebviewWindow) -> tauri::Result<()> {
     // Lewat antrean yang sama dengan set_effects, supaya pelepasan efek lama tidak menimpa blur ini.
     window.run_on_main_thread(move || {
         if let Err(error) = blur::set_blur(hwnd, true) {
-            eprintln!("Blur tidak menyala: {error}");
+            log::warn!("Blur tidak menyala: {error}");
         }
     })
 }

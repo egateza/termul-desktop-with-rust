@@ -112,15 +112,58 @@ export function duplicateTheme(
   return invoke("theme_duplicate", { id });
 }
 
-export type SshAuth = { kind: "key"; path: string } | { kind: "password" } | { kind: "defaultKeys" };
-
-/** Tanpa secret: password dan passphrase diminta Rust lewat dialog native. */
-export interface SshTarget {
+/** Profil host tanpa secret: password dan passphrase diminta Rust lewat dialog native. */
+export interface HostInput {
+  name: string;
+  /** Path seperti `Produksi/Backend`. */
+  group: string;
   host: string;
   port: number;
   username: string;
-  auth: SshAuth;
-  jump: SshTarget | null;
+  /** `AGENT` = key default di ~/.ssh, lalu password. */
+  authMethod: "KEY" | "AGENT" | "PASSWORD";
+  privateKeyPath: string | null;
+  jumpHostId: string | null;
+  environment: "PROD" | "STAGING" | "DEV" | "NONE";
+  initialDirectory: string | null;
+  notes: string | null;
+  /** `null` = mengikuti environment. */
+  sensitive: boolean | null;
+}
+
+export interface Host extends HostInput {
+  id: string;
+  /** Keputusan akhir dari `sensitive` dan `environment`. */
+  guarded: boolean;
+}
+
+export interface HostGroup {
+  name: string;
+  hosts: Host[];
+}
+
+export interface ImportResult {
+  groups: HostGroup[];
+  hosts: { added: number; existing: number; skipped: { name: string; reason: string }[] };
+  keysAdded: number;
+  keysSkipped: number;
+}
+
+export function listHosts(): Promise<HostGroup[]> {
+  return invoke("host_list");
+}
+
+/** Tanpa `id` berarti host baru. */
+export function saveHost(host: HostInput | Host): Promise<HostGroup[]> {
+  return invoke("host_save", { host });
+}
+
+export function deleteHost(id: string): Promise<HostGroup[]> {
+  return invoke("host_delete", { id });
+}
+
+export function importHosts(): Promise<ImportResult> {
+  return invoke("host_import");
 }
 
 export interface TerminalSize {
@@ -128,9 +171,15 @@ export interface TerminalSize {
   rows: number;
 }
 
-/** Yang ada di belakang satu terminal. */
+export type TabState = "connected" | "ended";
+
 export interface TerminalSession {
-  open(size: TerminalSize, onOutput: (data: ArrayBuffer) => void): Promise<void>;
+  /** Dipanggil lagi untuk menyambung ulang setelah `ended`. */
+  open(
+    size: TerminalSize,
+    onOutput: (data: ArrayBuffer) => void,
+    onState: (state: TabState) => void,
+  ): Promise<void>;
   input(data: string): Promise<void>;
   resize(size: TerminalSize): Promise<void>;
   /** Memberi tahu Rust bahwa output sebanyak ini sudah diproses. */
@@ -138,30 +187,19 @@ export interface TerminalSession {
   close(): Promise<void>;
 }
 
-export function sshSession(id: number, target: SshTarget): TerminalSession {
+export function sshSession(id: number, host: string): TerminalSession {
   return {
-    open: (size, onOutput) =>
-      invoke("ssh_open", { id, target, ...size, onOutput: new Channel<ArrayBuffer>(onOutput) }),
+    open: (size, onOutput, onState) =>
+      invoke("ssh_open", {
+        id,
+        host,
+        ...size,
+        onOutput: new Channel<ArrayBuffer>(onOutput),
+        onState: new Channel<TabState>(onState),
+      }),
     input: (data) => invoke("ssh_input", { id, data }),
     resize: (size) => invoke("ssh_resize", { id, ...size }),
     ack: (bytes) => invoke("ssh_ack", { id, bytes }),
     close: () => invoke("ssh_close", { id }),
   };
-}
-
-// Generator output deras, dibuang setelah M2.
-
-export function stressSession(id: number): TerminalSession {
-  return {
-    open: (_size, onOutput) =>
-      invoke("stress_open", { id, onOutput: new Channel<ArrayBuffer>(onOutput) }),
-    input: (data) => invoke("stress_input", { id, data }),
-    resize: () => Promise.resolve(),
-    ack: (bytes) => invoke("stress_ack", { id, bytes }),
-    close: () => invoke("stress_close", { id }),
-  };
-}
-
-export function stressFlood(id: number): Promise<void> {
-  return invoke("stress_flood", { id });
 }

@@ -12,15 +12,14 @@
     "allow-theme-state",
     "allow-theme-select",
     "allow-theme-duplicate",
+    "allow-host-list",
+    "allow-host-save",
+    "allow-host-delete",
+    "allow-host-import",
     "allow-ssh-open",
     "allow-ssh-input",
     "allow-ssh-resize",
     "allow-ssh-ack",
-    "allow-ssh-close",
-    "allow-stress-open",
-    "allow-stress-close",
-    "allow-stress-flood",
-    "allow-stress-ack",
-    "allow-stress-input"
+    "allow-ssh-close"
   ]
 }

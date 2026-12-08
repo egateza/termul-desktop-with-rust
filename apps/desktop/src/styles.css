@@ -87,7 +87,8 @@ body {
 
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
   color: inherit;
 }
@@ -182,15 +183,9 @@ input[type="range"] {
   border-radius: var(--radius);
 }
 
-.tab button,
-.add {
+.tab button {
   height: 100%;
   padding: 0 8px;
-}
-
-.add {
-  height: calc(var(--titlebar-height) - 10px);
-  border-radius: var(--radius);
 }
 
 .tab.active {
@@ -198,8 +193,7 @@ input[type="range"] {
   background: var(--selection);
 }
 
-.tab:not(.active):hover,
-.add:hover {
+.tab:not(.active):hover {
   background: var(--hover);
 }
 
@@ -259,10 +253,6 @@ input[type="range"] {
   border-bottom-color: var(--selection);
 }
 
-:root[data-tabs="folder"] .add {
-  margin-bottom: 4px;
-}
-
 /* Pekat seperti tab aktifnya, supaya keduanya menyatu. */
 :root[data-tabs="folder"] .toolbar {
   color: var(--on-selection);
@@ -290,30 +280,197 @@ footer {
   border-top: var(--border-width) solid var(--border);
 }
 
-/* Form SSH uji, diganti panel host di M3 */
+footer .dismiss {
+  margin-left: auto;
+}
 
-.ssh-form {
+/* Panel host */
+
+.workspace {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.hosts {
+  display: flex;
   flex: none;
-  padding: 10px 12px;
-  border-bottom: var(--border-width) solid var(--border);
+  flex-direction: column;
+  width: 260px;
+  border-right: var(--border-width) solid var(--border);
+  background: var(--chrome);
+}
+
+.hosts form,
+.hosts-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  padding: 10px;
+}
+
+.hosts form .field {
+  flex: 1;
+  min-width: 0;
+}
+
+.hosts-actions .button {
+  flex: 1;
+  white-space: nowrap;
+}
+
+.host-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 6px;
+}
+
+.host-list p {
+  padding: 0 6px;
+}
+
+.host-list h2 {
+  margin: 10px 6px 4px;
+  font-size: 0.85em;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--foreground) 75%, var(--background));
+}
+
+.host-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.host-list li {
+  display: flex;
+  border-radius: var(--radius);
+}
+
+.host-list li:hover,
+.host-list li:focus-within {
+  background: var(--hover);
+}
+
+.host,
+.host-edit {
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+}
+
+.host {
+  display: grid;
+  flex: 1;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  min-width: 0;
+  padding: 6px;
+  text-align: left;
+}
+
+.host-name,
+.host-address {
+  grid-column: 2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.host-name {
+  font-weight: var(--weight);
+}
+
+.host-address {
+  font-size: 0.85em;
+  color: color-mix(in srgb, var(--foreground) 75%, var(--background));
+}
+
+.host-edit {
+  opacity: 0%;
+}
+
+li:hover .host-edit,
+.host-edit:focus-visible {
+  opacity: 100%;
+}
+
+.environment {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--foreground) 30%, transparent);
+}
+
+.environment[data-environment="PROD"] {
+  background: #e5484d;
+}
+
+.environment[data-environment="STAGING"] {
+  background: #f5a524;
+}
+
+.environment[data-environment="DEV"] {
+  background: #30a46c;
+}
+
+.tab .environment[data-environment="NONE"] {
+  display: none;
+}
+
+/* Form host */
+
+.host-form {
+  width: min(620px, calc(100vw - 48px));
+  padding: 20px;
+  color: var(--foreground);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius);
   background: var(--background);
 }
 
-.ssh-form div {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: 8px var(--gap);
-  margin-bottom: 10px;
+.host-form::backdrop {
+  background: rgb(0 0 0 / 45%);
 }
 
-.ssh-form label:not(.check) {
+.host-form h1 {
+  margin: 0 0 14px;
+  font-size: 1.25em;
+}
+
+.host-form [role="alert"] {
+  color: var(--danger-text);
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px var(--gap);
+}
+
+.form-grid label {
   display: grid;
   gap: 4px;
 }
 
-.ssh-form input[name="port"] {
-  width: 90px;
+.form-grid .wide {
+  grid-column: 1 / -1;
+}
+
+.form-grid .field {
+  width: 100%;
+}
+
+.form-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.form-actions .cancel {
+  margin-left: auto;
 }
 
 .toolbar label {
@@ -419,7 +576,14 @@ footer .notice {
   border-color: var(--accent);
 }
 
-input.field {
+textarea.field {
+  height: auto;
+  padding-block: 6px;
+  resize: vertical;
+}
+
+input.field,
+textarea.field {
   padding-right: var(--control-padding);
   background: var(--surface);
 }
@@ -442,7 +606,7 @@ input.field {
 main {
   position: relative;
   flex: 1;
-  min-height: 0;
+  min-width: 0;
   background: color-mix(in srgb, var(--terminal-background) var(--terminal-opacity), transparent);
 }
 
@@ -454,6 +618,18 @@ main {
 .terminal-host {
   width: 100%;
   height: 100%;
+}
+
+.reconnect {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+}
+
+.empty {
+  margin: 0;
+  padding: 40px;
+  text-align: center;
 }
 
 /* Sisa CSS xterm.js 5: di versi 6 elemen ini kosong, tetapi masih berlatar hitam dan punya scrollbar sendiri. */

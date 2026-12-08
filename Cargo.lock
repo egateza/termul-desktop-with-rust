@@ -4356,23 +4356,27 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
- "zeroize",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]
 name = "termul-desktop"
 version = "0.1.0"
 dependencies = [
+ "log",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
+ "tempfile",
  "termul-core",
  "termul-platform",
  "termul-ssh",
  "termul-vault",
+ "time",
  "tokio",
+ "uuid",
 ]
 
 [[package]]

@@ -10,16 +10,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "theme_state",
         "theme_select",
         "theme_duplicate",
+        "host_list",
+        "host_save",
+        "host_delete",
+        "host_import",
         "ssh_open",
         "ssh_input",
         "ssh_resize",
         "ssh_ack",
         "ssh_close",
-        "stress_open",
-        "stress_close",
-        "stress_flood",
-        "stress_ack",
-        "stress_input",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))?;
     Ok(())

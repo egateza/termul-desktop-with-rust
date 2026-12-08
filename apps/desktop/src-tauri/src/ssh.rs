@@ -3,19 +3,23 @@
 //! Status dan error ditulis ke terminal, supaya urutannya dengan output server selalu benar.
 
 use std::collections::HashMap;
+use std::env;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use serde::Deserialize;
+use log::Level;
+use serde::Serialize;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{State, WebviewWindow};
-use termul_core::AppPaths;
+use termul_core::profile::{self, HostProfile, ProfileError, ProfileStore, Profiles};
 use termul_ssh::{
     AuthMethod, KnownHosts, PtySize, ShellEvent, ShellInput, ShellOutput, SshError, Target, connect,
 };
 use tokio::sync::{Semaphore, mpsc};
+use tokio::task::spawn_blocking;
 use tokio::time::{Instant, timeout_at};
+use uuid::Uuid;
 
 use crate::prompts::NativePrompter;
 
@@ -28,56 +32,55 @@ const MAX_QUEUED_INPUT: usize = 256;
 const MAX_TABS: usize = 32;
 const MAX_PTY_SIDE: u32 = 2000;
 
-#[derive(Debug, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum AuthInput {
-    Key { path: PathBuf },
-    Password,
-    DefaultKeys,
+/// Mengembalikan mode yang bisa ditinggalkan program seperti `vim` saat koneksi putus: layar alternatif, mouse, bracketed
+/// paste, lalu soft reset. Sengaja `?1047`, karena `?1049` juga memindahkan kursor.
+const RESET_MODES: &[u8] = b"\x1b[?1047l\x1b[?1000;1002;1003;1004;1006;2004l\x1b[!p\r\n";
+
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TabState {
+    Connected,
+    Ended,
 }
 
-#[derive(Debug, Deserialize)]
-pub struct TargetInput {
-    host: String,
-    port: u16,
-    username: String,
-    auth: AuthInput,
-    jump: Option<Box<Self>>,
-}
-
-impl TargetInput {
-    fn into_target(self) -> Result<Target, String> {
-        let invalid = |text: &str| {
-            text.is_empty() || text.contains(|c: char| c.is_whitespace() || c.is_control())
-        };
-        if invalid(&self.host) {
-            return Err("Host belum diisi atau berisi spasi".to_owned());
-        }
-        if invalid(&self.username) {
-            return Err("Username belum diisi atau berisi spasi".to_owned());
-        }
-        if self.port == 0 {
-            return Err("Port harus 1–65535".to_owned());
-        }
-        let auth = match self.auth {
-            AuthInput::Key { path } if path.as_os_str().is_empty() => {
-                return Err("File private key belum diisi".to_owned());
-            }
-            AuthInput::Key { path } => AuthMethod::Key(path),
-            AuthInput::Password => AuthMethod::Password,
-            AuthInput::DefaultKeys => AuthMethod::DefaultKeys,
-        };
-        Ok(Target {
-            host: self.host,
-            port: self.port,
-            username: self.username,
-            auth,
-            jump: match self.jump {
-                Some(jump) => Some(Box::new(jump.into_target()?)),
-                None => None,
-            },
-        })
+/// Tujuan dan folder awal dari daftar host. Webview hanya menyebut id-nya.
+fn resolve(profiles: &Profiles, host: Uuid) -> Result<(Target, Option<String>), ProfileError> {
+    let route = profiles.route(host)?;
+    let directory = route[0].initial_directory.clone();
+    let mut jump = None;
+    for profile in route[1..].iter().rev() {
+        jump = Some(Box::new(to_target(profile, jump)?));
     }
+    Ok((to_target(route[0], jump)?, directory))
+}
+
+fn to_target(profile: &HostProfile, jump: Option<Box<Target>>) -> Result<Target, ProfileError> {
+    let auth = match (profile.auth_method, &profile.private_key_path) {
+        (profile::AuthMethod::Key, Some(path)) => AuthMethod::Key(expand_home(path)),
+        (profile::AuthMethod::Key, None) => return Err(ProfileError::Missing("File private key")),
+        (profile::AuthMethod::Agent, _) => AuthMethod::DefaultKeys,
+        (profile::AuthMethod::Password, _) => AuthMethod::Password,
+    };
+    Ok(Target {
+        host: profile.host.clone(),
+        port: profile.port,
+        username: profile.username.clone(),
+        auth,
+        jump,
+    })
+}
+
+fn expand_home(path: &str) -> PathBuf {
+    let relative = path.strip_prefix("~/").or_else(|| path.strip_prefix("~\\"));
+    match (relative, env::home_dir()) {
+        (Some(relative), Some(home)) => home.join(relative),
+        _ => path.into(),
+    }
+}
+
+/// Kutip tunggal POSIX, supaya isi path tidak pernah dibaca sebagai perintah.
+fn change_directory(path: &str) -> Vec<u8> {
+    format!("cd '{}'\r", path.replace('\'', r"'\''")).into_bytes()
 }
 
 enum Input {
@@ -129,15 +132,17 @@ struct Tab {
 
 pub struct Sessions {
     tabs: Mutex<HashMap<u32, Tab>>,
+    profiles: Arc<ProfileStore>,
     known_hosts: Arc<KnownHosts>,
     prompter: NativePrompter,
 }
 
 impl Sessions {
-    pub fn new(paths: &AppPaths) -> Self {
+    pub fn new(profiles: Arc<ProfileStore>, known_hosts: Arc<KnownHosts>) -> Self {
         Self {
             tabs: Mutex::default(),
-            known_hosts: Arc::new(KnownHosts::new(paths.known_hosts_file())),
+            profiles,
+            known_hosts,
             prompter: NativePrompter::default(),
         }
     }
@@ -166,17 +171,19 @@ fn pty_size(columns: u32, rows: u32) -> PtySize {
     }
 }
 
+/// Membuka koneksi untuk sebuah tab. Dipanggil lagi dengan id yang sama untuk menyambung ulang.
 #[tauri::command]
+#[expect(clippy::too_many_arguments, reason = "argumen command Tauri")]
 pub fn ssh_open(
     window: WebviewWindow,
     sessions: State<'_, Sessions>,
     id: u32,
-    target: TargetInput,
+    host: Uuid,
     columns: u32,
     rows: u32,
     on_output: Channel<InvokeResponseBody>,
+    on_state: Channel<TabState>,
 ) -> Result<(), String> {
-    let target = target.into_target()?;
     let (sender, receiver) = mpsc::channel(MAX_QUEUED_INPUT);
     let screen = Arc::new(Screen::new(on_output));
     {
@@ -188,24 +195,41 @@ pub fn ssh_open(
             input: sender,
             screen: Arc::clone(&screen),
         };
-        tabs.insert(id, tab);
+        if let Some(previous) = tabs.insert(id, tab) {
+            previous.screen.credit.close();
+        }
     }
+    let profiles = Arc::clone(&sessions.profiles);
     let known_hosts = Arc::clone(&sessions.known_hosts);
     let prompter = sessions.prompter.for_window(&window);
     tauri::async_runtime::spawn(async move {
-        let session = Session {
-            target,
-            size: pty_size(columns, rows),
-            screen: &screen,
+        let loaded = spawn_blocking(move || resolve(&profiles.load()?, host)).await;
+        let (color, text) = match loaded {
+            Ok(Ok((target, directory))) => {
+                let address = target.address();
+                let session = Session {
+                    target,
+                    directory,
+                    size: pty_size(columns, rows),
+                    screen: &screen,
+                    state: &on_state,
+                };
+                let (level, color, text) =
+                    match session.run(receiver, &known_hosts, &prompter).await {
+                        Ok(None) => (Level::Info, 36, "Koneksi ditutup".to_owned()),
+                        Ok(Some(code)) => (Level::Info, 36, format!("Shell selesai ({code})")),
+                        Err(error) => (Level::Warn, 31, error.to_string()),
+                    };
+                log::log!(level, "{address}: {text}");
+                (color, text)
+            }
+            Ok(Err(error)) => (31, error.to_string()),
+            Err(_) => (31, "Daftar host gagal dibaca".to_owned()),
         };
-        let (color, text) = match session.run(receiver, &known_hosts, &prompter).await {
-            Ok(None) => (36, "Koneksi ditutup".to_owned()),
-            Ok(Some(code)) => (36, format!("Shell selesai ({code})")),
-            Err(error) => (31, error.to_string()),
-        };
-        // Output terakhir server bisa berhenti di tengah baris.
-        screen.print(b"\r\n".to_vec()).await;
+        screen.print(RESET_MODES.to_vec()).await;
         screen.note(color, &text).await;
+        // Gagal hanya kalau webview sudah ditutup.
+        let _ = on_state.send(TabState::Ended);
     });
     Ok(())
 }
@@ -244,8 +268,10 @@ pub fn ssh_close(sessions: State<'_, Sessions>, id: u32) {
 
 struct Session<'a> {
     target: Target,
+    directory: Option<String>,
     size: PtySize,
     screen: &'a Screen,
+    state: &'a Channel<TabState>,
 }
 
 impl Session<'_> {
@@ -260,6 +286,7 @@ impl Session<'_> {
         self.screen
             .note(36, &format!("Menyambung ke {address}..."))
             .await;
+        log::info!("{address}: menyambung");
 
         let target = self.target.clone();
         let connection = tokio::select! {
@@ -267,6 +294,11 @@ impl Session<'_> {
             () = self.wait_for_close(&mut input) => return Err(SshError::Cancelled),
         };
         let (mut output, shell_input) = connection.open_shell(self.size).await?;
+        log::info!("{address}: tersambung");
+        let _ = self.state.send(TabState::Connected);
+        if let Some(directory) = &self.directory {
+            shell_input.write(change_directory(directory)).await?;
+        }
 
         // Keduanya berjalan bersamaan: server yang tidak membaca input tidak boleh menahan output.
         let exit = tokio::select! {
@@ -333,33 +365,50 @@ mod tests {
 
     use super::*;
 
-    fn target(json: &str) -> Result<Target, String> {
-        serde_json::from_str::<TargetInput>(json)
-            .unwrap()
-            .into_target()
+    const DB: Uuid = Uuid::from_u128(1);
+    const BASTION: Uuid = Uuid::from_u128(2);
+
+    fn profiles(db: serde_json::Value) -> Profiles {
+        let mut profiles = Profiles::default();
+        let bastion = serde_json::json!({
+            "id": BASTION, "name": "bastion", "host": "bastion", "port": 2222, "username": "dev"
+        });
+        for profile in [bastion, db] {
+            let profile = serde_json::from_value(profile).unwrap();
+            profiles.save(profile).unwrap();
+        }
+        profiles
     }
 
     #[test]
-    fn target_dari_ui_diperiksa_termasuk_jump_host() {
-        let valid = target(
-            r#"{"host":"db","port":22,"username":"dev","auth":{"kind":"key","path":"k"},
-                "jump":{"host":"bastion","port":2222,"username":"dev","auth":{"kind":"defaultKeys"}}}"#,
-        )
-        .unwrap();
-        assert_eq!(valid.auth, AuthMethod::Key("k".into()));
-        assert_eq!(valid.jump.unwrap().address(), "dev@bastion:2222");
+    fn tujuan_diambil_dari_profil_termasuk_jump_host() {
+        let profiles = profiles(serde_json::json!({
+            "id": DB, "name": "db", "host": "db", "port": 22, "username": "dev", "authMethod": "KEY",
+            "privateKeyPath": "~/.ssh/uji", "jumpHostId": BASTION, "initialDirectory": "/srv"
+        }));
 
-        for json in [
-            r#"{"host":"","port":22,"username":"dev","auth":{"kind":"password"}}"#,
-            r#"{"host":"a b","port":22,"username":"dev","auth":{"kind":"password"}}"#,
-            r#"{"host":"a","port":0,"username":"dev","auth":{"kind":"password"}}"#,
-            r#"{"host":"a","port":22,"username":"d\u001b","auth":{"kind":"password"}}"#,
-            r#"{"host":"a","port":22,"username":"dev","auth":{"kind":"key","path":""}}"#,
-            r#"{"host":"a","port":22,"username":"dev","auth":{"kind":"password"},
-                "jump":{"host":"","port":22,"username":"dev","auth":{"kind":"password"}}}"#,
-        ] {
-            assert!(target(json).is_err(), "{json}");
-        }
+        let (target, directory) = resolve(&profiles, DB).unwrap();
+
+        assert_eq!(target.address(), "dev@db");
+        let key = env::home_dir().unwrap().join(".ssh/uji");
+        assert_eq!(target.auth, AuthMethod::Key(key));
+        let jump = target.jump.unwrap();
+        assert_eq!(jump.address(), "dev@bastion:2222");
+        assert_eq!(jump.auth, AuthMethod::DefaultKeys);
+        assert_eq!(directory.as_deref(), Some("/srv"));
+        assert!(resolve(&profiles, Uuid::from_u128(9)).is_err());
+    }
+
+    #[test]
+    fn folder_awal_tidak_bisa_menjadi_perintah() {
+        assert_eq!(
+            change_directory("/srv/a'; reboot; '$(id)"),
+            br"cd '/srv/a'\''; reboot; '\''$(id)'"
+                .iter()
+                .chain(b"\r")
+                .copied()
+                .collect::<Vec<_>>()
+        );
     }
 
     #[test]

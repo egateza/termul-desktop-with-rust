@@ -42,7 +42,7 @@ impl NativePrompter {
         match answer.await {
             Ok(Ok(answer)) => answer,
             Ok(Err(error)) => {
-                eprintln!("{error}");
+                log::warn!("{error}");
                 T::default()
             }
             Err(_) => T::default(),
