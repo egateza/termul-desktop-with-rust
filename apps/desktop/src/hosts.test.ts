@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  foldKey,
   freeName,
   hostsIn,
   matches,
@@ -8,6 +9,7 @@ import {
   select,
   shifted,
   sshCommand,
+  toggleFold,
 } from "./hosts";
 import type { Host, HostList } from "./ipc";
 
@@ -132,4 +134,10 @@ describe("perintah ssh", () => {
     const b = host("b", { jumpHostId: "a" });
     expect(sshCommand(a, [a, b])).toContain("-J ");
   });
+});
+
+it("grup yang ditutup tersimpan tanpa duplikat dan terurut", () => {
+  const closed = toggleFold(toggleFold([], foldKey("Produksi")), foldKey("Dev"));
+  expect(closed).toEqual(["group:Dev", "group:Produksi"]);
+  expect(toggleFold(closed, foldKey("Produksi"))).toEqual(["group:Dev"]);
 });

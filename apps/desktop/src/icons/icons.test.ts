@@ -16,9 +16,17 @@ test("warna paket flat terisi semua", () => {
   }
 });
 
-test("paket garis tidak menulis warna sendiri, supaya ikut warna teks dan tema", () => {
-  for (const body of iconBodies(line).values()) {
-    expect(body).not.toMatch(/(fill|stroke)="[^"]/);
-    expect(body).not.toMatch(/<(script|foreignObject)|on\w+=|href/i);
+// Beberapa ikon di paket garis sengaja berwarna tetap, misalnya "strike". Yang dipakai UI harus ikut warna teks dan tema.
+test("ikon garis yang dipakai UI tidak menulis warna sendiri", () => {
+  const bodies = iconBodies(line);
+  for (const name of ICON_NAMES) {
+    expect(bodies.get(name), name).not.toMatch(/(fill|stroke)="[^"]/);
+  }
+});
+
+// Isinya dipasang lewat innerHTML.
+test.each([line, flat])("paket $name hanya berisi bentuk SVG", (pack) => {
+  for (const [name, body] of iconBodies(pack)) {
+    expect(body, name).not.toMatch(/<(script|foreignObject|image|use|style)|on\w+=|href|url\(/i);
   }
 });

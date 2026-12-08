@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMessages } from "./i18n";
 import { Icon } from "./icons";
+import { useShortcut, withKey } from "./ShortcutsContext";
 import {
   discardDraft,
   draftSecret,
@@ -56,11 +57,14 @@ export function HostSecrets({ host, draft, onDraft, onError }: Props) {
     }
   };
 
+  const sudoKey = useShortcut("injectSudo");
+  const rootKey = useShortcut("injectRoot");
   return (
     <fieldset className="secrets wide">
       <legend>{t.secrets.title}</legend>
       {KINDS.map((kind) => {
-        const label = t.secrets.kinds[kind];
+        const combo = kind === "sudo" ? sudoKey : kind === "root" ? rootKey : "";
+        const label = withKey(t.secrets.kinds[kind], combo);
         const exists = filled.includes(kind);
         return (
           <div key={kind} data-kind={kind}>

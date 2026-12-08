@@ -9,20 +9,12 @@ import type { SessionNotice, Settings, TabState, TerminalSession } from "./ipc";
 import { PasteDialog } from "./PasteDialog";
 import { runsImmediately } from "./paste";
 import { SearchBar } from "./SearchBar";
+import { actionFor, type Action, comboOf } from "./shortcuts";
+import { terminalFontFamily } from "./theme";
 
 /** Konfirmasi digabung supaya tidak ada satu IPC per potongan. Harus jauh di bawah MAX_IN_FLIGHT di Rust. */
 const ACK_EVERY = 128 * 1024;
 
-/** Ctrl+Shift+C atau Ctrl+Insert. Menempel (Ctrl+Shift+V, Shift+Insert) sudah ditangani browser dan xterm.js. */
-function copyKey(event: KeyboardEvent): boolean {
-  const { ctrlKey, shiftKey, altKey, code } = event;
-  return ctrlKey && !altKey && (shiftKey ? code === "KeyC" : code === "Insert");
-}
-
-function fontFamily(font: string): string {
-  const fallback = '"Cascadia Mono", Consolas, monospace';
-  return font ? `"${font}", ${fallback}` : fallback;
-}
 
 interface Props {
   /** Harus nilai yang sama selama tab hidup: nilai baru berarti terminal baru. */
@@ -30,6 +22,8 @@ interface Props {
   active: boolean;
   theme: ITheme | undefined;
   settings: Settings;
+  /** Shortcut yang berlaku; boleh berubah selama tab hidup. */
+  shortcuts: Readonly<Record<Action, string>>;
   hostName: string;
   /** Host sensitif: berbingkai merah, dan paste yang bisa langsung berjalan dikonfirmasi dulu. */
   guarded: boolean;
@@ -47,6 +41,9 @@ export function TerminalView(props: Props) {
   const search = useRef<SearchAddon>(null);
   const reconnect = useRef<() => void>(null);
   const guardedNow = useRef(guarded);
+  // Dibaca handler tombol xterm.js, yang dipasang sekali per sesi.
+  const shortcuts = useRef(props.shortcuts);
+  shortcuts.current = props.shortcuts;
   const [searching, setSearching] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
   const [state, setState] = useState<TabState["kind"] | "connecting">("connecting");
@@ -106,33 +103,35 @@ export function TerminalView(props: Props) {
         connect();
       }
     });
+    // `false` = xterm.js tidak meneruskan tombol ini ke server.
     term.attachCustomKeyEventHandler((event) => {
-      if (copyKey(event)) {
-        event.preventDefault();
-        if (event.type === "keydown" && term.hasSelection()) {
-          navigator.clipboard.writeText(term.getSelection()).catch(onError);
-        }
+      const combo = comboOf(event);
+      // Menempel (Ctrl+Shift+V, Shift+Insert) ditangani browser dan xterm.js.
+      if (combo === "Ctrl+Shift+V") {
         return false;
       }
-      if (!event.ctrlKey || !event.shiftKey || event.altKey) {
+      const action = combo === "Ctrl+Insert" ? "copy" : actionFor(shortcuts.current, combo);
+      if (!action) {
         return true;
       }
-      const injected = { KeyP: "sudo", KeyR: "root" } as const;
-      if (event.code === "KeyP" || event.code === "KeyR") {
-        // Tombol yang ditahan tidak boleh mengirim password berkali-kali.
-        if (event.type === "keydown" && !event.repeat) {
-          session.inject(injected[event.code]).catch(onError);
+      const down = event.type === "keydown";
+      if (action === "copy") {
+        event.preventDefault();
+        if (down && term.hasSelection()) {
+          navigator.clipboard.writeText(term.getSelection()).catch(onError);
         }
-        return false;
-      }
-      if (event.code === "KeyF") {
-        if (event.type === "keydown") {
+      } else if (action === "injectSudo" || action === "injectRoot") {
+        // Tombol yang ditahan tidak boleh mengirim password berkali-kali.
+        if (down && !event.repeat) {
+          session.inject(action === "injectSudo" ? "sudo" : "root").catch(onError);
+        }
+      } else if (action === "terminalSearch") {
+        if (down) {
           setSearching(true);
         }
-        return false;
       }
-      // Ctrl+Shift+V ditangani browser, dan Ctrl+Shift+H membuka pengelola host di App.tsx.
-      return event.code !== "KeyV" && event.code !== "KeyH";
+      // Shortcut global, misalnya membuka Kelola host atau memperbesar font, ditangani App.tsx.
+      return false;
     });
     const resize = term.onResize(({ cols, rows }) => {
       if (!ended) {
@@ -191,7 +190,7 @@ export function TerminalView(props: Props) {
   useEffect(() => {
     const term = terminal.current;
     if (term) {
-      term.options.fontFamily = fontFamily(font);
+      term.options.fontFamily = terminalFontFamily(font);
       term.options.fontSize = fontSize;
       term.options.scrollback = scrollback;
       // Tab tersembunyi dihitung ulang oleh ResizeObserver saat ditampilkan.
@@ -201,17 +200,30 @@ export function TerminalView(props: Props) {
     }
   }, [font, fontSize, scrollback]);
 
+  /**
+   * Renderer WebGL menggambar huruf di atas latar transparan tanpa anti-aliasing yang benar, sehingga semua huruf terlihat
+   * tebal. Jadi latar transparan, termasuk saat ada gambar latar, memakai renderer DOM, dan WebGL hanya dipakai saat
+   * latarnya penuh.
+   */
+  const transparent = settings.opacity < 100 || settings.terminalImage !== "none";
+
   // Setelah terminal dibuat: ganti tema tidak boleh membuat ulang terminal dan menghapus isinya.
   useEffect(() => {
-    if (theme && terminal.current) {
-      terminal.current.options.theme = theme;
+    const term = terminal.current;
+    if (theme && term) {
+      term.options.allowTransparency = transparent;
+      term.options.theme = transparent ? theme : { ...theme, background: theme.background?.slice(0, 7) };
     }
-  }, [theme]);
+  }, [theme, transparent]);
 
   // Chromium membatasi jumlah context WebGL, jadi hanya tab aktif yang memakainya.
   useEffect(() => {
     const term = terminal.current;
     if (!active || !term) {
+      return;
+    }
+    term.focus();
+    if (transparent) {
       return;
     }
     const webgl = new WebglAddon();
@@ -225,9 +237,8 @@ export function TerminalView(props: Props) {
     };
     webgl.onContextLoss(dispose); // Kembali ke renderer DOM.
     term.loadAddon(webgl);
-    term.focus();
     return dispose;
-  }, [active]);
+  }, [active, transparent]);
 
   return (
     <div className="terminal-pane" data-guarded={guarded || undefined} hidden={!active}>

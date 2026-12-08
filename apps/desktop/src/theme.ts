@@ -110,6 +110,17 @@ function mix(a: string, b: string, amount: number): string {
   return `#${mixed.map((value) => value.toString(16).padStart(2, "0")).join("")}`;
 }
 
+/** Nama font sebagai string CSS. Tanda kutip dibuang, karena nama font memang tidak memakainya. */
+export function cssFont(name: string): string {
+  return `"${name.replaceAll('"', "").replaceAll("\\", "")}"`;
+}
+
+/** Font terminal beserta cadangannya. Kosong = font bawaan. */
+export function terminalFontFamily(font: string): string {
+  const fallback = '"Cascadia Mono", Consolas, monospace';
+  return font ? `${cssFont(font)}, ${fallback}` : fallback;
+}
+
 export function themeFont({ style }: Theme): string {
   return style.font ?? PRESETS[style.preset].font;
 }
@@ -210,7 +221,8 @@ export function applyTheme(theme: Theme): void {
 export function xtermTheme({ terminal }: Theme): ITheme {
   const [black, red, green, yellow, blue, magenta, cyan, white, ...bright] = terminal.ansi;
   return {
-    // Alpha 0: latarnya digambar <main>, supaya opasitasnya bisa diatur tanpa memudarkan teks.
+    // Alpha 0: latarnya digambar <main>, supaya opasitasnya bisa diatur tanpa memudarkan teks. Saat opasitasnya 100%,
+    // TerminalView membuang alpha ini supaya bisa memakai renderer WebGL.
     background: `${terminal.background}00`,
     foreground: terminal.foreground,
     cursor: terminal.cursor ?? terminal.foreground,

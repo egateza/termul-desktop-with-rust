@@ -33,6 +33,7 @@
   --shadow-pressed: none;
   --press-shift: 0;
 
+  /* Sedikit tembus, supaya blur, acrylic, atau mica di belakang window terlihat. Penuh kalau tanpa efek latar. */
   --chrome: color-mix(in srgb, var(--background) 88%, transparent);
   --hover: color-mix(in srgb, var(--foreground) 10%, transparent);
   --pressed: color-mix(in srgb, var(--foreground) 6%, transparent);
@@ -44,6 +45,10 @@
   color: var(--foreground);
   /* Latar window tembus; setiap bagian menggambar latarnya sendiri. */
   background: transparent;
+}
+
+:root[data-backdrop="none"] {
+  --chrome: var(--background);
 }
 
 /* Kerapatan */
@@ -134,10 +139,31 @@ input[type="range"] {
   background: transparent;
 }
 
+/* Wordmark seperti versi Java: font mono 13 px dengan tracking .04em, garis bawah amber. */
 .brand {
+  display: flex;
+  align-items: center;
   align-self: center;
-  padding: 0 12px;
+  gap: 8px;
+  padding: 0 12px 0 10px;
   font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+
+.brand img {
+  width: 16px;
+  height: 16px;
+}
+
+/* Kedipnya diatur TitleBar.tsx. */
+.brand-cursor {
+  color: var(--icon-accent);
+}
+
+.brand-cursor[data-off] {
+  visibility: hidden;
 }
 
 .window-buttons {
@@ -256,15 +282,8 @@ input[type="range"] {
   border-bottom-color: var(--selection);
 }
 
-/* Pekat seperti tab aktifnya, supaya keduanya menyatu. */
-:root[data-tabs="folder"] .toolbar {
-  color: var(--on-selection);
-  background: var(--selection);
-}
+/* Footer */
 
-/* Toolbar dan footer */
-
-.toolbar,
 footer {
   display: flex;
   flex: none;
@@ -273,10 +292,6 @@ footer {
   gap: 8px var(--gap);
   padding: 6px 12px;
   background: var(--chrome);
-}
-
-.toolbar {
-  border-bottom: var(--border-width) solid var(--border);
 }
 
 footer {
@@ -317,12 +332,13 @@ footer {
   flex-wrap: wrap;
 }
 
-.hosts-actions .button {
+/* Hanya tombol panel itu sendiri, bukan tombol di dialog yang dibuka dari sini. */
+.hosts-actions > .button {
   flex: 1;
   white-space: nowrap;
 }
 
-.hosts-actions .icon-only {
+.hosts-actions > .icon-only {
   flex: none;
 }
 
@@ -337,10 +353,54 @@ footer {
 }
 
 .host-list h2 {
-  margin: 10px 6px 4px;
+  margin: 6px 0 2px;
   font-size: 0.85em;
   font-weight: 600;
   color: color-mix(in srgb, var(--foreground) 75%, var(--background));
+}
+
+/* Judul grup sekaligus tombol buka/tutup. */
+.group-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 4px 6px;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  border: 0;
+  border-radius: var(--control-radius);
+  background: transparent;
+}
+
+.group-toggle:hover:not(:disabled) {
+  color: var(--foreground);
+  background: var(--hover);
+}
+
+.group-toggle span:first-of-type {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.group-toggle .icon {
+  flex: none;
+  transition: rotate 120ms;
+}
+
+.group-toggle .icon.folded {
+  rotate: -90deg;
+}
+
+.group-count {
+  flex: none;
+  padding: 0 6px;
+  font-weight: 400;
+  border-radius: 8px;
+  background: var(--hover);
 }
 
 .host-list ul {
@@ -544,6 +604,7 @@ li:hover .host-edit,
 }
 
 .manager header,
+.settings header,
 .manager-tools {
   display: flex;
   flex: none;
@@ -553,7 +614,8 @@ li:hover .host-edit,
   border-bottom: var(--border-width) solid var(--border);
 }
 
-.manager header h1 {
+.manager header h1,
+.settings header h1 {
   margin: 0 auto 0 0;
   font-size: 1.1em;
 }
@@ -580,7 +642,7 @@ li:hover .host-edit,
   min-height: 0;
 }
 
-.manager nav {
+:is(.manager, .settings) nav {
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -593,7 +655,7 @@ li:hover .host-edit,
   padding: 8px;
 }
 
-.manager nav button {
+:is(.manager, .settings) nav button {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -606,18 +668,18 @@ li:hover .host-edit,
   background: transparent;
 }
 
-.manager nav button span:first-of-type {
+:is(.manager, .settings) nav button span:first-of-type {
   flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.manager nav button:hover {
+:is(.manager, .settings) nav button:hover {
   background: var(--hover);
 }
 
-.manager nav button[aria-current],
+:is(.manager, .settings) nav button[aria-current],
 .rows .host-row[aria-selected="true"] {
   color: var(--on-selection);
   background: var(--selection);
@@ -865,6 +927,31 @@ li:hover .host-edit,
   color: var(--danger-text);
 }
 
+/* Langkah yang belum dan sedang dikerjakan. */
+.host-test li[data-mark="pending"] {
+  opacity: 55%;
+}
+
+.host-test li[data-mark="running"] span {
+  color: var(--accent);
+}
+
+.host-test li[data-mark="running"] .icon {
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .host-test li[data-mark="running"] .icon {
+    animation: none;
+  }
+}
+
 .detail-actions {
   display: flex;
   flex: none;
@@ -942,6 +1029,122 @@ li:hover .host-edit,
   width: min(440px, calc(100vw - 48px));
 }
 
+/* Ekspor host: lihat ExportDialog.tsx. */
+.modal.export {
+  width: min(640px, calc(100vw - 48px));
+}
+
+.export-scopes {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.export-scope {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--control-height);
+  padding: 4px 12px;
+  border: max(1px, var(--border-width)) solid var(--border);
+  border-radius: var(--control-radius);
+}
+
+.export-scope:has(:checked) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.export-scope:has(:disabled) {
+  opacity: 50%;
+}
+
+.export-scope span:first-of-type {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.export-scope input {
+  accent-color: var(--accent);
+}
+
+.export-preview-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin-bottom: 6px;
+}
+
+.export-preview-head .muted {
+  font-size: 0.9em;
+}
+
+.export-preview {
+  height: min(300px, 40vh);
+  margin: 0;
+  overflow: auto;
+  padding: 10px 12px;
+  font: 12px/1.45 "Cascadia Mono", Consolas, monospace;
+  white-space: pre;
+  user-select: text;
+  border: max(1px, var(--border-width)) solid var(--border);
+  border-radius: var(--control-radius);
+  background: var(--surface);
+}
+
+.modal.export .form-actions {
+  margin-top: 16px;
+}
+
+/* Pilihan sumber impor: lihat ImportButton.tsx. */
+.modal.import-choice {
+  width: min(480px, calc(100vw - 48px));
+}
+
+.import-choice > .muted {
+  margin: -6px 0 14px;
+}
+
+.import-options {
+  display: grid;
+  gap: 8px;
+}
+
+.import-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  padding: 12px 14px;
+  text-align: left;
+  border: max(1px, var(--border-width)) solid var(--border);
+  border-radius: var(--control-radius);
+  background: var(--surface);
+}
+
+.import-option:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+}
+
+.import-option span {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.import-option small {
+  font-size: 0.9em;
+  color: color-mix(in srgb, var(--foreground) 62%, transparent);
+}
+
+.import-choice .form-actions {
+  margin-top: 16px;
+}
+
 .groups h1 {
   margin-bottom: 4px;
 }
@@ -1003,12 +1206,6 @@ li:hover .host-edit,
 
 .field.number {
   width: max(84px, 6rem);
-}
-
-.toolbar label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
 }
 
 /* Tombol: bentuk dasarnya outline */
@@ -1105,11 +1302,11 @@ li:hover .host-edit,
 }
 
 /* Tombol yang sebaris dengan kolom isian ikut setinggi kolomnya. */
-:is(.hosts > form, .manager-tools, .toolbar, .log-tools, .search-bar) .button {
+:is(.hosts > form, .manager-tools, .setting-control, .log-tools, .search-bar) .button {
   height: var(--field-height);
 }
 
-:is(.hosts > form, .manager-tools, .toolbar, .log-tools, .search-bar) .button.icon-only {
+:is(.hosts > form, .manager-tools, .setting-control, .log-tools, .search-bar) .button.icon-only {
   width: calc(var(--field-height) * 1.4);
 }
 
@@ -1251,6 +1448,31 @@ main {
   background: color-mix(in srgb, var(--terminal-background) var(--terminal-opacity), transparent);
 }
 
+/*
+ * Gambar latar terminal, di antara warna latar dan teks. Seluruh latarnya, warna maupun gambar, mengikuti opasitas
+ * terminal; gambarnya tampil sejelas --image-visibility di atas warna latar.
+ */
+main[data-image] {
+  background: none;
+}
+
+.terminal-image {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  opacity: var(--terminal-opacity);
+  background: var(--terminal-background);
+}
+
+.terminal-image div {
+  position: absolute;
+  /* Lebih lebar dari area terminal, supaya tepi yang di-blur tidak memudar. */
+  inset: calc(var(--image-blur) * -0.4px);
+  background: center / cover no-repeat;
+  opacity: var(--image-visibility);
+  filter: blur(calc(var(--image-blur) * 0.2px));
+}
+
 .terminal-pane {
   position: absolute;
   inset: 8px;
@@ -1314,6 +1536,13 @@ main {
   width: min(340px, calc(100% - 40px));
   max-height: calc(100% - var(--control-height) - 44px);
   overflow-y: auto;
+}
+
+/* Di pojok kanan bawah halaman pengaturan. */
+.settings .toasts {
+  right: 20px;
+  bottom: 20px;
+  max-height: calc(100% - 100px);
 }
 
 /* Di atas daftar host, supaya tombol di panel kanan tidak tertutup. */
@@ -1536,4 +1765,148 @@ main {
   overflow-wrap: anywhere;
   white-space: pre-line;
   pointer-events: none;
+}
+
+/* Pengaturan: kategori di kiri, baris pengaturan di kanan. Lihat SettingsDialog.tsx. */
+.settings[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(860px, calc(100vw - 32px));
+  max-width: none;
+  height: min(620px, calc(100vh - 32px));
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+}
+
+.settings-body {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 190px minmax(0, 1fr);
+  min-height: 0;
+}
+
+.settings-page {
+  overflow-y: auto;
+  padding: 18px 24px 24px;
+}
+
+.settings-page h2 {
+  margin: 0 0 6px;
+  font-size: 1.1em;
+}
+
+.setting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px 24px;
+  padding: 14px 0;
+  border-bottom: var(--border-width) solid var(--border);
+}
+
+.setting-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.setting-text small {
+  font-size: 0.9em;
+  color: color-mix(in srgb, var(--foreground) 62%, transparent);
+}
+
+.setting-control {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.setting-control .field:not(.number) {
+  width: max(200px, 15rem);
+}
+
+/* Path file bisa panjang; dipotong di depan baris penjelasannya. */
+.setting-text small {
+  overflow-wrap: anywhere;
+}
+
+.setting-control output {
+  min-width: 3em;
+  text-align: right;
+}
+
+.setting-control input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+
+/* Contoh hasil pengaturan, misalnya font, selebar baris di bawah kontrolnya. */
+.setting-preview {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  padding: 10px 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  border: max(1px, var(--border-width)) solid var(--border);
+  border-radius: var(--control-radius);
+  background: var(--surface);
+}
+
+.setting-preview .terminal-sample {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.settings-intro {
+  margin: 0 0 4px;
+  font-size: 0.9em;
+}
+
+.settings-group h3 {
+  margin: 18px 0 0;
+  font-size: 0.85em;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--foreground) 70%, transparent);
+}
+
+/* Shortcut: lihat ShortcutRecorder.tsx. */
+/* Lebarnya tetap, supaya pesan bentrok membungkus di sini dan tidak menyempitkan judul barisnya. */
+.shortcut-recorder {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 260px;
+}
+
+.shortcut-key {
+  min-width: 150px;
+}
+
+.shortcut-key[data-recording] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.shortcut-key kbd {
+  font: inherit;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.95em;
+}
+
+.shortcut-problem {
+  flex-basis: 100%;
+  font-size: 0.9em;
+  text-align: right;
+  color: var(--danger-text);
+}
+
+.settings-saved {
+  margin: 16px 0 0;
+  font-size: 0.9em;
 }

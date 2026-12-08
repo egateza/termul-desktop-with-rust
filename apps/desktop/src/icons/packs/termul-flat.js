@@ -4,7 +4,7 @@
 //
 // Arti warna: slate/mist = terminal dan mesin, amber = folder dan kunci, teal = jaringan dan data masuk,
 // pink = data keluar dan bagian aktif, hijau = tambah/berhasil, merah = hapus/gagal.
-import line from './termul-line.js';
+import line, { FLAME, FLAME_CORE, FIRE, EMBER } from './termul-line.js';
 
 const palette = {
   slate: '#6678b0',
@@ -20,6 +20,8 @@ const palette = {
   pink: '#e0457b',
   blue: '#3f86e0',
   white: '#ffffff',
+  fire: FIRE,
+  ember: EMBER,
 };
 
 // Nama peran yang tampil di pengatur warna.
@@ -37,6 +39,8 @@ const paletteLabels = {
   pink: 'Aktif & unggah',
   blue: 'Cloud & info',
   white: 'Simbol',
+  fire: 'Api (strike)',
+  ember: 'Inti api',
 };
 
 // Bidang: F path, R kotak, C lingkaran. Goresan tebal: S path, O cincin. B = bidang dengan sudut dibulatkan.
@@ -142,10 +146,12 @@ const art = {
   'paused': [disc('amber'), S('umber', 'M9.5 8.75v6.5M14.5 8.75v6.5', 2.5)],
   'offline': [cloud('mist'), S('red', 'M4 3.5l16.5 17', 2.5)],
   'notification': [F('ochre', 'M8.5 18.5h7a3.5 3.5 0 0 1-7 0z'), F('amber', 'M12 2.5a7 7 0 0 1 7 7v5l2 2.6a1 1 0 0 1-.8 1.6H3.8a1 1 0 0 1-.8-1.6l2-2.6v-5a7 7 0 0 1 7-7z'), C('red', 18, 5.5, 3.25)],
+  'strike': [B('fire', FLAME), F('ember', FLAME_CORE)],
 
   // Umum
   'search': [S('slate', 'M16 16l5 5', 3.25), C('mist', 10.5, 10.5, 6.75), O('slate', 10.5, 10.5, 6.75, 2.5)],
   'settings': [S('mist', 'M3 7h18M3 17h18', 2.75), C('slate', 15.5, 7, 3.5), C('pink', 8.5, 17, 3.5)],
+  'display-settings': [R('slate', 2, 3, 20, 14, 3), S('mist', 'M12 17v3.5M8 20.5h8', 2.25), C('white', 12, 10, 4), F('navy', 'M12 6a4 4 0 0 1 0 8z')],
   'add': [S('green', 'M12 4.5v15M4.5 12h15', 3.5)],
   'close': [S('slate', 'M6 6l12 12M18 6L6 18', 3.25)],
   'check': [S('green', 'M4.5 12.5l5 5 10-11', 3.25)],
@@ -160,6 +166,7 @@ const art = {
   'run': [F('green', 'M6 4.6v14.8a1.75 1.75 0 0 0 2.65 1.5l12.2-7.4a1.75 1.75 0 0 0 0-3L8.65 3.1A1.75 1.75 0 0 0 6 4.6z')],
   'stop': [R('red', 4.5, 4.5, 15, 15, 3)],
   'filter': [S('slate', 'M3.5 6.5h17', 3), S('mist', 'M7 12h10', 3), S('pink', 'M10.75 17.5h2.5', 3)],
+  'sort': [S('slate', 'M7.5 20v-15.5M3.5 8.5l4-4 4 4', 2.75), S('pink', 'M16.5 4v15.5M12.5 15.5l4 4 4-4', 2.75)],
   'favorite': [B('amber', STAR)],
   'tag': [B('pink', 'M3.5 5.5v6.2a2 2 0 0 0 .6 1.4l6.8 6.8a2 2 0 0 0 2.8 0l6.2-6.2a2 2 0 0 0 0-2.8l-6.8-6.8a2 2 0 0 0-1.4-.6H5.5a2 2 0 0 0-2 2z'), C('white', 8, 8, 1.75)],
   'sidebar': [PANEL, F('mist', 'M2 7a3 3 0 0 1 3-3h4.5v16H5a3 3 0 0 1-3-3z'), S('navy', 'M5 8.5h1.75M5 12h1.75', 1.75)],
@@ -169,6 +176,8 @@ const art = {
   'hide': [EYE, S('red', 'M4 3.5l16 17', 2.5)],
   'maximize': [S('pink', 'M14 4h6v6M20 4l-6 6', 2.75), S('slate', 'M10 20H4v-6M4 20l6-6', 2.75)],
   'open-external': [S('slate', 'M10.5 4.5H7a3 3 0 0 0-3 3V17a3 3 0 0 0 3 3h9.5a3 3 0 0 0 3-3v-3.5', 2.75), S('pink', 'M14.5 3.5h6v6M20.5 3.5L12 12', 2.75)],
+  'import': [S('slate', 'M14.5 4H18a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3h-3.5', 2.75), S('teal', 'M3 12h11.5M10.75 8l4 4-4 4', 2.75)],
+  'export': [S('slate', 'M9.5 4H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h3.5', 2.75), S('pink', 'M9.5 12H21M17 8l4 4-4 4', 2.75)],
 };
 
 export default {

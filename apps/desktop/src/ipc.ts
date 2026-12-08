@@ -236,6 +236,16 @@ export function importHostFile(): Promise<{ list: HostList; hosts: ImportReport 
   return invoke("host_import_file");
 }
 
+/** Isi file Ekspor untuk `ids`, sama dengan file Ekspor versi Java. Tidak berisi secret. */
+export function exportPreview(ids: string[]): Promise<string> {
+  return invoke("host_export_preview", { ids });
+}
+
+/** Menyimpan file Ekspor lewat dialog "Simpan sebagai" OS. `null` kalau dibatalkan. */
+export function exportHosts(ids: string[]): Promise<{ path: string; count: number } | null> {
+  return invoke("host_export", { ids });
+}
+
 /** `missing` = versi Java tidak punya vault, `kept` = user memilih vault yang sekarang. */
 export type VaultImport = "missing" | "imported" | "unchanged" | "kept";
 
@@ -270,9 +280,17 @@ export function rememberVault(remember: boolean): Promise<void> {
   return invoke("vault_remember", { remember });
 }
 
+export interface ReachedHost {
+  address: string;
+  millis: number;
+}
+
+/** Dikirim selama tes berjalan: rutenya dulu, lalu setiap server yang tercapai. */
+export type HostTestProgress = { kind: "route"; hops: string[] } | ({ kind: "reached" } & ReachedHost);
+
 export interface HostTestResult {
   /** Server yang tercapai dengan host key yang cocok, mulai dari jump host terjauh. */
-  reached: { address: string; millis: number }[];
+  reached: ReachedHost[];
   outcome:
     | { kind: "signedIn"; password: boolean }
     | { kind: "newHostKey"; host: string; fingerprint: string }
@@ -281,8 +299,11 @@ export interface HostTestResult {
 }
 
 /** Login tanpa membuka shell, lalu koneksinya langsung ditutup. Password hanya diambil Rust dari vault. */
-export function testHost(host: string): Promise<HostTestResult> {
-  return invoke("host_test", { host });
+export function testHost(
+  host: string,
+  onProgress: (progress: HostTestProgress) => void,
+): Promise<HostTestResult> {
+  return invoke("host_test", { host, progress: new Channel<HostTestProgress>(onProgress) });
 }
 
 export function stopHostTest(host: string): Promise<void> {
@@ -332,6 +353,30 @@ export interface Settings {
   /** Tag dari `LANGUAGES` di i18n. */
   language: string;
   icons: IconPack;
+  /** Grup di panel host yang ditutup, misalnya `group:Produksi/Data`. */
+  collapsedGroups: string[];
+  /** Shortcut yang diganti user, per aksi di `shortcuts.ts`. Kosong = dimatikan. */
+  shortcuts: Record<string, string>;
+  /** Gambar di belakang teks terminal. */
+  terminalImage: TerminalImageKind;
+  /** Path file untuk `terminalImage` "file". */
+  terminalImagePath: string;
+  /** Seberapa jelas gambar terlihat di atas warna latar terminal, persen. */
+  terminalImageVisibility: number;
+  /** Persen; 0 = tajam. */
+  terminalImageBlur: number;
+}
+
+export type TerminalImageKind = "none" | "file" | "wallpaper";
+
+/** Isi gambar latar sesuai pengaturan yang tersimpan. Kosong kalau tanpa gambar. Path-nya dibaca Rust dari config. */
+export function loadTerminalImage(): Promise<ArrayBuffer> {
+  return invoke("terminal_image");
+}
+
+/** Dialog "Buka file" untuk memilih gambar latar. `null` kalau dibatalkan. */
+export function pickTerminalImage(): Promise<string | null> {
+  return invoke("terminal_image_pick");
 }
 
 export function loadSettings(): Promise<Settings> {

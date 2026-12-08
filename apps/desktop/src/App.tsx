@@ -1,8 +1,7 @@
-import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
-import { Appearance } from "./Appearance";
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type FormTarget, HostManager } from "./HostManager";
 import { HostPanel } from "./HostPanel";
-import type { ImportSource } from "./ImportButtons";
+import type { ImportSource } from "./ImportButton";
 import { hostsIn } from "./hosts";
 import { Icon, IconPackContext } from "./icons";
 import { MessagesContext, messagesFor } from "./i18n";
@@ -15,7 +14,6 @@ import {
   importHostFile,
   importHosts,
   importVault,
-  javaFound,
   listHosts,
   lockVault,
   type MaxButtonLook,
@@ -34,6 +32,10 @@ import { LogPanel } from "./LogPanel";
 import { addNotice, type Notice } from "./notices";
 import { TerminalView } from "./TerminalView";
 import { TitleBar } from "./TitleBar";
+import { SettingsDialog } from "./SettingsDialog";
+import { useTerminalImage } from "./terminalImage";
+import { ShortcutsContext } from "./ShortcutsContext";
+import { actionFor, comboOf, isGlobal, resolveShortcuts, zoomed } from "./shortcuts";
 import { SessionToast, Toast } from "./Toast";
 import { TooltipLayer } from "./TooltipLayer";
 import { useSettings } from "./useSettings";
@@ -51,11 +53,10 @@ const NO_HOSTS: HostList = { groups: [], favorites: [], recent: [] };
 export function App() {
   const [maximized, setMaximized] = useState(false);
   const [maxLook, setMaxLook] = useState<MaxButtonLook>("normal");
-  const [appearanceOpen, setAppearanceOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
   const [vault, setVault] = useState<VaultStatus | null>(null);
   const [list, setList] = useState(NO_HOSTS);
-  const [hasJava, setHasJava] = useState(false);
   /** `null` = pengelola host tertutup. */
   const [manager, setManager] = useState<{ start: FormTarget | null } | null>(null);
   const [tabs, setTabs] = useState<Tab[]>([]);
@@ -79,13 +80,13 @@ export function App() {
       return notice ? next.set(session, notice) : next;
     });
   }, []);
-  const { ready: settingsReady, settings, change: changeSettings } = useSettings(report);
+  const { ready: settingsReady, settings, saved, change: changeSettings } = useSettings(report);
+  const terminalImage = useTerminalImage(saved, report);
   const t = messagesFor(settings.language);
   const { ready: themeReady, theme, themes, problems, terminal, select, duplicate } = useThemes(report);
 
   useEffect(() => {
     listHosts().then(setList, report);
-    javaFound().then(setHasJava, report);
     vaultState(setVault).then(setVault, report);
   }, [report]);
 
@@ -101,17 +102,32 @@ export function App() {
     },
     [report],
   );
+  const bindings = useMemo(() => resolveShortcuts(settings.shortcuts), [settings.shortcuts]);
+  const { fontSize } = settings;
+  // Shortcut terminal ditangani TerminalView; yang di sini berlaku di mana saja selama tidak ada dialog terbuka.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      const pressed = event.ctrlKey && event.shiftKey && !event.altKey && event.code === "KeyH";
-      if (pressed && !document.querySelector("dialog[open]")) {
-        event.preventDefault();
-        openManager(null);
+      if (document.querySelector("dialog[open]")) {
+        return;
+      }
+      const action = actionFor(bindings, comboOf(event));
+      if (!action || !isGlobal(action)) {
+        return;
+      }
+      event.preventDefault();
+      if (action === "openManager") {
+        if (!event.repeat) {
+          openManager(null);
+        }
+      } else if (action === "openSettings") {
+        setSettingsOpen(true);
+      } else {
+        changeSettings({ fontSize: zoomed(fontSize, action) });
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [openManager]);
+  }, [bindings, fontSize, changeSettings, openManager]);
 
   const ready = themeReady && settingsReady;
   useEffect(() => {
@@ -193,6 +209,7 @@ export function App() {
   return (
     <MessagesContext value={t}>
       <IconPackContext value={settings.icons}>
+        <ShortcutsContext value={bindings}>
         <div className="app">
           <TitleBar maximized={maximized} maxLook={maxLook}>
             <nav className="tabs">
@@ -210,26 +227,6 @@ export function App() {
             </nav>
           </TitleBar>
 
-          {appearanceOpen && (
-            <Appearance
-              theme={theme}
-              themes={themes}
-              onTheme={select}
-              onCopyTheme={() => {
-                // Lokasi filenya masih dibutuhkan selama mencari filenya.
-                duplicate().then(
-                  (path) => path && notify(t.app.themeCopied(path), { keep: true }),
-                  report,
-                );
-              }}
-              settings={settings}
-              onSettings={changeSettings}
-              vault={vault}
-              onRemember={(remember) => void rememberVault(remember).catch(report)}
-              onError={report}
-            />
-          )}
-
           <div className="workspace">
             <HostPanel
               groups={list.groups}
@@ -237,18 +234,34 @@ export function App() {
               onConnect={connect}
               onEdit={(host) => openManager({ host, group: "" })}
               onManage={() => openManager(null)}
-              hasJava={hasJava}
               onImport={(source) => {
                 importFrom(source).then((text) => text && notify(text), report);
               }}
-              onSettings={() => setAppearanceOpen(!appearanceOpen)}
+              onError={report}
+              collapsed={settings.collapsedGroups}
+              onCollapsed={(collapsedGroups) => changeSettings({ collapsedGroups })}
+              onSettings={() => setSettingsOpen(true)}
               logOpen={logOpen}
               onLog={() => setLogOpen(!logOpen)}
               onLock={() => void lockVault().catch(report)}
               onUnlock={() => void unlockVault().catch(report)}
             />
             <div className="content">
-              <main style={{ "--terminal-opacity": `${settings.opacity}%` } as CSSProperties}>
+              <main
+                data-image={terminalImage ? "" : undefined}
+                style={
+                  {
+                    "--terminal-opacity": `${settings.opacity}%`,
+                    "--image-visibility": `${settings.terminalImageVisibility / 100}`,
+                    "--image-blur": `${settings.terminalImageBlur}`,
+                  } as CSSProperties
+                }
+              >
+                {terminalImage && (
+                  <div className="terminal-image" aria-hidden="true">
+                    <div style={{ backgroundImage: `url("${terminalImage}")` }} />
+                  </div>
+                )}
                 {tabs.length === 0 && <p className="empty">{t.app.pickHost}</p>}
                 {current.map(({ id, host, session }) => (
                   <TerminalView
@@ -257,6 +270,7 @@ export function App() {
                     active={id === active}
                     theme={terminal}
                     settings={settings}
+                    shortcuts={bindings}
                     hostName={host.name}
                     guarded={host.guarded}
                     onError={report}
@@ -279,7 +293,7 @@ export function App() {
                       )
                     );
                   })}
-                  {!manager && appToasts}
+                  {!manager && !settingsOpen && appToasts}
                 </div>
               </main>
               {logOpen && <LogPanel onClose={() => setLogOpen(false)} onError={report} />}
@@ -301,15 +315,37 @@ export function App() {
                 setList(result.list);
                 return result;
               }}
-              hasJava={hasJava}
               onImport={importFrom}
               onNotify={notify}
               toasts={appToasts}
               onClose={() => setManager(null)}
             />
           )}
+
+          {settingsOpen && (
+            <SettingsDialog
+              theme={theme}
+              themes={themes}
+              onTheme={select}
+              onCopyTheme={() => {
+                // Lokasi filenya masih dibutuhkan selama mencari filenya.
+                duplicate().then(
+                  (path) => path && notify(t.app.themeCopied(path), { keep: true }),
+                  report,
+                );
+              }}
+              settings={settings}
+              onSettings={changeSettings}
+              vault={vault}
+              onRemember={(remember) => void rememberVault(remember).catch(report)}
+              onError={report}
+              toasts={appToasts}
+              onClose={() => setSettingsOpen(false)}
+            />
+          )}
         </div>
         <TooltipLayer />
+        </ShortcutsContext>
       </IconPackContext>
     </MessagesContext>
   );

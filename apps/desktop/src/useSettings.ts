@@ -16,16 +16,27 @@ const DEFAULTS: Settings = {
   opacity: 70,
   language: DEFAULT_LANGUAGE,
   icons: "line",
+  collapsedGroups: [],
+  shortcuts: {},
+  terminalImage: "none",
+  terminalImagePath: "",
+  terminalImageVisibility: 40,
+  terminalImageBlur: 0,
 };
 
 export function useSettings(report: (reason: unknown) => void) {
   const [settings, setSettings] = useState(DEFAULTS);
+  /** Yang sudah ada di disk. Rust membaca beberapa pengaturan dari sana, misalnya lokasi gambar latar. */
+  const [saved, setSaved] = useState(DEFAULTS);
   const [ready, setReady] = useState(false);
   const timer = useRef<number>(undefined);
 
   useEffect(() => {
     loadSettings()
-      .then(setSettings, report)
+      .then((loaded) => {
+        setSettings(loaded);
+        setSaved(loaded);
+      }, report)
       .finally(() => setReady(true));
   }, [report]);
 
@@ -36,16 +47,20 @@ export function useSettings(report: (reason: unknown) => void) {
       setBackdrop(backdrop).catch(report);
     }
   }, [ready, backdrop, report]);
+  // Panel di luar terminal hanya dibuat tembus kalau ada efek latar yang perlu terlihat (styles.css).
+  useLayoutEffect(() => {
+    document.documentElement.dataset.backdrop = backdrop;
+  }, [backdrop]);
 
   const change = useCallback(
     (update: Partial<Settings>) => {
       const next = { ...settings, ...update };
       setSettings(next);
       clearTimeout(timer.current);
-      timer.current = setTimeout(() => saveSettings(next).catch(report), SAVE_DELAY);
+      timer.current = setTimeout(() => saveSettings(next).then(setSaved, report), SAVE_DELAY);
     },
     [settings, report],
   );
 
-  return { ready, settings, change };
+  return { ready, settings, saved, change };
 }

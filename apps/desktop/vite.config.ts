@@ -4,6 +4,8 @@ import { defineConfig } from "vite";
 export default defineConfig({
   plugins: [react()],
   clearScreen: false,
+  // CSP melarang gambar dan font data:, jadi aset sekecil apa pun tetap menjadi file sendiri.
+  build: { assetsInlineLimit: 0 },
   server: {
     // Harus sama dengan devUrl di tauri.conf.json.
     host: "127.0.0.1",

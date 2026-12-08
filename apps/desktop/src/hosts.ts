@@ -112,3 +112,17 @@ export function sshCommand(host: Host, hosts: Host[]): string {
     `${host.username}@${host.host}`,
   ].join(" ");
 }
+
+/** Kunci status buka/tutup grup di panel host, sama bentuknya dengan versi Java. */
+export function foldKey(group: string): string {
+  return `group:${group}`;
+}
+
+/** Daftar grup yang tertutup setelah `key` dibuka atau ditutup, tanpa duplikat dan terurut. */
+export function toggleFold(collapsed: readonly string[], key: string): string[] {
+  const next = new Set(collapsed);
+  if (!next.delete(key)) {
+    next.add(key);
+  }
+  return [...next].sort();
+}

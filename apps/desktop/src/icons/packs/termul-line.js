@@ -11,7 +11,14 @@ const FILE = p('M13.5 3.5h-6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-10z
 const CLOUD = p('M7 18.5a4.5 4.5 0 0 1-.6-8.96 6 6 0 0 1 11.5 1.5A3.8 3.8 0 0 1 17.5 18.5z');
 const ARCH = p('M3.5 19.5V12a8.5 8.5 0 0 1 17 0v7.5') + p('M7.5 19.5V12a4.5 4.5 0 0 1 9 0v7.5') + p('M2.5 19.5h5M16.5 19.5h5');
 const RING = c(12, 12, 8.5);
-const EYE = p('M2.5 12c2-4 5.3-6.5 9.5-6.5s7.5 2.5 9.5 6.5c-2 4-5.3 6.5-9.5 6.5S4.5 16 2.5 12z');
+// Nyala api: bentuk luar dan inti. Juga dipakai Termul Flat.
+export const FLAME = 'M12 21.5a7 7 0 0 1-7-7c0-3.2 2-5.3 3.5-7 .3 1.8 1.2 3 2.5 3.5C11 7.5 12.5 4.8 14.5 2.5c.3 3 1.8 4.8 3 6.5a8.3 8.3 0 0 1 1.5 5.5 7 7 0 0 1-7 7z';
+export const FLAME_CORE = 'M12 18.75a3 3 0 0 1-3-3c0-1.9 1.4-3 2.6-4.5.2 1.3.8 2 1.6 2.4.3-.7.4-1.3.4-2 1.4 1.2 2.4 2.6 2.4 4.1A4 4 0 0 1 12 18.75z';
+export const FIRE = '#e0262f';
+export const EMBER = '#ff8f80';
+// Strike memakai versi flat berwarna (permintaan pengguna): warna tetap, tidak ikut warna teks atau "Dua warna".
+const FLAT_STRIKE = `<g stroke="none"><path fill="${FIRE}" stroke="${FIRE}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="${FLAME}"/><path fill="${EMBER}" d="${FLAME_CORE}"/></g>`;
+const EYE =p('M2.5 12c2-4 5.3-6.5 9.5-6.5s7.5 2.5 9.5 6.5c-2 4-5.3 6.5-9.5 6.5S4.5 16 2.5 12z');
 
 const icon = (name, label, tags, ...parts) => ({ name, label, tags, body: parts.join('') });
 
@@ -121,6 +128,7 @@ export default {
         icon('paused', 'Dijeda', 'pause tunda', RING, a(p('M10 9v6M14 9v6'))),
         icon('offline', 'Offline', 'terputus tanpa jaringan', CLOUD, a(p('M4 4l16 16'))),
         icon('notification', 'Notifikasi', 'bell lonceng', p('M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM12 5V3'), a(p('M10 20.5h4'))),
+        icon('strike', 'Strike', 'api fire flame streak beruntun panas hot', FLAT_STRIKE),
       ],
     },
     {
@@ -129,6 +137,7 @@ export default {
       icons: [
         icon('search', 'Cari', 'search find', c(10.5, 10.5, 7), a(p('M15.5 15.5l5 5'))),
         icon('settings', 'Pengaturan', 'settings slider preferensi', p('M3.5 7h9M17.5 7h3M3.5 17h3M11.5 17h9'), a(c(15, 7, 2.5)), a(c(9, 17, 2.5))),
+        icon('display-settings', 'Pengaturan tampilan', 'tampilan appearance display tema kontras monitor layar', r(3.5, 3.5, 17, 12.5, 2.5), p('M12 16v4.5M8.5 20.5h7'), a(c(12, 9.75, 3.25)), a('<path data-dot d="M12 6.5a3.25 3.25 0 0 1 0 6.5z"/>')),
         icon('add', 'Tambah', 'plus baru', p('M12 4.5v15M4.5 12h15')),
         icon('close', 'Tutup', 'close x batal', p('M6 6l12 12M18 6L6 18')),
         icon('check', 'Centang', 'check selesai ok', p('M4.5 12.5l5 5 10-11')),
@@ -142,7 +151,8 @@ export default {
         icon('refresh', 'Muat ulang', 'refresh reload', p('M19.42 9A8 8 0 1 0 19.98 12.5'), a(p('M19.5 4.5V9H15'))),
         icon('run', 'Jalankan', 'play run mulai', p('M7.5 5.2v13.6a1 1 0 0 0 1.5.86l11-6.8a1 1 0 0 0 0-1.72L9 4.34a1 1 0 0 0-1.5.86z')),
         icon('stop', 'Hentikan', 'stop kill berhenti', r(5.5, 5.5, 13, 13, 2.5)),
-        icon('filter', 'Saring', 'filter urutkan', p('M3.5 6.5h17M7 12h10M10.5 17.5h3')),
+        icon('filter', 'Saring', 'filter', p('M3.5 6.5h17M7 12h10M10.5 17.5h3')),
+        icon('sort', 'Urutkan', 'sort order urutan urutkan naik turun', p('M7.5 19.5v-15M4 8l3.5-3.5L11 8'), a(p('M16.5 4.5v15M13 16l3.5 3.5L20 16'))),
         icon('favorite', 'Favorit', 'star bintang', p('M12 3.5l2.47 5.6 6.09.62L15.99 13.8l1.3 5.98L12 16.7l-5.29 3.08 1.3-5.98-4.57-4.08 6.09-.62z')),
         icon('tag', 'Label', 'tag grup kategori', p('M3.5 5.5v6.2a2 2 0 0 0 .6 1.4l6.8 6.8a2 2 0 0 0 2.8 0l6.2-6.2a2 2 0 0 0 0-2.8l-6.8-6.8a2 2 0 0 0-1.4-.6H5.5a2 2 0 0 0-2 2z'), a(dot(8, 8, 1.1))),
         icon('sidebar', 'Bilah samping', 'sidebar panel', WINDOW, p('M9.5 4.5v15'), a(p('M6 8.5h1M6 11.5h1'))),
@@ -152,6 +162,8 @@ export default {
         icon('hide', 'Sembunyikan', 'eye off tutup', EYE, c(12, 12, 3), a(p('M4 4l16 16'))),
         icon('maximize', 'Perbesar', 'fullscreen layar penuh', p('M14.5 4.5h5v5M9.5 19.5h-5v-5M19.5 4.5l-6 6M4.5 19.5l6-6')),
         icon('open-external', 'Buka di luar', 'external link jendela', p('M11 4.5H6.5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V13'), a(p('M14.5 3.5h6v6M20.5 3.5l-9 9'))),
+        icon('import', 'Impor', 'import impor masuk muat load buka berkas', p('M14.5 4.5H18a2.5 2.5 0 0 1 2.5 2.5v10a2.5 2.5 0 0 1-2.5 2.5h-3.5'), a(p('M3.5 12h11M11 8.5l3.5 3.5-3.5 3.5'))),
+        icon('export', 'Ekspor', 'export ekspor keluar simpan save', p('M9.5 4.5H6A2.5 2.5 0 0 0 3.5 7v10A2.5 2.5 0 0 0 6 19.5h3.5'), a(p('M9.5 12h11M17 8.5l3.5 3.5-3.5 3.5'))),
       ],
     },
   ],

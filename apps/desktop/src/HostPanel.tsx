@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { searchGroups } from "./hosts";
+import { foldKey, searchGroups, toggleFold } from "./hosts";
 import { useMessages } from "./i18n";
 import { Icon } from "./icons";
-import { ImportButtons, type ImportSource } from "./ImportButtons";
+import { ImportButton, type ImportSource } from "./ImportButton";
+import { useShortcut, withKey } from "./ShortcutsContext";
 import type { Host, HostGroup, VaultStatus } from "./ipc";
 
 interface Props {
@@ -11,20 +12,28 @@ interface Props {
   onConnect: (host: Host) => void;
   onEdit: (host: Host | null) => void;
   onManage: () => void;
-  hasJava: boolean;
   onImport: (source: ImportSource) => void;
+  onError: (reason: unknown) => void;
   onSettings: () => void;
   logOpen: boolean;
   onLog: () => void;
   onLock: () => void;
   onUnlock: () => void;
+  /** Grup yang ditutup; disimpan di pengaturan. */
+  collapsed: readonly string[];
+  onCollapsed: (collapsed: string[]) => void;
 }
 
 export function HostPanel(props: Props) {
   const { groups, vault, onConnect, onEdit, onSettings } = props;
   const t = useMessages();
+  const managerKey = useShortcut("openManager");
+  const settingsKey = useShortcut("openSettings");
   const [query, setQuery] = useState("");
   const found = searchGroups(groups, query);
+  // Selama mencari, semua grup dibuka tanpa mengubah yang tersimpan, seperti versi Java.
+  const searching = query.trim() !== "";
+  const isOpen = (name: string) => searching || !name || !props.collapsed.includes(foldKey(name));
   const hasHosts = groups.some(({ hosts }) => hosts.length > 0);
   const first = found[0]?.hosts[0];
   // Dengan "Ingat di PC ini", vault yang terkunci otomatis terbuka lagi sendiri, jadi yang berguna tetap tombol kunci.
@@ -60,8 +69,22 @@ export function HostPanel(props: Props) {
       <div className="host-list">
         {found.map(({ name, hosts }) => (
           <section key={name}>
-            {name && <h2>{name.replaceAll("/", " / ")}</h2>}
-            <ul>
+            {name && (
+              <h2>
+                <button
+                  type="button"
+                  className="group-toggle"
+                  aria-expanded={isOpen(name)}
+                  disabled={searching}
+                  onClick={() => props.onCollapsed(toggleFold(props.collapsed, foldKey(name)))}
+                >
+                  <Icon name="chevron-down" size={14} className={isOpen(name) ? undefined : "folded"} />
+                  <span>{name.replaceAll("/", " / ")}</span>
+                  {!isOpen(name) && <span className="group-count">{hosts.length}</span>}
+                </button>
+              </h2>
+            )}
+            <ul hidden={!isOpen(name)}>
               {hosts.map((host) => (
                 <li key={host.id}>
                   <button
@@ -94,12 +117,12 @@ export function HostPanel(props: Props) {
       </div>
 
       <div className="hosts-actions">
-        {!hasHosts && <ImportButtons hasJava={props.hasJava} onImport={props.onImport} />}
+        {!hasHosts && <ImportButton onImport={props.onImport} onError={props.onError} />}
         <button
           type="button"
           className="button manage"
           id="manage"
-          data-tip="Ctrl+Shift+H"
+          data-tip={withKey(t.panel.manage, managerKey)}
           onClick={props.onManage}
         >
           <Icon name="host" />
@@ -110,7 +133,7 @@ export function HostPanel(props: Props) {
           className="button icon-only"
           id="settings"
           aria-label={t.panel.settings}
-          data-tip={t.panel.settings}
+          data-tip={withKey(t.panel.settings, settingsKey)}
           onClick={onSettings}
         >
           <Icon name="settings" />

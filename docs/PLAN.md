@@ -1,7 +1,9 @@
 # Plan: TermUL versi Rust
 
 - Status: Fase 1 berjalan atas permintaan user (ADR 0001), M1–M5 sebagian besar selesai. G1 dan G4 masih menunggu konfirmasi user.
-  Perapian tampilan di luar plan (ikon, tooltip, form, dropdown, dialog native mengikuti tema) dicatat di `CHANGELOG.md`
+  Pekerjaan di luar plan atas permintaan user dicatat di `CHANGELOG.md`: perapian tampilan (ikon, tooltip, form, dropdown,
+  dialog native bertema, wordmark), Pengaturan sebagai dialog, impor satu tombol, ekspor profil, kemajuan Tes koneksi,
+  grup yang bisa ditutup, pratinjau font, shortcut yang bisa diganti, dan gambar latar terminal
 - Tanggal: 2026-12-07, diperbarui 2026-12-08
 - Versi Java (acuan perilaku): `D:\IdeaProjects\my-personal-terminal`
 
@@ -293,12 +295,17 @@ Supaya tidak ada kejutan, build macOS dijalankan di CI sejak awal Fase 2.
 
 ## Backlog
 
-Dikerjakan hanya kalau terasa kurang setelah dipakai: FTP/FTPS, highlight teks, theme editor, gambar latar, upload
-antar-server, ikuti folder terminal, lepas tab, shortcut yang bisa diganti, tray, run at startup, menu Explorer, layar
+Dikerjakan hanya kalau terasa kurang setelah dipakai: FTP/FTPS, highlight teks, theme editor, upload
+antar-server, ikuti folder terminal, lepas tab, tray, run at startup, menu Explorer, layar
 idle, streak, agent SSH, dan Linux.
 
 Perapian kecil yang tertunda: efek hover di tombol dialog native, ellipsis di teks dropdown yang terlalu panjang, Tes untuk
-isian form yang belum disimpan, dan pesan di window kalau UI gagal dimuat.
+isian form yang belum disimpan, pesan di window kalau UI gagal dimuat, grup bersarang di panel host, shortcut di dalam
+Kelola host yang bisa diganti, gambar latar yang ikut berganti saat wallpaper desktop diganti, dan pengaturan GPU
+(Otomatis / Hemat daya / Performa tinggi) kalau uji `--force_low_power_gpu` membuktikan bedanya.
+
+Shortcut yang bisa diganti dan gambar latar terminal sudah dikerjakan lebih awal atas permintaan user (lihat
+`CHANGELOG.md`).
 
 Catatan agent SSH: pilihan `AGENT` di versi Java saat ini mencoba key default di `~/.ssh` lalu password, bukan agent
 sungguhan. MVP meniru perilaku itu supaya profil lama tetap jalan.
@@ -315,6 +322,8 @@ sungguhan. MVP meniru perilaku itu supaya profil lama tetap jalan.
 | Dua vault berbeda isi selama masa transisi | Password baru diubah di versi Rust. Vault yang berbeda hanya diganti setelah konfirmasi |
 | Cakupan melebar | Fitur baru masuk backlog sampai MVP selesai |
 | Warna dialog native datang dari webview, padahal dialog itu dipakai untuk peringatan keamanan | Hanya warna yang dikirim; palet yang kontrasnya kurang diganti palet bawaan (ADR 0008) |
+| Gambar latar dibaca dari disk dan dikirim ke webview | Path hanya dari config, isinya hanya kalau memang gambar, CSP cukup ditambah `img-src blob:` (ADR 0009) |
+| Laptop dua GPU: WebView2 merender di NVIDIA, layar internal ditampilkan Intel | Tidak ada animasi yang menggambar ulang terus-menerus (diukur lewat tracing); panel penuh tanpa efek latar. Sisa bedanya di layar internal belum tuntas |
 
 ## Keputusan terbuka
 
@@ -332,5 +341,6 @@ sungguhan. MVP meniru perilaku itu supaya profil lama tetap jalan.
 3. User: coba hotkey sudo/root di server staging, lalu pasang lewat installer.
    Sekalian lihat tampilan baru (ikon, form, dropdown, dialog password) di tema yang dipakai sehari-hari.
 4. Ukur ulang RAM dan startup, karena vault dan profil sudah ada.
+   User: ulangi uji `--force_low_power_gpu` di layar laptop, untuk memutuskan perlu tidaknya pengaturan GPU.
 5. Masa uji pakai 5 hari kerja.
 6. Koneksi bersama beberapa tab (M3) tidak menghalangi uji pakai, karena setiap tab sudah punya koneksi sendiri.

@@ -16,8 +16,8 @@ const ENVIRONMENT: Record<HostInput["environment"], string> = {
 const SECRET: Record<SecretKind, string> = {
   login: "Login",
   passphrase: "Passphrase key",
-  sudo: "sudo (Ctrl+Shift+P)",
-  root: "root (Ctrl+Shift+R)",
+  sudo: "sudo",
+  root: "root",
 };
 
 const VAULT_IMPORT: Record<VaultImport, string> = {
@@ -61,13 +61,66 @@ export const id = {
     restore: "Restore",
   },
 
+  shortcuts: {
+    hint: "Klik sebuah shortcut, lalu tekan kombinasi barunya. Esc membatalkan, Backspace mematikannya.",
+    global: "Di mana saja",
+    terminal: "Saat terminal aktif",
+    recording: "Tekan kombinasi…",
+    none: "Tidak ada",
+    change: (action: string) => `Ganti shortcut ${action}`,
+    reset: (combo: string) => `Kembalikan ke ${combo}`,
+    problems: {
+      reserved: (combo: string) => `${combo} dipakai untuk menempel atau menyalin, jadi tidak bisa dipakai.`,
+      needsModifier: "Pakai Ctrl atau Alt, atau tombol F1–F12, supaya tidak menghalangi mengetik di terminal.",
+      taken: (combo: string, other: string) => `${combo} sudah dipakai untuk "${other}".`,
+    },
+    actions: {
+      openManager: "Buka Kelola host",
+      openSettings: "Buka Pengaturan",
+      fontBigger: "Perbesar font terminal",
+      fontSmaller: "Perkecil font terminal",
+      fontReset: "Kembalikan ukuran font terminal",
+      injectSudo: "Kirim password sudo",
+      injectRoot: "Kirim password root",
+      terminalSearch: "Cari di terminal",
+      copy: "Salin teks yang dipilih",
+    },
+  },
+
+  export: {
+    button: "Ekspor",
+    tip: "Simpan daftar host ke file .json (Ctrl+E). Password tidak ikut",
+    title: "Ekspor host",
+    scope: "Host yang diekspor",
+    all: "Semua host",
+    shown: "Yang tampil di daftar",
+    picked: "Yang dipilih",
+    count: (count: number) => `${count} host`,
+    preview: "Isi file",
+    hint: "Tanpa password. Bisa diimpor oleh TermUL versi ini maupun versi Java.",
+    copy: "Salin",
+    save: "Simpan…",
+    copied: (count: number) => `${count} host disalin sebagai JSON.`,
+    saved: (count: number, path: string) => `${count} host diekspor ke ${path}`,
+  },
+
   import: {
-    file: "Impor profil",
-    fileTip: "Dari file ekspor TermUL (.json). Password tidak ikut",
+    button: "Impor",
+    tip: "Dari TermUL versi Java di PC ini, atau dari file profil (.json)",
+    title: "Impor host",
+    javaFound: "TermUL versi Java ditemukan di PC ini. Pilih sumber impornya.",
+    options: {
+      java: {
+        title: "TermUL versi Java",
+        detail: "Semua host, host key, dan vault password dari versi Java di PC ini. Data versi Java tidak diubah.",
+      },
+      file: {
+        title: "File profil (.json)",
+        detail: "File ekspor TermUL atau profiles.json. Hanya daftar host; password tidak ikut.",
+      },
+    },
     fileResult: (hosts: ImportReport) =>
       `Impor selesai. ${[`${hosts.added} host ditambahkan`, ...notAdded(hosts)].join("; ")}.`,
-    java: "Impor dari Java",
-    javaTip: "Semua host, host key, dan vault password dari TermUL versi Java di PC ini",
     javaResult: ({ hosts, keysAdded, keysSkipped }: ImportResult, vault: VaultImport) => {
       const parts = [`${hosts.added} host dan ${keysAdded} host key ditambahkan`, ...notAdded(hosts)];
       if (keysSkipped > 0) {
@@ -90,24 +143,55 @@ export const id = {
   },
 
   settings: {
+    title: "Pengaturan",
+    close: "Tutup (Esc)",
+    sections: {
+      appearance: "Tampilan",
+      terminal: "Terminal",
+      shortcuts: "Shortcut",
+      security: "Keamanan",
+      general: "Umum",
+    },
+    saved: "Perubahan langsung dipakai dan disimpan.",
+    nothingHere: "Belum ada pengaturan di bagian ini untuk OS ini.",
     language: "Bahasa",
+    languageHint: "Bahasa menu dan tombol. Pesan dari koneksi dan dialog password masih berbahasa Indonesia.",
     theme: "Tema",
+    themeHint: "Warna dan bentuk seluruh aplikasi. Salin tema untuk mengubahnya sendiri.",
     myThemes: "Tema saya",
     builtIn: "Bawaan",
     copyTheme: "Salin tema",
     icons: "Ikon",
+    iconsHint: "Gaya ikon di tombol dan menu.",
     backdrop: "Latar",
+    backdropHint: "Efek di balik window. Blur, Acrylic, dan Mica membuat desktop di belakangnya terlihat samar.",
     backdrops: { none: "Tanpa blur", blur: "Blur", acrylic: "Acrylic", mica: "Mica" },
-    opacity: "Opasitas terminal",
+    opacity: "Opasitas latar",
+    opacityHint: "Seberapa pekat latar terminal. Teksnya tetap penuh.",
     uiFont: "Font window",
+    uiFontHint: "Font menu, tombol, dan form.",
+    uiFontSample: "Kelola host · Sambungkan · Pengaturan 0123456789",
+    uiFontSize: "Ukuran font window",
     followTheme: (font?: string) => (font ? `Ikuti tema (${font})` : "Ikuti tema"),
     font: "Font terminal",
+    fontHint: "Hanya font monospace yang terpasang yang ditampilkan.",
     defaultFont: (font: string) => `Bawaan (${font})`,
     fontMissing: (font: string) => `${font} (tidak terpasang)`,
-    fontSize: "Ukuran",
+    fontSize: "Ukuran font terminal",
+    image: "Gambar latar",
+    imageHint: "Tampil di belakang teks terminal, sesuai opasitas latar.",
+    imageKinds: { none: "Tanpa gambar", file: "File gambar", wallpaper: "Wallpaper desktop" },
+    imageFile: "File gambar",
+    imageNone: "Belum dipilih",
+    imagePick: "Pilih gambar…",
+    imageVisibility: "Kejelasan gambar",
+    imageVisibilityHint: "Makin kecil, makin tertutup warna latar tema, supaya teks tetap terbaca.",
+    imageBlur: "Blur gambar",
     scrollback: "Baris riwayat",
+    scrollbackHint: "Jumlah baris yang bisa digulir ke atas, untuk setiap tab.",
     remember: "Ingat vault di PC ini",
     rememberHint: "Vault terbuka tanpa master password selama memakai akun Windows ini",
+    noVault: "Belum ada vault. Vault dibuat saat password pertama disimpan dari form host.",
   },
 
   form: {
@@ -251,8 +335,11 @@ export const id = {
     works: "Koneksi berhasil",
     notTested: "Login belum dites",
     failed: { connect: "Koneksi gagal", hostKey: "Host key ditolak", login: "Login gagal" },
-    reached: (address: string, millis: number) => `${address} tercapai dalam ${millis} ms`,
-    hostKeyKnown: "Host key cocok dengan known_hosts",
+    connecting: (address: string) => `Menghubungi ${address} dan memeriksa host key`,
+    reached: (address: string, millis: number) =>
+      `${address} tercapai dalam ${millis} ms, host key cocok dengan known_hosts`,
+    loggingIn: (username: string) => `Login sebagai ${username}`,
+    closing: "Menutup sesi tes",
     signedIn: (username: string, password: boolean) =>
       `Login sebagai ${username} dengan ${password ? "password" : "key"}`,
     closed: "Sesi tes sudah ditutup",

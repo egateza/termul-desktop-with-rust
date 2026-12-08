@@ -4,6 +4,57 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
 ## 2026-12-08
 
+- **Perbaikan: panel di luar terminal tetap tembus walaupun latar window "Tanpa blur".** Panel dibuat 88% pekat supaya
+  blur, acrylic, atau mica di belakang window terlihat, tetapi itu juga berlaku tanpa efek latar, sehingga desktop
+  terlihat tajam di balik panel. Sekarang panel penuh kalau tanpa efek latar.
+- **Wordmark di title bar memakai ikon TermUL dan garis bawah kuning**, seperti versi Java: ikon aplikasi (diambil dari
+  `icon.ico` yang sama, 16/24/32 px sesuai DPI), lalu `termul_` dengan garis bawah amber (`#f0b34a`, atau `#b07410` di
+  tema terang supaya terbaca) yang berkedip seperti kursor; kedipan mati kalau Windows diatur untuk mengurangi animasi.
+  Kedipnya memakai timer, bukan animasi CSS: animasi CSS membuat WebView2 menggambar ulang sekitar 430 kali per detik
+  walaupun window diam, sehingga window terasa berat saat digeser di layar laptop (GPU Intel menampilkan hasil render
+  NVIDIA). Dengan timer hanya 2 kali per detik. Vite tidak lagi menyisipkan aset kecil sebagai `data:`, karena CSP
+  melarangnya.
+- **Gambar latar terminal** (dari Backlog, dikerjakan atas permintaan user): tanpa gambar, file gambar, atau wallpaper
+  desktop, dengan pengaturan kejelasan (bawaan 40%, seperti versi Java) dan blur, di Pengaturan → Terminal. Gambarnya
+  ditutup warna latar tema sesuai kejelasannya, dan seluruh latar tetap mengikuti opasitas terminal. Rust membaca gambar
+  dari path di config dan hanya mengirimnya kalau memang gambar; CSP ditambah `img-src blob:` (ADR 0009). File yang
+  bukan gambar ditolak dengan pesan, dan gambar sebelumnya tidak dipakai lagi.
+- **Perbaikan: huruf di terminal terlihat terlalu tebal.** Renderer WebGL xterm.js tidak bisa menggambar huruf dengan
+  anti-aliasing yang benar di atas latar transparan, padahal latar terminal transparan selama opasitasnya di bawah 100%
+  (bawaannya 70%). Sekarang latar transparan memakai renderer DOM, dan WebGL hanya dipakai saat opasitas 100%, dengan
+  latar penuh. Dibandingkan lewat screenshot di ketiga kombinasi. Renderer DOM sedikit lebih lambat untuk output yang
+  sangat banyak.
+- **Shortcut bisa diganti, dan ada shortcut ukuran font terminal** (dari Backlog, dikerjakan atas permintaan user).
+  `Ctrl+=` memperbesar, `Ctrl+-` memperkecil, dan `Ctrl+0` mengembalikan ukuran font terminal; ukurannya ikut tersimpan.
+  Kategori Shortcut di Pengaturan menampilkan semua shortcut. Shortcut diganti dengan mengklik lalu menekan kombinasi
+  baru, dimatikan dengan Backspace, dan dikembalikan ke bawaan dengan tombolnya. Kombinasi yang sudah dipakai aksi lain,
+  dipakai untuk menempel/menyalin, atau tanpa Ctrl/Alt (selain F1–F12) ditolak dengan alasannya. Yang disimpan di
+  `config.json` (`shortcuts`) hanya yang berbeda dari bawaan, dan Rust membuang isi yang tidak wajar. Tombol dibaca dari
+  posisinya di keyboard, jadi tetap sama di layout lain. Tooltip, label password sudo/root, dan judul dialog ikut
+  menampilkan shortcut yang berlaku. Shortcut di dalam Kelola host (Ctrl+F, Ctrl+N, F2, dan lainnya) belum bisa diganti.
+- **Pratinjau font di Pengaturan.** Setiap font di daftar pilihan ditulis dengan font itu sendiri. Di bawah Font window
+  ada contoh teks UI, dan di bawah Font terminal ada contoh baris shell berisi huruf yang sering tertukar (`0O 1lI`),
+  simbol, dan garis kotak, dengan ukuran yang sedang dipilih.
+- **Grup di panel host bisa dibuka dan ditutup**, dan statusnya disimpan di `config.json` (`collapsedGroups`), jadi
+  tetap sama setelah aplikasi dibuka lagi. Grup yang tertutup menampilkan jumlah host di dalamnya. Selama mencari, semua
+  grup dibuka tanpa mengubah yang tersimpan. Perilaku dan bentuk kuncinya (`group:<path>`) sama dengan versi Java.
+- **Tes koneksi menampilkan kemajuan per langkah**: menghubungi setiap server di rute (termasuk jump host) dan memeriksa
+  host key, login, lalu menutup sesi. Langkah yang sedang berjalan memakai ikon loading yang berputar. Rust mengirim
+  kemajuannya lewat channel saat setiap server tercapai, dan setiap langkah tampil paling sedikit 450 ms supaya server di
+  jaringan lokal tidak terlihat selesai sekaligus. Langkah yang tidak sempat dikerjakan karena tes gagal tidak ditampilkan.
+- **Ekspor profil** dari Kelola host (tombol Ekspor atau `Ctrl+E`), seperti versi Java: pilih semua host, yang tampil di
+  daftar, atau yang dipilih; lihat isinya; lalu salin sebagai JSON atau simpan lewat dialog "Simpan sebagai" Windows
+  (menimpa file ditanyakan dulu, penulisan atomic). Bentuk file sama dengan file Ekspor versi Java, jadi bisa diimpor
+  oleh kedua versi. Isinya tanpa password karena profil memang tidak menyimpannya. Field yang hanya dipakai versi Java,
+  seperti `autoSudo`, ikut diekspor seperti di versi Java, tetapi tetap dibuang saat file diimpor di versi ini.
+- **Dua tombol impor digabung menjadi satu tombol Impor.** Data versi Java dicari saat tombol diklik. Kalau ada, user
+  memilih antara TermUL versi Java (semua host, host key, dan vault) atau file profil `.json`, seperti menu impor di versi
+  Java. Kalau tidak ada, pemilih file langsung dibuka. Sebelumnya tombol "Impor dari Java" muncul sendiri berdasarkan
+  pengecekan saat aplikasi dibuka.
+- **Pengaturan pindah ke dialog** (tombol Pengaturan atau `Ctrl+,`), bukan lagi baris di atas terminal yang menggeser
+  isinya. Isinya dibagi per kategori: Tampilan, Terminal, Keamanan, dan Umum, dan setiap pengaturan punya penjelasan
+  singkat. Pengaturan baru cukup ditambah sebagai baris di salah satu kategori, atau sebagai kategori baru. Perubahan tetap
+  langsung dipakai dan disimpan, tanpa tombol Simpan.
 - **Dialog password dan pertanyaan Ya/Tidak mengikuti warna tema.** Latar, teks, kolom, tombol, dan judul window memakai
   warna tema aktif; kolomnya bergaris aksen saat difokus, dan tombol "Ya" di pertanyaan berisiko bergaris merah. Dialog
   tetap native, dan warna yang membuat teks sulit dibaca diganti warna bawaan. Alasannya di ADR 0008. Tombol di aplikasi

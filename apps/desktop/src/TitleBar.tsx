@@ -1,4 +1,7 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import icon16 from "./assets/termul-16.png";
+import icon24 from "./assets/termul-24.png";
+import icon32 from "./assets/termul-32.png";
 import { useMessages } from "./i18n";
 import { type MaxButtonLook, setMaxButtonBounds, windowAction } from "./ipc";
 
@@ -8,10 +11,40 @@ interface Props {
   children: ReactNode;
 }
 
+/** Jeda kedip kursor wordmark, seperti kursor teks Windows. */
+const BLINK_MS = 530;
+
+/**
+ * Kursor wordmark berkedip lewat timer, bukan animasi CSS: animasi CSS membuat WebView2 menggambar ulang setiap frame
+ * (sekitar 430 kali per detik di layar 144 Hz) walaupun kursornya hanya berganti dua kali per detik.
+ */
+function useBlink(): boolean {
+  const [on, setOn] = useState(true);
+  useEffect(() => {
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let timer: number | undefined;
+    const start = () => {
+      window.clearInterval(timer);
+      setOn(true);
+      if (!reduced.matches) {
+        timer = window.setInterval(() => setOn((value) => !value), BLINK_MS);
+      }
+    };
+    start();
+    reduced.addEventListener("change", start);
+    return () => {
+      window.clearInterval(timer);
+      reduced.removeEventListener("change", start);
+    };
+  }, []);
+  return on;
+}
+
 /** Area kosongnya menyeret window lewat CSS `app-region: drag`, jadi dobel klik dan menu sistem ditangani Windows. */
 export function TitleBar({ maximized, maxLook, children }: Props) {
   const t = useMessages();
   const maxButton = useRef<HTMLButtonElement>(null);
+  const cursorOn = useBlink();
 
   useEffect(() => {
     const button = maxButton.current;
@@ -52,7 +85,13 @@ export function TitleBar({ maximized, maxLook, children }: Props) {
 
   return (
     <header className="titlebar">
-      <span className="brand">termul_</span>
+      {/* Seperti versi Java: ikon aplikasi lalu wordmark, dengan garis bawah amber yang berkedip seperti kursor. */}
+      <span className="brand" role="img" aria-label="TermUL">
+        <img src={icon16} srcSet={`${icon16} 1x, ${icon24} 1.5x, ${icon32} 2x`} alt="" draggable={false} />
+        <span aria-hidden="true">
+          termul<span className="brand-cursor" data-off={cursorOn ? undefined : ""}>_</span>
+        </span>
+      </span>
       {children}
       <div className="window-buttons">
         <button type="button" aria-label={t.app.minimize} onClick={() => void windowAction("minimize")}>

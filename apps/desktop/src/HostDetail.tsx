@@ -6,12 +6,24 @@ import { Icon } from "./icons";
 import {
   type Host,
   type HostList,
+  type HostTestProgress,
   type HostTestResult,
+  type ReachedHost,
   listSecrets,
   type SecretKind,
   stopHostTest,
   testHost,
 } from "./ipc";
+
+interface TestState {
+  /** Membedakan tes yang diulang, supaya tampilannya mulai dari awal lagi. */
+  started: number;
+  hops: string[];
+  reached: ReachedHost[];
+  result: HostTestResult | null;
+}
+
+const newTest = (): TestState => ({ started: Date.now(), hops: [], reached: [], result: null });
 
 interface Props {
   list: HostList;
@@ -53,16 +65,29 @@ function OneHost({ host, list, hosts, onError, ...actions }: Props & { host: Hos
     };
   }, [host.id]);
 
-  /** `result` null = tes masih berjalan. */
-  const [test, setTest] = useState<{ result: HostTestResult | null } | null>(null);
+  /** `result` null = tes masih berjalan. `hops` dan `reached` adalah kemajuannya sejauh ini. */
+  const [test, setTest] = useState<TestState | null>(null);
   const testing = test?.result === null;
   useEffect(() => {
     if (!testing) {
       return;
     }
     let mounted = true;
-    testHost(host.id).then(
-      (result) => mounted && setTest({ result }),
+    const onProgress = (progress: HostTestProgress) => {
+      if (!mounted) {
+        return;
+      }
+      setTest((current) => {
+        if (!current || current.result) {
+          return current;
+        }
+        return progress.kind === "route"
+          ? { ...current, hops: progress.hops }
+          : { ...current, reached: [...current.reached, progress] };
+      });
+    };
+    testHost(host.id, onProgress).then(
+      (result) => mounted && setTest((current) => current && { ...current, result }),
       (reason: unknown) => {
         if (mounted) {
           setTest(null);
@@ -127,6 +152,9 @@ function OneHost({ host, list, hosts, onError, ...actions }: Props & { host: Hos
       </div>
       {test && (
         <HostTest
+          key={test.started}
+          hops={test.hops}
+          reached={test.reached}
           result={test.result}
           username={host.username}
           hasSudo={!!secrets?.some((kind) => kind === "sudo" || kind === "root")}
@@ -148,7 +176,7 @@ function OneHost({ host, list, hosts, onError, ...actions }: Props & { host: Hos
           className="button test"
           data-tip={t.test.tip}
           disabled={testing}
-          onClick={() => setTest({ result: null })}
+          onClick={() => setTest(newTest())}
         >
           <Icon name="check" />
           {t.test.button}

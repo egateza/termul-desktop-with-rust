@@ -25,7 +25,9 @@ import {
 } from "./hosts";
 import { useMessages } from "./i18n";
 import { Icon, type IconName } from "./icons";
-import { ImportButtons, type ImportSource } from "./ImportButtons";
+import { ExportDialog } from "./ExportDialog";
+import { ImportButton, type ImportSource } from "./ImportButton";
+import { useShortcut } from "./ShortcutsContext";
 import type { Host, HostChange, HostInput, HostList, SaveResult } from "./ipc";
 
 /** `host` null = host baru, dengan `group` sebagai grup awalnya. */
@@ -42,7 +44,6 @@ interface Props {
   onDelete: (ids: string[]) => Promise<void>;
   onConnect: (hosts: Host[]) => void;
   onSave: (host: HostInput, draft: string) => Promise<SaveResult>;
-  hasJava: boolean;
   /** Hasilnya ringkasan untuk ditampilkan, atau `null` kalau dibatalkan. */
   onImport: (source: ImportSource) => Promise<string | null>;
   onNotify: (text: string, options?: { failed?: boolean }) => void;
@@ -54,6 +55,7 @@ interface Props {
 export function HostManager(props: Props) {
   const { list, onChange, onNotify } = props;
   const t = useMessages();
+  const shortcut = useShortcut("openManager");
   const dialog = useRef<HTMLDialogElement>(null);
   const searchField = useRef<HTMLInputElement>(null);
   const rows = useRef<HTMLDivElement>(null);
@@ -71,6 +73,7 @@ export function HostManager(props: Props) {
   const [sorting, setSorting] = useState(false);
   const [managingGroups, setManagingGroups] = useState(false);
   const [deleting, setDeleting] = useState<Host[] | null>(null);
+  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     dialog.current?.showModal();
@@ -258,6 +261,9 @@ export function HostManager(props: Props) {
     } else if (key === "n") {
       event.preventDefault();
       leave(() => openForm(null));
+    } else if (key === "e" && all.length > 0) {
+      event.preventDefault();
+      setExporting(true);
     } else if (key === "d" && only) {
       event.preventDefault();
       leave(() => duplicate(only));
@@ -364,7 +370,7 @@ export function HostManager(props: Props) {
       >
         <header>
           <h1>{t.manager.title}</h1>
-          <span className="muted">Ctrl+Shift+H</span>
+          <span className="muted">{shortcut}</span>
           <button
             type="button"
             className="plain close"
@@ -398,12 +404,22 @@ export function HostManager(props: Props) {
             }}
           />
           <span className="muted">{t.manager.count(shown.length, all.length)}</span>
-          <ImportButtons
-            hasJava={props.hasJava}
+          <ImportButton
+            onError={fail}
             onImport={(source) => {
               props.onImport(source).then((text) => text && onNotify(text), fail);
             }}
           />
+          <button
+            type="button"
+            className="button export"
+            data-tip={t.export.tip}
+            disabled={all.length === 0}
+            onClick={() => setExporting(true)}
+          >
+            <Icon name="export" />
+            {t.export.button}
+          </button>
           <button
             type="button"
             className="button sort"
@@ -411,6 +427,7 @@ export function HostManager(props: Props) {
             disabled={all.length < 2}
             onClick={() => leave(toggleSorting)}
           >
+            <Icon name={sorting ? "check" : "sort"} />
             {sorting ? t.manager.sortDone : t.manager.sort}
           </button>
           <button
@@ -543,6 +560,16 @@ export function HostManager(props: Props) {
               discarding.action();
             }
           }}
+        />
+      )}
+      {exporting && (
+        <ExportDialog
+          all={all}
+          shown={shown}
+          picked={selected}
+          onNotify={(text) => onNotify(text)}
+          onError={fail}
+          onClose={() => setExporting(false)}
         />
       )}
       {deleting && (
