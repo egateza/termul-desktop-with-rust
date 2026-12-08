@@ -10,7 +10,9 @@ use tauri::{App, Manager, State, Theme, WebviewWindow, WindowEvent};
 use termul_core::config::Backdrop;
 #[cfg(windows)]
 use termul_platform::blur;
-use termul_platform::snap::{ButtonBounds, MaxButtonEvent, SnapButton};
+#[cfg(windows)]
+use termul_platform::snap::MaxButtonEvent;
+use termul_platform::snap::{ButtonBounds, SnapButton};
 
 use crate::instance::Instance;
 use crate::prompts::window_handle;
