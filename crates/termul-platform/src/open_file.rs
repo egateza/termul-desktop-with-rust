@@ -46,6 +46,23 @@ pub fn save(
     .map_err(|_| DialogError::Failed)
 }
 
+/// Folder pilihan user, atau `None` kalau dibatalkan.
+#[cfg(windows)]
+pub fn pick_folder(owner: isize, title: &str) -> Result<Option<PathBuf>, DialogError> {
+    std::thread::scope(|scope| {
+        scope
+            .spawn(|| windows_impl::pick_folder(owner, title))
+            .join()
+    })
+    .map_err(|_| DialogError::Failed)?
+    .map_err(|_| DialogError::Failed)
+}
+
+#[cfg(not(windows))]
+pub fn pick_folder(_owner: isize, _title: &str) -> Result<Option<PathBuf>, DialogError> {
+    Err(DialogError::Unsupported)
+}
+
 #[cfg(not(windows))]
 pub fn save(
     _owner: isize,
@@ -79,8 +96,8 @@ mod windows_impl {
     use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
     use windows::Win32::UI::Shell::{
         FILEOPENDIALOGOPTIONS, FOS_DONTADDTORECENT, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM,
-        FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST, FileOpenDialog, FileSaveDialog, IFileDialog,
-        IFileOpenDialog, IFileSaveDialog, SIGDN_FILESYSPATH,
+        FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, FileOpenDialog, FileSaveDialog,
+        IFileDialog, IFileOpenDialog, IFileSaveDialog, SIGDN_FILESYSPATH,
     };
     use windows::core::{HSTRING, PCWSTR, Result};
 
@@ -109,7 +126,17 @@ mod windows_impl {
         // SAFETY: tanpa syarat; object COM dibuat di apartment thread ini.
         let dialog: IFileOpenDialog =
             unsafe { CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)? };
-        show(&dialog, owner, title, file_type, FOS_FILEMUSTEXIST.0, None)
+        let options = FOS_FILEMUSTEXIST.0;
+        show(&dialog, owner, title, Some(file_type), options, None)
+    }
+
+    pub fn pick_folder(owner: isize, title: &str) -> Result<Option<PathBuf>> {
+        let _apartment = Apartment::enter()?;
+        // SAFETY: tanpa syarat; object COM dibuat di apartment thread ini.
+        let dialog: IFileOpenDialog =
+            unsafe { CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)? };
+        let options = FOS_PICKFOLDERS.0 | FOS_PATHMUSTEXIST.0;
+        show(&dialog, owner, title, None, options, None)
     }
 
     pub fn save(
@@ -123,21 +150,29 @@ mod windows_impl {
         let dialog: IFileSaveDialog =
             unsafe { CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)? };
         let options = FOS_OVERWRITEPROMPT.0 | FOS_PATHMUSTEXIST.0;
-        show(&dialog, owner, title, file_type, options, Some(file_name))
+        show(
+            &dialog,
+            owner,
+            title,
+            Some(file_type),
+            options,
+            Some(file_name),
+        )
     }
 
-    /// Bagian yang sama untuk kedua dialog. `options` ditambahkan ke pilihan bawaannya.
+    /// Bagian yang sama untuk semua dialog. `options` ditambahkan ke pilihan bawaannya.
     fn show(
         dialog: &IFileDialog,
         owner: isize,
         title: &str,
-        file_type: FileType<'_>,
+        file_type: Option<FileType<'_>>,
         options: u32,
         file_name: Option<&str>,
     ) -> Result<Option<PathBuf>> {
-        let (title, label) = (HSTRING::from(title), HSTRING::from(file_type.label));
-        let pattern = HSTRING::from(file_type.pattern);
-        let extension = HSTRING::from(file_type.pattern.trim_start_matches("*."));
+        let title = HSTRING::from(title);
+        let (label, pattern) = file_type.map_or(("", ""), |kind| (kind.label, kind.pattern));
+        let extension = HSTRING::from(pattern.trim_start_matches("*."));
+        let (label, pattern) = (HSTRING::from(label), HSTRING::from(pattern));
         let types = [COMDLG_FILTERSPEC {
             pszName: PCWSTR(label.as_ptr()),
             pszSpec: PCWSTR(pattern.as_ptr()),
@@ -149,7 +184,10 @@ mod windows_impl {
             let wanted = current | FOS_FORCEFILESYSTEM | FOS_DONTADDTORECENT;
             dialog.SetOptions(wanted | FILEOPENDIALOGOPTIONS(options))?;
             dialog.SetTitle(&title)?;
-            dialog.SetFileTypes(&types)?;
+            // Ditolak dialog yang memilih folder.
+            if file_type.is_some() {
+                dialog.SetFileTypes(&types)?;
+            }
             if let Some(name) = file_name {
                 dialog.SetFileName(&HSTRING::from(name))?;
                 dialog.SetDefaultExtension(&extension)?;

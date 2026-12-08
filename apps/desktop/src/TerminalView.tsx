@@ -30,10 +30,11 @@ interface Props {
   onError: (reason: unknown) => void;
   /** `null` = mulai menyambung lagi. */
   onEnded: (session: TerminalSession, notice: SessionNotice | null) => void;
+  onConnected: (session: TerminalSession, connected: boolean) => void;
 }
 
 export function TerminalView(props: Props) {
-  const { session, active, theme, settings, hostName, guarded, onError, onEnded } = props;
+  const { session, active, theme, settings, hostName, guarded, onError, onEnded, onConnected } = props;
   const t = useMessages();
   const host = useRef<HTMLDivElement>(null);
   const terminal = useRef<Terminal>(null);
@@ -144,6 +145,7 @@ export function TerminalView(props: Props) {
         return;
       }
       setState(next.kind);
+      onConnected(session, next.kind === "connected");
       if (next.kind === "ended") {
         onEnded(session, next.notice);
       }
@@ -184,7 +186,7 @@ export function TerminalView(props: Props) {
       terminal.current = null;
       term.dispose();
     };
-  }, [session, onError, onEnded]);
+  }, [session, onError, onEnded, onConnected]);
 
   const { font, fontSize, scrollback } = settings;
   useEffect(() => {

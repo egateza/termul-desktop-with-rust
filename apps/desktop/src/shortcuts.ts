@@ -6,7 +6,14 @@
  */
 
 /** Berlaku di mana saja selama tidak ada dialog terbuka. */
-export const GLOBAL_ACTIONS = ["openManager", "openSettings", "fontBigger", "fontSmaller", "fontReset"] as const;
+export const GLOBAL_ACTIONS = [
+  "openManager",
+  "openSettings",
+  "toggleFiles",
+  "fontBigger",
+  "fontSmaller",
+  "fontReset",
+] as const;
 /** Berlaku saat terminal difokus. */
 export const TERMINAL_ACTIONS = ["injectSudo", "injectRoot", "terminalSearch", "copy"] as const;
 export const ACTIONS = [...GLOBAL_ACTIONS, ...TERMINAL_ACTIONS] as const;
@@ -18,6 +25,7 @@ export type Action = (typeof ACTIONS)[number];
 export const DEFAULT_SHORTCUTS: Record<Action, string> = {
   openManager: "Ctrl+Shift+H",
   openSettings: "Ctrl+,",
+  toggleFiles: "Ctrl+Shift+E",
   fontBigger: "Ctrl+=",
   fontSmaller: "Ctrl+-",
   fontReset: "Ctrl+0",

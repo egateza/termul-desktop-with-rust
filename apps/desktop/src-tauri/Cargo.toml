@@ -16,11 +16,13 @@ serde_json.workspace = true
 tauri.workspace = true
 termul-core.workspace = true
 termul-platform.workspace = true
+termul-sftp.workspace = true
 termul-ssh.workspace = true
 termul-vault.workspace = true
 thiserror.workspace = true
 time = { workspace = true, features = ["local-offset"] }
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+tokio-util.workspace = true
 ureq.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 

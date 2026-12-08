@@ -12,12 +12,14 @@ publish = false
 # Crate lain didaftarkan di sini saat pertama kali dipakai crate lain.
 termul-core = { path = "crates/termul-core" }
 termul-platform = { path = "crates/termul-platform" }
+termul-sftp = { path = "crates/termul-sftp" }
 termul-ssh = { path = "crates/termul-ssh" }
 termul-vault = { path = "crates/termul-vault" }
 
 aes-gcm = { version = "0.11", features = ["zeroize"] }
 argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"] }
 bytes = "1.9"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 # hmac dan sha1 hanya untuk nama host ter-hash di known_hosts; versinya sama dengan yang dibawa russh.
 hmac = "0.13"
 log = { version = "0.4", features = ["std"] }
@@ -33,6 +35,9 @@ russh = { version = "=0.66.1", default-features = false, features = [
     "key-encryption",
     "key-rsa",
 ] }
+# Protokol SFTP di atas stream apa pun, jadi tidak terikat versi russh. Dikunci dengan alasan yang sama.
+# raw-string: nama file di server tidak selalu UTF-8.
+russh-sftp = { version = "=4.0.0", features = ["raw-string"] }
 semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -43,6 +48,7 @@ tempfile = "3"
 thiserror = "2"
 time = { version = "0.3", features = ["formatting"] }
 tokio = "1"
+tokio-util = "0.7"
 # Hanya untuk memeriksa rilis baru (ADR 0010). TLS dan sertifikatnya milik OS, jadi tidak membawa daftar CA sendiri.
 ureq = { version = "3.6", default-features = false, features = ["native-tls-no-default", "win-system-proxy"] }
 uuid = { version = "1", features = ["serde"] }

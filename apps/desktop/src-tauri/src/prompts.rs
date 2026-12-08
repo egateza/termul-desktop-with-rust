@@ -83,6 +83,17 @@ impl NativePrompter {
             .await
     }
 
+    pub async fn pick_download_folder(&self) -> Option<PathBuf> {
+        self.show(move |owner| open_file::pick_folder(owner, "Unduh ke folder"))
+            .await
+    }
+
+    /// `existing` tidak boleh kosong.
+    pub async fn overwrite(&self, existing: &[PathBuf]) -> bool {
+        self.confirm("Timpa file", overwrite_message(existing))
+            .await
+    }
+
     fn palette(&self) -> Palette {
         *self.palette.read().unwrap_or_else(PoisonError::into_inner)
     }
@@ -268,6 +279,26 @@ impl KeyProtector for WindowsKeyProtector {
     }
 }
 
+fn overwrite_message(existing: &[PathBuf]) -> String {
+    const SHOWN: usize = 6;
+    let names = existing.iter().take(SHOWN).map(|path| {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let mut short: String = name.chars().take(60).collect();
+        if short.len() < name.len() {
+            short.push('…');
+        }
+        short + "\n"
+    });
+    let more = match existing.len().saturating_sub(SHOWN) {
+        0 => String::new(),
+        more => format!("dan {more} lainnya\n"),
+    };
+    format!(
+        "Sudah ada di folder tujuan:\n\n{}{more}\nTimpa? Di dalam folder, hanya file bernama sama yang ditimpa.",
+        names.collect::<String>()
+    )
+}
+
 fn retry(attempt: u32) -> &'static str {
     if attempt > 1 {
         "Belum diterima, coba lagi.\n"
@@ -302,6 +333,18 @@ mod tests {
             danger: "#F14C4C".to_owned(),
             radius: 3,
         }
+    }
+
+    #[test]
+    fn konfirmasi_timpa_menyebut_nama_dan_tetap_pendek() {
+        let paths: Vec<_> = (0..8)
+            .map(|index| Path::new("folder").join(format!("{index}{}", "x".repeat(200))))
+            .collect();
+        let message = overwrite_message(&paths);
+        assert!(message.contains("\n5x") && !message.contains("\n6x"));
+        assert!(message.contains("dan 2 lainnya"));
+        assert!(message.chars().count() < 600);
+        assert!(!overwrite_message(&paths[..1]).contains("lainnya"));
     }
 
     #[test]

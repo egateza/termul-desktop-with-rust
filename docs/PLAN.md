@@ -282,10 +282,17 @@ Potong dengan urutan ini: tema terang, pencarian di terminal, pengaturan transpa
 
 ## Fase 2: File remote
 
-- [ ] Panel SFTP: jelajah, upload/download, drag & drop, progress, batal, rename, mkdir, hapus, chmod
+- [~] Panel SFTP: jelajah, upload/download, drag & drop, progress, batal, rename, mkdir, hapus, chmod.
+  Dimulai 2026-12-08 atas permintaan user, sebelum pemakaian 5 hari di Fase 1 selesai. Dibagi dua tahap:
+  - [x] Jelajah dan unduh: panel di samping terminal (`Ctrl+Shift+E`), saring, urutkan, unduh file dan folder dengan
+    progress, batal, dan konfirmasi menimpa. Diuji otomatis dan lewat aplikasi ke container OpenSSH; user memutuskan
+    2026-12-08 bahwa itu cukup, tanpa uji khusus di staging. Lihat ADR 0011
+  - [ ] Upload dan kelola: upload, drag & drop, rename, mkdir, hapus, chmod, menu klik kanan, salin path
 - [ ] Edit dengan editor lokal: unduh, pantau perubahan, upload otomatis
 - [ ] Upload atomic, mode file dipertahankan, deteksi konflik, penjaga line ending
 - [ ] Daftar file yang sedang diedit; upload yang gagal bisa diulang
+- [ ] Lihat saja: buka salinan sementara dengan aplikasi bawaan, tanpa upload
+- [ ] Bookmark folder, per host dan bersama
 
 **Selesai kalau:** transfer 500 MB bisa dibatalkan tanpa UI macet, dan file yang berubah di server tidak pernah tertimpa
 tanpa konfirmasi.
@@ -320,7 +327,7 @@ Supaya tidak ada kejutan, build macOS dijalankan di CI sejak awal Fase 2.
 ## Backlog
 
 Dikerjakan hanya kalau terasa kurang setelah dipakai: FTP/FTPS, highlight teks, theme editor, upload
-antar-server, ikuti folder terminal, lepas tab, tray, run at startup, menu Explorer, layar
+antar-server, ikuti folder terminal, dua panel file (lokal dan server), lepas tab, tray, run at startup, menu Explorer, layar
 idle, streak, agent SSH, dan Linux.
 
 Perapian kecil yang tertunda: efek hover di tombol dialog native, ellipsis di teks dropdown yang terlalu panjang, Tes untuk

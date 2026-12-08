@@ -103,6 +103,10 @@ pub enum SshError {
     TooManyJumps,
     #[error("Server menolak membuka terminal")]
     ShellRefused,
+    #[error(
+        "Server menolak membuka SFTP. Mungkin SFTP-nya dimatikan, atau jumlah channel per koneksi dibatasi (MaxSessions)"
+    )]
+    SftpRefused,
     #[error("Koneksi terputus")]
     Disconnected,
 }

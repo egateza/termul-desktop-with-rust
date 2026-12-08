@@ -1,4 +1,5 @@
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FilePanel } from "./FilePanel";
 import { type FormTarget, HostManager } from "./HostManager";
 import { HostPanel } from "./HostPanel";
 import type { ImportSource } from "./ImportButton";
@@ -35,7 +36,7 @@ import { TerminalView } from "./TerminalView";
 import { TitleBar } from "./TitleBar";
 import { SettingsDialog } from "./SettingsDialog";
 import { useTerminalImage } from "./terminalImage";
-import { ShortcutsContext } from "./ShortcutsContext";
+import { ShortcutsContext, withKey } from "./ShortcutsContext";
 import { actionFor, comboOf, isGlobal, resolveShortcuts, zoomed } from "./shortcuts";
 import { SessionToast, Toast } from "./Toast";
 import { TooltipLayer } from "./TooltipLayer";
@@ -58,6 +59,8 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [releaseDialog, setReleaseDialog] = useState<"update" | "whatsNew" | null>(null);
   const [logOpen, setLogOpen] = useState(false);
+  const [filesOpen, setFilesOpen] = useState(false);
+  const [connected, setConnected] = useState<ReadonlySet<TerminalSession>>(new Set());
   const [vault, setVault] = useState<VaultStatus | null>(null);
   const [list, setList] = useState(NO_HOSTS);
   /** `null` = pengelola host tertutup. */
@@ -83,6 +86,18 @@ export function App() {
       return notice ? next.set(session, notice) : next;
     });
   }, []);
+  const markConnected = useCallback((session: TerminalSession, online: boolean) => {
+    setConnected((existing) => {
+      const next = new Set(existing);
+      next.delete(session);
+      return online ? next.add(session) : next;
+    });
+  }, []);
+  // Hanya saat panelnya dibuka atau ditutup. Pindah tab tetap memfokuskan terminal.
+  useEffect(() => {
+    const target = filesOpen ? ".file-panel:not([hidden]) .file-list" : ".terminal-pane:not([hidden]) textarea";
+    document.querySelector<HTMLElement>(target)?.focus();
+  }, [filesOpen]);
   const { ready: settingsReady, settings, saved, change: changeSettings } = useSettings(report);
   const terminalImage = useTerminalImage(saved, report);
   const t = messagesFor(settings.language);
@@ -109,6 +124,7 @@ export function App() {
   );
   const bindings = useMemo(() => resolveShortcuts(settings.shortcuts), [settings.shortcuts]);
   const { fontSize } = settings;
+  const hasTabs = tabs.length > 0;
   // Shortcut terminal ditangani TerminalView; yang di sini berlaku di mana saja selama tidak ada dialog terbuka.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -126,13 +142,17 @@ export function App() {
         }
       } else if (action === "openSettings") {
         setSettingsOpen(true);
+      } else if (action === "toggleFiles") {
+        if (!event.repeat && hasTabs) {
+          setFilesOpen((open) => !open);
+        }
       } else {
         changeSettings({ fontSize: zoomed(fontSize, action) });
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [bindings, fontSize, changeSettings, openManager]);
+  }, [bindings, fontSize, changeSettings, openManager, hasTabs]);
 
   const ready = themeReady && settingsReady;
   useEffect(() => {
@@ -158,6 +178,7 @@ export function App() {
     const closing = tabs.find((tab) => tab.id === id);
     if (closing) {
       setSessionNotice(closing.session, null);
+      markConnected(closing.session, false);
     }
     setTabs((existing) => existing.filter((tab) => tab.id !== id));
     if (id === active) {
@@ -240,13 +261,26 @@ export function App() {
             maximized={maximized}
             maxLook={maxLook}
             badge={
-              newest &&
-              settings.autoUpdateCheck && (
-                <button type="button" className="update-badge" onClick={() => setReleaseDialog("update")}>
-                  <Icon name="download" size={14} />
-                  {t.updates.badge(newest.version)}
-                </button>
-              )
+              <>
+                {newest && settings.autoUpdateCheck && (
+                  <button type="button" className="update-badge" onClick={() => setReleaseDialog("update")}>
+                    <Icon name="download" size={14} />
+                    {t.updates.badge(newest.version)}
+                  </button>
+                )}
+                {hasTabs && (
+                  <button
+                    type="button"
+                    className="panel-toggle"
+                    aria-label={t.files.toggle}
+                    aria-expanded={filesOpen}
+                    data-tip={withKey(t.files.toggle, bindings.toggleFiles)}
+                    onClick={() => setFilesOpen(!filesOpen)}
+                  >
+                    <Icon name="sftp" />
+                  </button>
+                )}
+              </>
             }
           >
             <nav className="tabs">
@@ -284,55 +318,71 @@ export function App() {
               onUnlock={() => void unlockVault().catch(report)}
             />
             <div className="content">
-              <main
-                data-image={terminalImage ? "" : undefined}
-                style={
-                  {
-                    "--terminal-opacity": `${settings.opacity}%`,
-                    "--image-visibility": `${settings.terminalImageVisibility / 100}`,
-                    "--image-blur": `${settings.terminalImageBlur}`,
-                  } as CSSProperties
-                }
-              >
-                {terminalImage && (
-                  <div className="terminal-image" aria-hidden="true">
-                    <div style={{ backgroundImage: `url("${terminalImage}")` }} />
+              <div className="panes">
+                <main
+                  data-image={terminalImage ? "" : undefined}
+                  style={
+                    {
+                      "--terminal-opacity": `${settings.opacity}%`,
+                      "--image-visibility": `${settings.terminalImageVisibility / 100}`,
+                      "--image-blur": `${settings.terminalImageBlur}`,
+                    } as CSSProperties
+                  }
+                >
+                  {terminalImage && (
+                    <div className="terminal-image" aria-hidden="true">
+                      <div style={{ backgroundImage: `url("${terminalImage}")` }} />
+                    </div>
+                  )}
+                  {tabs.length === 0 && <p className="empty">{t.app.pickHost}</p>}
+                  {current.map(({ id, host, session }) => (
+                    <TerminalView
+                      key={id}
+                      session={session}
+                      active={id === active}
+                      theme={terminal}
+                      settings={settings}
+                      shortcuts={bindings}
+                      hostName={host.name}
+                      guarded={host.guarded}
+                      onError={report}
+                      onEnded={setSessionNotice}
+                      onConnected={markConnected}
+                    />
+                  ))}
+                  <div className="toasts">
+                    {current.map(({ id, host, session }) => {
+                      const notice = ended.get(session);
+                      return (
+                        notice && (
+                          <SessionToast
+                            key={id}
+                            hostName={host.name}
+                            notice={notice}
+                            onShowTab={id === active ? undefined : () => setActive(id)}
+                            onShowLog={() => setLogOpen(true)}
+                            onDismiss={() => setSessionNotice(session, null)}
+                          />
+                        )
+                      );
+                    })}
+                    {!manager && !settingsOpen && appToasts}
                   </div>
-                )}
-                {tabs.length === 0 && <p className="empty">{t.app.pickHost}</p>}
+                </main>
                 {current.map(({ id, host, session }) => (
-                  <TerminalView
+                  <FilePanel
                     key={id}
-                    session={session}
-                    active={id === active}
-                    theme={terminal}
-                    settings={settings}
-                    shortcuts={bindings}
+                    tab={id}
                     hostName={host.name}
-                    guarded={host.guarded}
-                    onError={report}
-                    onEnded={setSessionNotice}
+                    connected={connected.has(session)}
+                    visible={filesOpen && id === active}
+                    width={settings.filePanelWidth}
+                    onWidth={(filePanelWidth) => changeSettings({ filePanelWidth })}
+                    onClose={() => setFilesOpen(false)}
+                    onNotify={notify}
                   />
                 ))}
-                <div className="toasts">
-                  {current.map(({ id, host, session }) => {
-                    const notice = ended.get(session);
-                    return (
-                      notice && (
-                        <SessionToast
-                          key={id}
-                          hostName={host.name}
-                          notice={notice}
-                          onShowTab={id === active ? undefined : () => setActive(id)}
-                          onShowLog={() => setLogOpen(true)}
-                          onDismiss={() => setSessionNotice(session, null)}
-                        />
-                      )
-                    );
-                  })}
-                  {!manager && !settingsOpen && appToasts}
-                </div>
-              </main>
+              </div>
               {logOpen && <LogPanel onClose={() => setLogOpen(false)} onError={report} />}
             </div>
           </div>

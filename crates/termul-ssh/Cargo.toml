@@ -12,7 +12,7 @@ russh.workspace = true
 sha1.workspace = true
 termul-core.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["net", "rt", "time"] }
+tokio = { workspace = true, features = ["io-util", "net", "rt", "time"] }
 uuid.workspace = true
 zeroize.workspace = true
 

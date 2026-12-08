@@ -1,0 +1,431 @@
+//! Integration test ke OpenSSH sungguhan, memakai container yang sama dengan `termul-ssh`:
+//!
+//! ```text
+//! cargo test -p termul-sftp --test openssh -- --ignored
+//! ```
+
+#![allow(clippy::unwrap_used)] // Pengecualian di clippy.toml tidak mencakup fungsi pembantu di folder tests.
+
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+use tempfile::TempDir;
+use termul_core::Secret;
+use termul_sftp::{Kind, Sftp, SftpError, Summary};
+use termul_ssh::host_key::HostKeyInfo;
+use termul_ssh::{
+    Answer, AuthMethod, Connection, KnownHosts, Prompter, PtySize, ShellEvent, SshError, Target,
+    connect,
+};
+use tokio::time::{Instant, sleep, timeout};
+use uuid::Uuid;
+
+const IMAGE: &str = "termul-openssh-test";
+const PASSWORD: &str = "password-palsu";
+const WITH_SFTP: u16 = 2201;
+const WITHOUT_SFTP: u16 = 2202;
+const ONE_SESSION: u16 = 2203;
+
+struct User;
+
+impl Prompter for User {
+    fn trust_new_host<'a>(&'a self, _host_key: &'a HostKeyInfo) -> Answer<'a, bool> {
+        Box::pin(async { true }) // Container yang baru saja dibuat test ini.
+    }
+
+    fn password<'a>(&'a self, _target: &'a Target, _attempt: u32) -> Answer<'a, Option<Secret>> {
+        Box::pin(async { Some(Secret::new(PASSWORD.as_bytes().to_vec())) })
+    }
+
+    fn key_passphrase<'a>(
+        &'a self,
+        _target: &'a Target,
+        _key_file: &'a Path,
+        _attempt: u32,
+    ) -> Answer<'a, Option<Secret>> {
+        Box::pin(async { None })
+    }
+}
+
+fn docker(args: &[&str]) -> String {
+    let output = Command::new("docker").args(args).output().unwrap();
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "docker {args:?}: {error}");
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
+
+struct Server {
+    container: String,
+    dir: TempDir,
+}
+
+impl Server {
+    async fn start() -> Self {
+        static BUILT: OnceLock<()> = OnceLock::new();
+        BUILT.get_or_init(|| {
+            let context = concat!(env!("CARGO_MANIFEST_DIR"), "/../termul-ssh/tests/openssh");
+            docker(&["build", "-q", "-t", IMAGE, context]);
+        });
+        let ports = [WITH_SFTP, WITHOUT_SFTP, ONE_SESSION].map(|port| format!("127.0.0.1::{port}"));
+        let mut args = vec!["run", "-d", "--rm"];
+        for port in &ports {
+            args.extend(["-p", port]);
+        }
+        args.push(IMAGE);
+        let server = Self {
+            container: docker(&args),
+            dir: tempfile::tempdir().unwrap(),
+        };
+        let started = Instant::now();
+        while docker(&["logs", &server.container]) != "siap" {
+            assert!(started.elapsed() < Duration::from_secs(30));
+            sleep(Duration::from_millis(100)).await;
+        }
+        server
+    }
+
+    /// Dijalankan sebagai user yang login, di folder home-nya.
+    fn exec(&self, command: &str) -> String {
+        let args = ["exec", "-u", "dev", "-w", "/home/dev", &self.container];
+        docker(&[&args[..], &["bash", "-c", command]].concat())
+    }
+
+    async fn connect(&self, port: u16) -> Connection {
+        let auth = if port == ONE_SESSION {
+            let key = self.dir.path().join("key");
+            let text = docker(&["exec", &self.container, "cat", "/keys/ed25519"]);
+            fs::write(&key, text + "\n").unwrap();
+            AuthMethod::Key(key)
+        } else {
+            AuthMethod::Password
+        };
+        let mapped = docker(&["port", &self.container, &port.to_string()]);
+        let target = Target {
+            profile: Uuid::nil(),
+            host: "127.0.0.1".into(),
+            port: mapped.rsplit(':').next().unwrap().parse().unwrap(),
+            username: "dev".into(),
+            auth,
+            jump: None,
+        };
+        let known_hosts = Arc::new(KnownHosts::new(self.dir.path().join("known_hosts")));
+        connect(&target, &known_hosts, &User).await.unwrap()
+    }
+
+    /// Folder lokal kosong untuk hasil download.
+    fn local(&self) -> std::path::PathBuf {
+        let local = self.dir.path().join("hasil");
+        fs::create_dir_all(&local).unwrap();
+        local
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = Command::new("docker")
+            .args(["rm", "-f", &self.container])
+            .output();
+    }
+}
+
+async fn open(connection: &Connection) -> Sftp {
+    Sftp::open(connection.open_sftp().await.unwrap())
+        .await
+        .unwrap()
+}
+
+async fn download(sftp: &Sftp, sources: &[&str], target: &Path) -> Result<Summary, SftpError> {
+    let sources: Vec<_> = sources.iter().map(|source| (*source).to_owned()).collect();
+    let plan = sftp.plan_download(&sources, target).await?;
+    assert!(plan.existing().await.is_empty());
+    sftp.download(plan, false, &|_| {}).await
+}
+
+fn names(directory: &Path) -> Vec<String> {
+    let mut names: Vec<_> = fs::read_dir(directory)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn isi_folder_dibaca_lengkap() {
+    let server = Server::start().await;
+    server.exec(
+        "mkdir -p a/sub && cd a && printf 12345 > .env && chmod 640 .env && ln -s sub ke-folder \
+         && ln -s .env ke-file && ln -s tidak-ada putus && mkfifo pipa && touch $'byte-\\xff' \
+         && mkdir ../banyak && cd ../banyak && touch {1..3000}",
+    );
+    let connection = server.connect(WITH_SFTP).await;
+    let sftp = open(&connection).await;
+
+    assert_eq!(sftp.canonicalize(".").await.unwrap(), "/home/dev");
+    assert_eq!(sftp.canonicalize("a/sub/..").await.unwrap(), "/home/dev/a");
+
+    let listing = sftp.list("/home/dev/a").await.unwrap();
+    assert!(!listing.truncated);
+    let mut found: Vec<_> = listing
+        .entries
+        .iter()
+        .map(|entry| (entry.name.as_str(), entry.kind, entry.link))
+        .collect();
+    found.sort_by_key(|(name, ..)| *name);
+    assert_eq!(
+        found,
+        [
+            (".env", Kind::File, false),
+            ("byte-\u{fffd}", Kind::File, false),
+            ("ke-file", Kind::File, true),
+            ("ke-folder", Kind::Directory, true),
+            ("pipa", Kind::Other, false),
+            ("putus", Kind::Other, true),
+            ("sub", Kind::Directory, false),
+        ]
+    );
+    let env = listing.entries.iter().find(|e| e.name == ".env").unwrap();
+    assert_eq!((env.size, env.mode), (5, Some(0o640)));
+    assert_eq!((env.owner.as_str(), env.group.as_str()), ("dev", "dev"));
+    assert!(env.modified.is_some());
+
+    let many = sftp.list("/home/dev/banyak").await.unwrap();
+    assert_eq!(many.entries.len(), 3000);
+
+    let error = |path: &'static str| async { sftp.list(path).await.unwrap_err() };
+    assert!(matches!(error("/tidak-ada").await, SftpError::NotFound(_)));
+    assert!(matches!(error("/root").await, SftpError::Denied(_)));
+    // Setelah gagal, channel-nya tetap bisa dipakai.
+    assert!(sftp.list("/").await.is_ok());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn file_besar_dan_file_tanpa_ukuran_utuh() {
+    let server = Server::start().await;
+    server.exec("head -c 50000001 /dev/urandom > besar.bin; : > kosong; printf x > satu");
+    let connection = server.connect(WITH_SFTP).await;
+    let sftp = open(&connection).await;
+    let local = server.local();
+
+    let progress = AtomicU64::new(0);
+    let sources = ["besar.bin", "kosong", "satu"].map(|name| format!("/home/dev/{name}"));
+    let plan = sftp.plan_download(&sources, &local).await.unwrap();
+    assert_eq!(plan.bytes(), 50_000_002);
+    let started = Instant::now();
+    let report = |done| assert!(progress.swap(done, Ordering::Relaxed) <= done);
+    let summary = sftp.download(plan, false, &report).await.unwrap();
+    println!("50 MB dalam {:?}", started.elapsed());
+
+    assert_eq!((summary.files, summary.bytes), (3, 50_000_002));
+    assert_eq!(progress.into_inner(), 50_000_002);
+    fs::copy(local.join("besar.bin"), server.dir.path().join("salinan")).unwrap();
+    let copy = server.dir.path().join("salinan");
+    docker(&[
+        "cp",
+        copy.to_str().unwrap(),
+        &format!("{}:/tmp/salinan", server.container),
+    ]);
+    server.exec("cmp besar.bin /tmp/salinan");
+    assert_eq!(names(&local), ["besar.bin", "kosong", "satu"]);
+
+    // Ukurannya dilaporkan 0.
+    let summary = download(&sftp, &["/proc/version"], &local).await.unwrap();
+    assert!(summary.bytes > 0);
+    assert!(
+        fs::read_to_string(local.join("version"))
+            .unwrap()
+            .starts_with("Linux")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn folder_diunduh_dan_yang_tidak_bisa_dilewati() {
+    let server = Server::start().await;
+    server.exec(
+        "mkdir -p app/sub/dalam app/kosong app/tertutup && cd app && echo 1 > sub/dalam/a.txt \
+         && echo 2 > Kembar && echo 3 > kembar && echo 4 > 'a:b' && echo 5 > nul.txt && echo 6 > '..\\keluar' \
+         && ln -s .. putar && ln -s sub/dalam/a.txt tautan && mkfifo pipa && echo 7 > rahasia && chmod 0 rahasia tertutup",
+    );
+    let connection = server.connect(WITH_SFTP).await;
+    let sftp = open(&connection).await;
+    let local = server.local();
+
+    let mut summary = download(&sftp, &["/home/dev/app"], &local).await.unwrap();
+
+    let app = local.join("app");
+    assert_eq!(names(&local), ["app"]);
+    assert_eq!(names(&app).len(), 4, "{:?}", names(&app));
+    assert_eq!(fs::read(app.join("sub/dalam/a.txt")).unwrap(), b"1\n");
+    assert_eq!(fs::read(app.join("tautan")).unwrap(), b"1\n");
+    assert!(app.join("kosong").is_dir());
+    assert_eq!(summary.files, 3);
+    summary.skipped.sort();
+    let twin = summary
+        .skipped
+        .iter()
+        .position(|path| path.to_lowercase().ends_with("/kembar"))
+        .unwrap();
+    summary.skipped.remove(twin);
+    assert_eq!(
+        summary.skipped,
+        [
+            "..\\keluar",
+            "a:b",
+            "nul.txt",
+            "pipa",
+            "putar",
+            "rahasia",
+            "tertutup"
+        ]
+        .map(|name| format!("/home/dev/app/{name}"))
+    );
+
+    // Kalau hanya satu file yang diminta, kegagalannya dilaporkan apa adanya.
+    let denied = download(&sftp, &["/home/dev/app/rahasia"], &local).await;
+    assert!(matches!(denied, Err(SftpError::Denied(_))), "{denied:?}");
+    assert_eq!(names(&local), ["app"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn file_lama_utuh_kalau_dibatalkan_atau_tidak_disetujui() {
+    let server = Server::start().await;
+    server.exec("head -c 200000000 /dev/zero > besar; echo baru > kecil");
+    let connection = server.connect(WITH_SFTP).await;
+    let sftp = open(&connection).await;
+    let local = server.local();
+    fs::write(local.join("besar"), "lama").unwrap();
+    fs::write(local.join("kecil"), "lama").unwrap();
+
+    let plan = sftp
+        .plan_download(&["/home/dev/besar".to_owned()], &local)
+        .await
+        .unwrap();
+    assert_eq!(plan.existing().await, [local.join("besar")]);
+    let started = tokio::sync::Notify::new();
+    let report = |_| started.notify_one();
+    tokio::select! {
+        result = sftp.download(plan, true, &report) => panic!("{result:?}"),
+        () = async { started.notified().await; sleep(Duration::from_millis(20)).await } => {}
+    }
+    // Penulisan terakhir bisa masih berjalan di thread lain.
+    sleep(Duration::from_millis(300)).await;
+    assert_eq!(names(&local), ["besar", "kecil"]);
+    assert_eq!(fs::read(local.join("besar")).unwrap(), b"lama");
+
+    let small = ["/home/dev/kecil".to_owned()];
+    let plan = sftp.plan_download(&small, &local).await.unwrap();
+    let refused = sftp.download(plan, false, &|_| {}).await;
+    assert!(matches!(refused, Err(SftpError::Local { .. })));
+    assert_eq!(fs::read(local.join("kecil")).unwrap(), b"lama");
+
+    let plan = sftp.plan_download(&small, &local).await.unwrap();
+    sftp.download(plan, true, &|_| {}).await.unwrap();
+    assert_eq!(fs::read(local.join("kecil")).unwrap(), b"baru\n");
+    assert_eq!(names(&local), ["besar", "kecil"]);
+}
+
+/// Terminal dan SFTP berbagi koneksi, jadi keduanya harus tetap jalan walaupun yang lain sibuk.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn terminal_dan_download_berjalan_bersamaan() {
+    let server = Server::start().await;
+    server.exec("head -c 100000000 /dev/zero > besar");
+    let connection = server.connect(WITH_SFTP).await;
+    let size = PtySize {
+        columns: 80,
+        rows: 24,
+    };
+    let (mut output, input) = connection.open_shell(size).await.unwrap();
+    let browser = open(&connection).await;
+    let transfer = open(&connection).await;
+    let local = server.local();
+
+    input.write(b"yes\r".to_vec()).await.unwrap();
+    let shell = async {
+        let mut received = 0;
+        while let Some(event) = output.next().await {
+            if let ShellEvent::Output(bytes) = event {
+                received += bytes.len();
+            }
+        }
+        received
+    };
+    let work = async {
+        let mut slowest = Duration::ZERO;
+        let copying = download(&transfer, &["/home/dev/besar"], &local);
+        tokio::pin!(copying);
+        loop {
+            let started = Instant::now();
+            tokio::select! {
+                result = &mut copying => return (result.unwrap(), slowest),
+                listing = browser.list("/etc") => {
+                    listing.unwrap();
+                    slowest = slowest.max(started.elapsed());
+                }
+            }
+        }
+    };
+    let (summary, slowest) = tokio::select! {
+        received = shell => panic!("shell berhenti setelah {received} byte"),
+        result = timeout(Duration::from_secs(60), work) => result.unwrap(),
+    };
+    println!("isi folder paling lama {slowest:?}");
+    assert_eq!(summary.bytes, 100_000_000);
+    assert!(slowest < Duration::from_secs(5));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn server_tanpa_sftp_dan_batas_channel() {
+    let server = Server::start().await;
+    let without = server.connect(WITHOUT_SFTP).await;
+    assert!(matches!(
+        without.open_sftp().await.map(drop),
+        Err(SshError::SftpRefused)
+    ));
+
+    let limited = server.connect(ONE_SESSION).await;
+    let first = open(&limited).await;
+    assert!(matches!(
+        limited.open_sftp().await.map(drop),
+        Err(SshError::SftpRefused)
+    ));
+    assert!(first.list("/").await.is_ok());
+    // Menutup channel mengembalikan jatahnya.
+    drop(first);
+    let started = Instant::now();
+    while limited.open_sftp().await.is_err() {
+        assert!(started.elapsed() < Duration::from_secs(5));
+        sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn koneksi_yang_ditutup_menghentikan_download() {
+    let server = Server::start().await;
+    server.exec("head -c 500000000 /dev/zero > besar");
+    let connection = server.connect(WITH_SFTP).await;
+    let sftp = open(&connection).await;
+    let local = server.local();
+
+    let sources = ["/home/dev/besar"];
+    let copying = download(&sftp, &sources, &local);
+    let closing = async {
+        sleep(Duration::from_millis(200)).await;
+        connection.close().await;
+    };
+    let both = async { tokio::join!(copying, closing) };
+    let (result, ()) = timeout(Duration::from_secs(10), both).await.unwrap();
+
+    assert!(matches!(result, Err(SftpError::Closed)), "{result:?}");
+    assert!(names(&local).is_empty());
+}

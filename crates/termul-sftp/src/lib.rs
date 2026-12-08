@@ -1,3 +1,261 @@
-//! Operasi file remote dan remote edit. Diisi di Fase 2.
+//! Operasi file remote lewat SFTP. Stream-nya dari `termul-ssh`; crate ini tidak tahu cara menyambung.
 //!
-//! Upload remote edit wajib atomic, memeriksa konflik sebelum menimpa, dan mempertahankan mode file.
+//! Nama, ukuran, dan isi folder datang dari server, jadi tidak dipercaya: jumlahnya dibatasi, dan nama file diperiksa
+//! sebelum dipakai di disk lokal.
+
+mod download;
+pub mod paths;
+
+pub use download::{Plan, Summary};
+
+use std::io;
+use std::path::PathBuf;
+
+use futures_util::{StreamExt, stream};
+use russh_sftp::client::error::Error as ProtocolError;
+use russh_sftp::client::{Config, RawSftpSession};
+use russh_sftp::protocol::{File, FileAttributes, StatusCode};
+use tokio::io::{AsyncRead, AsyncWrite};
+
+/// Permintaan baca yang dikirim sekaligus bisa menunggu giliran di jaringan lambat, jadi lebih lama dari bawaannya.
+const REQUEST_TIMEOUT_SECS: u64 = 60;
+/// Isi satu folder yang dibaca.
+const MAX_ENTRIES: usize = 50_000;
+/// Symlink yang diperiksa tujuannya per folder, dan yang diperiksa sekaligus.
+const MAX_LINKS: usize = 1000;
+const LINKS_AT_ONCE: usize = 64;
+
+/// Pesannya untuk user, dan tidak pernah memuat teks dari server selain path.
+#[derive(Debug, thiserror::Error)]
+pub enum SftpError {
+    #[error("Tidak ditemukan: {0}")]
+    NotFound(String),
+    #[error("Tidak punya izin membuka {0}")]
+    Denied(String),
+    #[error("Server gagal memproses {0}")]
+    Failed(String),
+    #[error("Server tidak merespons")]
+    TimedOut,
+    #[error("Koneksi SFTP terputus")]
+    Closed,
+    #[error("Isi folder terlalu banyak atau terlalu dalam: {0}")]
+    TooLarge(String),
+    #[error("Nama {0} tidak bisa dipakai di komputer ini")]
+    LocalName(String),
+    #[error("Gagal menulis {}: {source}", path.display())]
+    Local { path: PathBuf, source: io::Error },
+}
+
+impl SftpError {
+    fn new(error: ProtocolError, path: &str) -> Self {
+        match error {
+            ProtocolError::Status(status) => match status.status_code {
+                StatusCode::NoSuchFile => Self::NotFound(path.to_owned()),
+                StatusCode::PermissionDenied => Self::Denied(path.to_owned()),
+                StatusCode::NoConnection | StatusCode::ConnectionLost => Self::Closed,
+                _ => Self::Failed(path.to_owned()),
+            },
+            ProtocolError::Timeout => Self::TimedOut,
+            ProtocolError::Limited(_) => Self::Failed(path.to_owned()),
+            _ => Self::Closed,
+        }
+    }
+
+    /// Hanya menyangkut satu file atau folder, jadi yang lain masih bisa dilanjutkan.
+    fn is_about_one_entry(&self) -> bool {
+        matches!(
+            self,
+            Self::NotFound(_) | Self::Denied(_) | Self::Failed(_) | Self::LocalName(_)
+        )
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    File,
+    Directory,
+    /// Device, socket, atau symlink yang tujuannya tidak ada.
+    Other,
+}
+
+impl Kind {
+    fn of(attributes: &FileAttributes) -> Self {
+        if attributes.is_dir() {
+            Self::Directory
+        } else if attributes.is_regular() {
+            Self::File
+        } else {
+            Self::Other
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    /// Byte yang bukan UTF-8 diganti, jadi nama seperti itu hanya bisa ditampilkan.
+    pub name: String,
+    /// Untuk symlink, jenis dan ukuran tujuannya.
+    pub kind: Kind,
+    pub link: bool,
+    pub size: u64,
+    /// Detik sejak 1970.
+    pub modified: Option<u32>,
+    /// Bit izin saja, misalnya `0o644`.
+    pub mode: Option<u32>,
+    pub owner: String,
+    pub group: String,
+}
+
+impl Entry {
+    fn new(file: &File) -> Self {
+        let attributes = &file.attrs;
+        let (owner, group) = owner_and_group(&file.longname).unwrap_or_else(|| {
+            let id = |id: Option<u32>| id.map(|id| id.to_string()).unwrap_or_default();
+            (id(attributes.uid), id(attributes.gid))
+        });
+        Self {
+            name: file.filename.to_string_lossy().into_owned(),
+            kind: Kind::of(attributes),
+            link: attributes.is_symlink(),
+            size: attributes.len(),
+            modified: attributes.mtime,
+            mode: attributes.permissions.map(|mode| mode & 0o7777),
+            owner,
+            group,
+        }
+    }
+}
+
+/// SFTP versi 3 hanya mengirim nama pemilik di baris berformat `ls -l`.
+fn owner_and_group(long_name: &str) -> Option<(String, String)> {
+    let mut parts = long_name.split_whitespace();
+    let (mode, links) = (parts.next()?, parts.next()?);
+    let (owner, group, _size) = (parts.next()?, parts.next()?, parts.next()?);
+    let is_listing = mode.len() >= 10 && links.bytes().all(|byte| byte.is_ascii_digit());
+    is_listing.then(|| (owner.to_owned(), group.to_owned()))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listing {
+    pub entries: Vec<Entry>,
+    /// Folder ini berisi lebih banyak dari yang dibaca.
+    pub truncated: bool,
+}
+
+/// Satu channel SFTP. Men-drop nilai ini menutup channel-nya.
+pub struct Sftp(RawSftpSession);
+
+impl Sftp {
+    pub async fn open(
+        stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    ) -> Result<Self, SftpError> {
+        let config = Config {
+            request_timeout_secs: REQUEST_TIMEOUT_SECS,
+            ..Config::default()
+        };
+        let session = RawSftpSession::new_with_config(stream, config);
+        session
+            .init()
+            .await
+            .map_err(|error| SftpError::new(error, "SFTP"))?;
+        Ok(Self(session))
+    }
+
+    /// Path absolut tanpa `..` dan symlink. Path relatif dihitung dari folder home, jadi `.` adalah folder home.
+    pub async fn canonicalize(&self, path: &str) -> Result<String, SftpError> {
+        let failed = |error| SftpError::new(error, path);
+        let name = self.0.realpath(path).await.map_err(failed)?;
+        let file = name.files.into_iter().next();
+        file.map(|file| file.filename.to_string_lossy().into_owned())
+            .ok_or_else(|| SftpError::Failed(path.to_owned()))
+    }
+
+    /// Isi folder tanpa `.` dan `..`, sesuai urutan server.
+    pub async fn list(&self, directory: &str) -> Result<Listing, SftpError> {
+        let (files, truncated) = self.read_directory(directory).await?;
+        let mut entries: Vec<_> = files.iter().map(Entry::new).collect();
+        let links: Vec<_> = (0..entries.len())
+            .filter(|index| entries[*index].link)
+            .take(MAX_LINKS)
+            .collect();
+        let targets: Vec<_> = stream::iter(links)
+            .map(|index| {
+                let path = paths::join(directory, &files[index].filename);
+                async move { (index, self.0.stat(path).await) }
+            })
+            .buffer_unordered(LINKS_AT_ONCE)
+            .collect()
+            .await;
+        for (index, target) in targets {
+            if let Ok(target) = target {
+                entries[index].kind = Kind::of(&target.attrs);
+                entries[index].size = target.attrs.len();
+            }
+        }
+        Ok(Listing { entries, truncated })
+    }
+
+    async fn read_directory(
+        &self,
+        directory: impl AsRef<[u8]>,
+    ) -> Result<(Vec<File>, bool), SftpError> {
+        let label = String::from_utf8_lossy(directory.as_ref()).into_owned();
+        let failed = |error| SftpError::new(error, &label);
+        let handle = self.0.opendir(&directory).await.map_err(failed)?.handle;
+        let mut files = Vec::new();
+        let result = loop {
+            if files.len() >= MAX_ENTRIES {
+                files.truncate(MAX_ENTRIES);
+                break Ok(true);
+            }
+            match self.0.readdir(handle.clone()).await {
+                // Server yang benar mengirim status selesai, bukan daftar kosong.
+                Ok(batch) if batch.files.is_empty() => break Ok(false),
+                Ok(batch) => files.extend(
+                    batch
+                        .files
+                        .into_iter()
+                        .filter(|file| file.filename != "." && file.filename != ".."),
+                ),
+                Err(ProtocolError::Status(status)) if status.status_code == StatusCode::Eof => {
+                    break Ok(false);
+                }
+                Err(error) => break Err(failed(error)),
+            }
+        };
+        // Hasilnya sudah di tangan; kegagalan menutup tidak mengubah apa pun.
+        let _ = self.0.close(handle).await;
+        result.map(|truncated| (files, truncated))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pemilik_dibaca_dari_baris_ls() {
+        let line = "-rw-r-----    1 root     adm          1234 Dec  8 10:00 syslog";
+        assert_eq!(
+            owner_and_group(line),
+            Some(("root".to_owned(), "adm".to_owned()))
+        );
+        for other in ["", "syslog", "-rw-r----- x root adm 1 Dec", "total 1 2 3 4"] {
+            assert_eq!(owner_and_group(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn jenis_file_dari_mode() {
+        let kind = |permissions| {
+            Kind::of(&FileAttributes {
+                permissions: Some(permissions),
+                ..FileAttributes::empty()
+            })
+        };
+        assert_eq!(kind(0o100_644), Kind::File);
+        assert_eq!(kind(0o040_755), Kind::Directory);
+        assert_eq!(kind(0o140_755), Kind::Other); // socket
+        assert_eq!(kind(0o060_660), Kind::Other); // block device
+    }
+}

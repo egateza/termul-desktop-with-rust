@@ -25,6 +25,7 @@ use tokio::time::{Instant, timeout_at};
 use uuid::Uuid;
 
 use crate::prompts::NativePrompter;
+use crate::sftp::Files;
 use crate::vault::{Found, SecretKind, Vault, VaultPrompter, label};
 
 /// Byte yang boleh dikirim tanpa konfirmasi UI. Harus jauh di atas `ACK_EVERY` di TerminalView.tsx.
@@ -205,6 +206,7 @@ struct Tab {
     /// input tidak membaca antreannya.
     _open: oneshot::Sender<()>,
     screen: Arc<Screen>,
+    files: Arc<Files>,
 }
 
 pub struct Sessions {
@@ -230,6 +232,12 @@ impl Sessions {
 
     fn lock(&self) -> MutexGuard<'_, HashMap<u32, Tab>> {
         self.tabs.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn files(&self, id: u32) -> Result<Arc<Files>, String> {
+        let tabs = self.lock();
+        let tab = tabs.get(&id).ok_or("Tab tidak ditemukan")?;
+        Ok(Arc::clone(&tab.files))
     }
 
     fn send(&self, id: u32, input: Input) -> Result<(), String> {
@@ -270,6 +278,7 @@ pub fn ssh_open(
     let (open, closed) = oneshot::channel();
     let connected = Arc::new(AtomicBool::new(false));
     let screen = Arc::new(Screen::new(on_output));
+    let files = Arc::new(Files::default());
     {
         let mut tabs = sessions.lock();
         if tabs.len() >= MAX_TABS && !tabs.contains_key(&id) {
@@ -281,6 +290,7 @@ pub fn ssh_open(
             input: sender,
             _open: open,
             screen: Arc::clone(&screen),
+            files: Arc::clone(&files),
         };
         if let Some(previous) = tabs.insert(id, tab) {
             previous.screen.credit.close();
@@ -306,6 +316,7 @@ pub fn ssh_open(
                     state: &on_state,
                     screen: &screen,
                     profiles: used,
+                    files: &files,
                 };
                 let result = session.run(receiver, closed, &known_hosts, &prompter).await;
                 Ending::new(&address, result)
@@ -418,6 +429,7 @@ struct Session<'a> {
     screen: &'a Screen,
     state: &'a Channel<TabState>,
     profiles: Arc<ProfileStore>,
+    files: &'a Files,
 }
 
 impl Session<'_> {
@@ -437,7 +449,10 @@ impl Session<'_> {
             result = connect(&target, known_hosts, prompter) => result?,
             () = self.wait_for_close(&mut input) => return Err(SshError::Cancelled),
         };
+        let connection = Arc::new(connection);
         let (mut output, shell_input) = connection.open_shell(self.size).await?;
+        self.files
+            .connected(&connection, address.clone(), self.directory.clone());
         log::info!("{address}: tersambung");
         self.connected.store(true, Ordering::Relaxed);
         let _ = self.state.send(TabState::Connected);
@@ -452,6 +467,7 @@ impl Session<'_> {
             result = pump_input(&mut input, &shell_input) => result.map(|()| None),
             _ = closed => Ok(None),
         };
+        self.files.close();
         connection.close().await;
         exit
     }

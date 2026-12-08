@@ -8,6 +8,7 @@ mod hosts;
 mod instance;
 mod logging;
 mod prompts;
+mod sftp;
 mod ssh;
 mod themes;
 mod updates;
@@ -117,6 +118,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ssh::ssh_resize,
             ssh::ssh_ack,
             ssh::ssh_close,
+            sftp::sftp_list,
+            sftp::sftp_download,
+            sftp::sftp_cancel,
         ])
         .run(tauri::generate_context!())?;
     Ok(())

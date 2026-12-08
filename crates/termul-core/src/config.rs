@@ -80,6 +80,8 @@ pub struct Settings {
     pub terminal_image_blur: u32,
     /// Memeriksa rilis baru di GitHub di latar belakang. Tidak ada yang dipasang sendiri.
     pub auto_update_check: bool,
+    /// Lebar panel file di samping terminal, dalam piksel.
+    pub file_panel_width: u32,
 }
 
 impl Default for Settings {
@@ -101,6 +103,7 @@ impl Default for Settings {
             terminal_image_visibility: 40,
             terminal_image_blur: 0,
             auto_update_check: true,
+            file_panel_width: 420,
         }
     }
 }
@@ -130,6 +133,7 @@ impl Settings {
             terminal_image_visibility: self.terminal_image_visibility.min(100),
             terminal_image_blur: self.terminal_image_blur.min(100),
             auto_update_check: self.auto_update_check,
+            file_panel_width: self.file_panel_width.clamp(260, 1200),
         }
     }
 }
@@ -316,7 +320,7 @@ mod tests {
                 "collapsedGroups":["group:B"," group:A ","group:B","",null],
                 "shortcuts":{"injectSudo":"Ctrl+Alt+S","copy":"","bad name":"Ctrl+X","fontBigger":"Ctrl+<b>","x":1},
                 "terminalImage":"hologram","terminalImagePath":" C:\\a.png ","terminalImageVisibility":250,
-                "terminalImageBlur":101}"#;
+                "terminalImageBlur":101,"filePanelWidth":1}"#;
         let settings: Settings = serde_json::from_str(json).unwrap();
 
         let expected = Settings {
@@ -338,6 +342,7 @@ mod tests {
             terminal_image_visibility: 100,
             terminal_image_blur: 100,
             auto_update_check: true,
+            file_panel_width: 260,
         };
         assert_eq!(settings.normalized(), expected);
         assert_eq!(Settings::default().normalized(), Settings::default());

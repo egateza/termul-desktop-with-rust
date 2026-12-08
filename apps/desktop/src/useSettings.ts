@@ -23,6 +23,7 @@ const DEFAULTS: Settings = {
   terminalImageVisibility: 40,
   terminalImageBlur: 0,
   autoUpdateCheck: true,
+  filePanelWidth: 420,
 };
 
 export function useSettings(report: (reason: unknown) => void) {

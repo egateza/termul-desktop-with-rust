@@ -7,6 +7,7 @@ use russh::client::{self, Handle, Msg};
 use russh::keys::{Algorithm, PublicKey, PublicKeyOrCertificate};
 use russh::{ChannelMsg, ChannelReadHalf, ChannelWriteHalf, Disconnect, Preferred, SshId};
 use termul_core::Secret;
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio::task::spawn_blocking;
 use tokio::time::timeout;
@@ -283,15 +284,38 @@ impl Connection {
             .unwrap_or(Err(SshError::ShellRefused))
     }
 
+    /// Channel SFTP baru di koneksi ini. Pemakainya harus terus membaca stream-nya, dengan alasan yang sama seperti
+    /// [`ShellOutput`].
+    pub async fn open_sftp(
+        &self,
+    ) -> Result<impl AsyncRead + AsyncWrite + Unpin + Send + 'static + use<>, SshError> {
+        let opening = async {
+            let mut channel = self.handle.channel_open_session().await?;
+            channel.request_subsystem(true, "sftp").await?;
+            loop {
+                match channel.wait().await {
+                    Some(ChannelMsg::Success) => return Ok(channel.into_stream()),
+                    Some(ChannelMsg::WindowAdjusted { .. }) => {}
+                    _ => return Err(SshError::SftpRefused),
+                }
+            }
+        };
+        match timeout(CHANNEL_TIMEOUT, opening).await {
+            // Server membatasi jumlah channel, misalnya dengan MaxSessions.
+            Err(_) | Ok(Err(SshError::ShellRefused)) => Err(SshError::SftpRefused),
+            Ok(result) => result,
+        }
+    }
+
     /// Pamit ke server sebelum memutus. Kalau server tidak merespons, koneksi tetap putus saat di-drop.
-    pub async fn close(self) {
-        let mut next = Some(Box::new(self));
+    pub async fn close(&self) {
+        let mut next = Some(self);
         while let Some(connection) = next {
             let goodbye = connection
                 .handle
                 .disconnect(Disconnect::ByApplication, "", "");
             let _ = timeout(Duration::from_secs(1), goodbye).await;
-            next = connection.jump;
+            next = connection.jump.as_deref();
         }
     }
 }

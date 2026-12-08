@@ -48,6 +48,9 @@
     "allow-ssh-inject",
     "allow-ssh-resize",
     "allow-ssh-ack",
-    "allow-ssh-close"
+    "allow-ssh-close",
+    "allow-sftp-list",
+    "allow-sftp-download",
+    "allow-sftp-cancel"
   ]
 }

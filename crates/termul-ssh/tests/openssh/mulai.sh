@@ -16,9 +16,12 @@ EOF
     /usr/sbin/sshd -f "/tmp/sshd_$1" -p "$1" -E "/tmp/sshd_$1.log"
 }
 
-mulai 2201 yes no no
+SFTP="Subsystem sftp internal-sftp"
+mulai 2201 yes no no "$SFTP"
 mulai 2202 no yes no
-mulai 2203 no no yes
+# Satu shell atau SFTP per koneksi.
+mulai 2203 no no yes "$SFTP
+MaxSessions 1"
 mulai 2204 yes no yes "AuthenticationMethods publickey,password"
 mulai 2205 yes no no "AllowTcpForwarding no"
 mulai 2299 no no yes

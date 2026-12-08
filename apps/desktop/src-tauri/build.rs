@@ -47,6 +47,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "ssh_resize",
         "ssh_ack",
         "ssh_close",
+        "sftp_list",
+        "sftp_download",
+        "sftp_cancel",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))?;
     Ok(())

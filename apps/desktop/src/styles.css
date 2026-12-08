@@ -210,7 +210,25 @@ input[type="range"] {
   --icon-accent: currentColor;
 }
 
-.update-badge + .window-buttons {
+.titlebar .panel-toggle {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  margin-left: auto;
+}
+
+.titlebar .panel-toggle:hover {
+  background: var(--hover);
+}
+
+.titlebar .panel-toggle[aria-expanded="true"] {
+  color: var(--on-selection);
+  background: var(--selection);
+}
+
+.titlebar .update-badge + .panel-toggle,
+:is(.update-badge, .panel-toggle) + .window-buttons {
   margin-left: 0;
 }
 
@@ -1549,10 +1567,16 @@ textarea.field {
   min-width: 0;
 }
 
+.panes {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
 main {
   position: relative;
   flex: 1;
-  min-height: 0;
+  min-width: 0;
   background: color-mix(in srgb, var(--terminal-background) var(--terminal-opacity), transparent);
 }
 
@@ -1748,6 +1772,267 @@ main[data-image] {
 
 .toast-close:hover {
   background: var(--hover);
+}
+
+/* Panel file: lihat FilePanel.tsx. */
+
+.file-panel {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  max-width: calc(100% - 200px);
+  border-left: var(--border-width) solid var(--border);
+  background: var(--background);
+}
+
+.file-panel[hidden] {
+  display: none;
+}
+
+.file-resize {
+  position: absolute;
+  z-index: 5;
+  inset: 0 auto 0 -4px;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.file-resize:hover,
+.file-resize:active {
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.file-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 8px 0;
+}
+
+.file-actions {
+  padding-bottom: 8px;
+}
+
+.file-tools .plain {
+  flex: none;
+  width: 28px;
+  height: var(--field-height);
+}
+
+.file-tools .field {
+  flex: 1;
+  min-width: 0;
+}
+
+.file-tools .button {
+  flex: none;
+  height: var(--field-height);
+}
+
+.file-home {
+  font: 600 1.25em "Cascadia Mono", Consolas, monospace;
+}
+
+.file-path {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.95em;
+}
+
+.file-message {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  padding: 6px 10px;
+  overflow-wrap: anywhere;
+  border-top: var(--border-width) solid var(--border);
+}
+
+.file-message[role="alert"] {
+  color: var(--danger-text);
+}
+
+.file-message .button {
+  flex: none;
+  color: var(--foreground);
+}
+
+.file-table {
+  container-type: inline-size;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  border-top: var(--border-width) solid var(--border);
+}
+
+/* Tingginya sama dengan ROW di FilePanel.tsx. */
+.file-row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) 5.5em 11em 6em;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+
+.file-row > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Sejajar dengan baris di bawahnya, yang menyisakan tempat untuk scrollbar. */
+.file-head {
+  flex: none;
+  overflow: hidden;
+  scrollbar-gutter: stable;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+
+.file-head button {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+  font-size: 0.9em;
+  font-weight: 600;
+  border: 0;
+  background: transparent;
+}
+
+.file-head .file-name {
+  grid-column: 1 / 3;
+}
+
+.file-row .file-size {
+  justify-content: flex-end;
+  text-align: right;
+}
+
+.file-list .file-mode {
+  font-variant-ligatures: none;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.9em;
+}
+
+.file-list {
+  flex: 1;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.file-rows {
+  position: relative;
+}
+
+.file-rows .file-row {
+  position: absolute;
+  inset-inline: 0;
+}
+
+.file-rows .file-row:hover {
+  background: var(--hover);
+}
+
+.file-rows .file-row[aria-selected="true"] {
+  color: var(--on-selection);
+  background: var(--selection);
+}
+
+.file-list:focus-visible {
+  outline: none;
+}
+
+.file-list:focus-visible [data-cursor] {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.file-list p {
+  margin: 0;
+  padding: 24px 12px;
+  text-align: center;
+}
+
+/* Kolom yang paling jarang dibutuhkan hilang lebih dulu. */
+@container (width < 460px) {
+  .file-row {
+    grid-template-columns: 16px minmax(0, 1fr) 5.5em 11em;
+  }
+
+  .file-row .file-mode {
+    display: none;
+  }
+}
+
+@container (width < 360px) {
+  .file-row {
+    grid-template-columns: 16px minmax(0, 1fr) 5.5em;
+  }
+
+  .file-row .file-modified {
+    display: none;
+  }
+}
+
+.file-status {
+  display: flex;
+  flex: none;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  font-size: 0.9em;
+  border-top: var(--border-width) solid var(--border);
+}
+
+.transfers {
+  flex: none;
+  overflow-y: auto;
+  max-height: 35%;
+  margin: 0;
+  padding: 4px 10px;
+  list-style: none;
+  border-top: var(--border-width) solid var(--border);
+}
+
+.transfers li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 2px 8px;
+  padding: 4px 0;
+}
+
+.transfer-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transfers progress {
+  appearance: none;
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 4px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 2px;
+}
+
+.transfers progress::-webkit-progress-bar {
+  background: var(--hover);
+}
+
+.transfers progress::-webkit-progress-value {
+  background: var(--accent);
 }
 
 /* Panel log */

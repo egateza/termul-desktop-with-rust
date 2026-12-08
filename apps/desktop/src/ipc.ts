@@ -360,6 +360,67 @@ export function removeSecret(host: string, kind: SecretKind): Promise<void> {
   return invoke("secret_remove", { host, kind });
 }
 
+export interface RemoteEntry {
+  /** Nama dari server; tampilkan lewat `printable`. */
+  name: string;
+  /** Untuk symlink, jenis dan ukuran tujuannya. `other` = device, socket, atau symlink yang putus. */
+  kind: "file" | "directory" | "other";
+  link: boolean;
+  size: number;
+  /** Detik sejak 1970. */
+  modified: number | null;
+  /** Bit izin, misalnya 0o644. */
+  mode: number | null;
+  owner: string;
+  group: string;
+}
+
+export interface RemoteFolder {
+  /** Absolut. */
+  path: string;
+  entries: RemoteEntry[];
+  /** Isinya terlalu banyak, jadi tidak semuanya ada di `entries`. */
+  truncated: boolean;
+}
+
+/** `null` = folder awal dari profil, atau folder home. */
+export function listFolder(tab: number, path: string | null): Promise<RemoteFolder> {
+  return invoke("sftp_list", { id: tab, path });
+}
+
+export type TransferProgress =
+  | { kind: "waiting" }
+  | { kind: "preparing" }
+  | { kind: "copying"; done: number; total: number };
+
+export interface DownloadResult {
+  files: number;
+  bytes: number;
+  folder: string;
+  /** Yang tidak ikut terunduh. Bisa lebih pendek dari `skippedCount`. */
+  skipped: string[];
+  skippedCount: number;
+}
+
+/** Folder lokalnya dipilih user di dialog native. Progres pertama dikirim setelah itu. `null` kalau dibatalkan. */
+export function downloadFiles(
+  tab: number,
+  transfer: number,
+  paths: string[],
+  onProgress: (progress: TransferProgress) => void,
+): Promise<DownloadResult | null> {
+  return invoke("sftp_download", {
+    id: tab,
+    transfer,
+    paths,
+    onProgress: new Channel<TransferProgress>(onProgress),
+  });
+}
+
+export function cancelTransfer(tab: number, transfer: number): Promise<void> {
+  return invoke("sftp_cancel", { id: tab, transfer });
+}
+
 export interface Settings {
   /** Font terminal. Kosong = font bawaan. */
   font: string;
@@ -389,6 +450,8 @@ export interface Settings {
   terminalImageBlur: number;
   /** Memeriksa rilis baru di latar belakang. */
   autoUpdateCheck: boolean;
+  /** Piksel. */
+  filePanelWidth: number;
 }
 
 export type TerminalImageKind = "none" | "file" | "wallpaper";
