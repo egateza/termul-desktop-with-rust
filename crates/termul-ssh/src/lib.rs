@@ -6,7 +6,7 @@ pub mod host_key;
 mod known_hosts;
 
 pub use connection::{Connection, ShellEvent, ShellInput, ShellOutput, connect};
-pub use known_hosts::{KnownHosts, KnownHostsError};
+pub use known_hosts::{KnownHosts, KnownHostsError, KnownHostsImport};
 
 use std::path::{Path, PathBuf};
 use std::pin::Pin;

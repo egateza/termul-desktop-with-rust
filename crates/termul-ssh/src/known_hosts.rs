@@ -120,14 +120,56 @@ impl KnownHosts {
         write_atomic(&self.path, text.as_bytes()).map_err(KnownHostsError::Write)
     }
 
+    /// Menambahkan isi `known_hosts` lain. Host yang sudah tercatat di sini tidak mendapat key tambahan: key yang berbeda
+    /// harus tetap terbaca sebagai key yang berubah. Entry `@revoked` selalu ikut karena hanya memperketat.
+    pub fn import(&self, other: &str) -> Result<KnownHostsImport, KnownHostsError> {
+        let _guard = self
+            .write_lock
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let mut text = self.read()?;
+        let ours: Vec<Entry> = entries(&text).map(|(_, entry)| entry).collect();
+        let mut report = KnownHostsImport::default();
+        let mut added = String::new();
+        for (line, entry) in entries(other) {
+            let same = |known: &Entry| {
+                known.marker() == entry.marker()
+                    && known.host_patterns() == entry.host_patterns()
+                    && known.public_key().key_data() == entry.public_key().key_data()
+            };
+            if ours.iter().any(same) {
+                continue;
+            }
+            let accepted = match entry.marker() {
+                Some(Marker::Revoked) => true,
+                Some(Marker::CertAuthority) => false,
+                None => !ours.iter().any(|known| {
+                    known.marker().is_none()
+                        && overlap(known.host_patterns(), entry.host_patterns())
+                }),
+            };
+            if accepted {
+                added.push_str(line);
+                added.push('\n');
+                report.added += 1;
+            } else {
+                report.skipped += 1;
+            }
+        }
+        if !added.is_empty() {
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push('\n');
+            }
+            text.push_str(&added);
+            write_atomic(&self.path, text.as_bytes()).map_err(KnownHostsError::Write)?;
+        }
+        Ok(report)
+    }
+
     fn entries_for(&self, host: &str, port: u16) -> Result<Vec<Entry>, KnownHostsError> {
         let name = host_name(host, port);
-        Ok(self
-            .read()?
-            .lines()
-            .map(str::trim)
-            .filter(|line| !line.is_empty() && !line.starts_with('#'))
-            .filter_map(|line| line.parse::<Entry>().ok())
+        Ok(entries(&self.read()?)
+            .map(|(_, entry)| entry)
             .filter(|entry| matches(entry.host_patterns(), &name))
             .collect())
     }
@@ -138,6 +180,31 @@ impl KnownHosts {
             result => result.map_err(KnownHostsError::Read),
         }
     }
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct KnownHostsImport {
+    pub added: usize,
+    /// Host-nya sudah tercatat dengan key lain, atau jenis entry-nya tidak didukung.
+    pub skipped: usize,
+}
+
+fn entries(text: &str) -> impl Iterator<Item = (&str, Entry)> {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .filter_map(|line| Some((line, line.parse().ok()?)))
+}
+
+/// Apakah dua entry bisa berlaku untuk host yang sama. Dua nama yang sama-sama di-hash hanya bisa dibandingkan persis.
+fn overlap(a: &HostPatterns, b: &HostPatterns) -> bool {
+    let covers = |names: &HostPatterns, patterns: &HostPatterns| match names {
+        HostPatterns::Patterns(names) => names
+            .iter()
+            .any(|name| matches(patterns, &name.to_ascii_lowercase())),
+        HostPatterns::HashedName { .. } => false,
+    };
+    a == b || covers(a, b) || covers(b, a)
 }
 
 pub(crate) fn fingerprint(key: &PublicKey) -> String {
@@ -294,6 +361,28 @@ mod tests {
         let content = format!("@cert-authority * {KEY_A}\n");
 
         assert_eq!(check(&content, "srv", 22), Lookup::Unknown);
+    }
+
+    #[test]
+    fn impor_tidak_menambah_key_untuk_host_yang_sudah_dikenal() {
+        let (_dir, known) = store(&format!("srv {KEY_B}\nexample.com {KEY_B}"));
+        let java = format!(
+            "# java\nSRV,alias {KEY_A}\n{HASHED_NAME} {KEY_A}\nsrv {KEY_B}\nbaru {KEY_A}\nbaru {ECDSA}\n\
+             @revoked * {ECDSA}\n@cert-authority * {KEY_A}\nrusak\n"
+        );
+
+        let report = known.import(&java).unwrap();
+
+        assert_eq!((report.added, report.skipped), (3, 3));
+        let a = key(KEY_A);
+        for host in ["srv", "example.com"] {
+            let lookup = known.check(host, 22, &a).unwrap();
+            assert!(matches!(lookup, Lookup::Mismatch(_)), "{host}");
+        }
+        assert_eq!(known.check("baru", 22, &a).unwrap(), Lookup::Match);
+        let revoked = known.check("baru", 22, &key(ECDSA)).unwrap();
+        assert_eq!(revoked, Lookup::Revoked);
+        assert_eq!(known.import(&java).unwrap().added, 0);
     }
 
     /// File yang gagal dibaca tidak boleh membuat semua host dianggap baru.
