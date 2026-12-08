@@ -1,4 +1,4 @@
-//! Dialog "Buka file" bawaan OS.
+//! Dialog "Buka file" dan "Simpan sebagai" bawaan OS.
 
 use std::path::PathBuf;
 
@@ -28,6 +28,34 @@ pub fn pick(
     .map_err(|_| DialogError::Failed)
 }
 
+/// Lokasi untuk menyimpan file, atau `None` kalau dibatalkan. Kalau file-nya sudah ada, dialog menanyakan dulu apakah boleh
+/// ditimpa. `file_name` adalah nama awal, dan ekstensi dari `file_type` ditambahkan kalau user tidak menulisnya.
+#[cfg(windows)]
+pub fn save(
+    owner: isize,
+    title: &str,
+    file_name: &str,
+    file_type: FileType<'_>,
+) -> Result<Option<PathBuf>, DialogError> {
+    std::thread::scope(|scope| {
+        scope
+            .spawn(|| windows_impl::save(owner, title, file_name, file_type))
+            .join()
+    })
+    .map_err(|_| DialogError::Failed)?
+    .map_err(|_| DialogError::Failed)
+}
+
+#[cfg(not(windows))]
+pub fn save(
+    _owner: isize,
+    _title: &str,
+    _file_name: &str,
+    _file_type: FileType<'_>,
+) -> Result<Option<PathBuf>, DialogError> {
+    Err(DialogError::Unsupported)
+}
+
 #[cfg(not(windows))]
 pub fn pick(
     _owner: isize,
@@ -50,8 +78,9 @@ mod windows_impl {
     };
     use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
     use windows::Win32::UI::Shell::{
-        FOS_DONTADDTORECENT, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FileOpenDialog,
-        IFileOpenDialog, SIGDN_FILESYSPATH,
+        FILEOPENDIALOGOPTIONS, FOS_DONTADDTORECENT, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM,
+        FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST, FileOpenDialog, FileSaveDialog, IFileDialog,
+        IFileOpenDialog, IFileSaveDialog, SIGDN_FILESYSPATH,
     };
     use windows::core::{HSTRING, PCWSTR, Result};
 
@@ -77,8 +106,38 @@ mod windows_impl {
     pub fn pick(owner: isize, title: &str, file_type: FileType<'_>) -> Result<Option<PathBuf>> {
         // Dibuat pertama, jadi di-drop setelah semua object COM di bawah.
         let _apartment = Apartment::enter()?;
+        // SAFETY: tanpa syarat; object COM dibuat di apartment thread ini.
+        let dialog: IFileOpenDialog =
+            unsafe { CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)? };
+        show(&dialog, owner, title, file_type, FOS_FILEMUSTEXIST.0, None)
+    }
+
+    pub fn save(
+        owner: isize,
+        title: &str,
+        file_name: &str,
+        file_type: FileType<'_>,
+    ) -> Result<Option<PathBuf>> {
+        let _apartment = Apartment::enter()?;
+        // SAFETY: tanpa syarat; object COM dibuat di apartment thread ini.
+        let dialog: IFileSaveDialog =
+            unsafe { CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)? };
+        let options = FOS_OVERWRITEPROMPT.0 | FOS_PATHMUSTEXIST.0;
+        show(&dialog, owner, title, file_type, options, Some(file_name))
+    }
+
+    /// Bagian yang sama untuk kedua dialog. `options` ditambahkan ke pilihan bawaannya.
+    fn show(
+        dialog: &IFileDialog,
+        owner: isize,
+        title: &str,
+        file_type: FileType<'_>,
+        options: u32,
+        file_name: Option<&str>,
+    ) -> Result<Option<PathBuf>> {
         let (title, label) = (HSTRING::from(title), HSTRING::from(file_type.label));
         let pattern = HSTRING::from(file_type.pattern);
+        let extension = HSTRING::from(file_type.pattern.trim_start_matches("*."));
         let types = [COMDLG_FILTERSPEC {
             pszName: PCWSTR(label.as_ptr()),
             pszSpec: PCWSTR(pattern.as_ptr()),
@@ -86,14 +145,15 @@ mod windows_impl {
         let owner = HWND(owner as *mut c_void);
         // SAFETY: semua string hidup sampai fungsi ini selesai, dan path dari dialog dibebaskan setelah disalin.
         unsafe {
-            let dialog: IFileOpenDialog =
-                CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
-            let options = dialog.GetOptions()?;
-            dialog.SetOptions(
-                options | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_DONTADDTORECENT,
-            )?;
+            let current = dialog.GetOptions()?;
+            let wanted = current | FOS_FORCEFILESYSTEM | FOS_DONTADDTORECENT;
+            dialog.SetOptions(wanted | FILEOPENDIALOGOPTIONS(options))?;
             dialog.SetTitle(&title)?;
             dialog.SetFileTypes(&types)?;
+            if let Some(name) = file_name {
+                dialog.SetFileName(&HSTRING::from(name))?;
+                dialog.SetDefaultExtension(&extension)?;
+            }
             match dialog.Show((!owner.is_invalid()).then_some(owner)) {
                 Err(error) if error.code() == ERROR_CANCELLED.to_hresult() => return Ok(None),
                 shown => shown?,
