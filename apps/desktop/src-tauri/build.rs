@@ -14,6 +14,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "host_save",
         "host_delete",
         "host_import",
+        "vault_import",
         "ssh_open",
         "ssh_input",
         "ssh_resize",

@@ -10,6 +10,8 @@ use termul_ssh::host_key::HostKeyInfo;
 use termul_ssh::{Answer, Prompter, Target};
 use tokio::sync::Mutex;
 
+use crate::vault::VaultDialogs;
+
 #[derive(Clone, Default)]
 pub struct NativePrompter {
     owner: isize,
@@ -101,6 +103,27 @@ impl Prompter for NativePrompter {
                 target.address()
             ),
         )
+    }
+}
+
+impl VaultDialogs for NativePrompter {
+    fn master_password<'a>(&'a self, purpose: &'a str, attempt: u32) -> Answer<'a, Option<Secret>> {
+        let wrong = if attempt > 1 {
+            "Master password salah, coba lagi.\n"
+        } else {
+            ""
+        };
+        self.ask(
+            "Buka vault",
+            format!("{wrong}Master password vault, untuk memakai {purpose}"),
+        )
+    }
+
+    fn replace_vault(&self) -> Answer<'_, bool> {
+        let message = "Vault versi Java berbeda dengan vault di aplikasi ini.\n\n\
+             Ganti vault di aplikasi ini dengan salinan dari versi Java? Password yang hanya ada di vault sekarang akan \
+             hilang.";
+        Box::pin(self.show(move |owner| dialog::confirm_risky(owner, "Ganti vault", message)))
     }
 }
 

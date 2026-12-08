@@ -22,6 +22,7 @@ use tokio::time::{Instant, timeout_at};
 use uuid::Uuid;
 
 use crate::prompts::NativePrompter;
+use crate::vault::{Vault, VaultPrompter};
 
 /// Byte yang boleh dikirim tanpa konfirmasi UI. Harus jauh di atas `ACK_EVERY` di TerminalView.tsx.
 const MAX_IN_FLIGHT: usize = 512 * 1024;
@@ -62,6 +63,7 @@ fn to_target(profile: &HostProfile, jump: Option<Box<Target>>) -> Result<Target,
         (profile::AuthMethod::Password, _) => AuthMethod::Password,
     };
     Ok(Target {
+        profile: profile.id,
         host: profile.host.clone(),
         port: profile.port,
         username: profile.username.clone(),
@@ -134,16 +136,20 @@ pub struct Sessions {
     tabs: Mutex<HashMap<u32, Tab>>,
     profiles: Arc<ProfileStore>,
     known_hosts: Arc<KnownHosts>,
-    prompter: NativePrompter,
+    vault: Arc<Vault>,
 }
 
 impl Sessions {
-    pub fn new(profiles: Arc<ProfileStore>, known_hosts: Arc<KnownHosts>) -> Self {
+    pub fn new(
+        profiles: Arc<ProfileStore>,
+        known_hosts: Arc<KnownHosts>,
+        vault: Arc<Vault>,
+    ) -> Self {
         Self {
             tabs: Mutex::default(),
             profiles,
             known_hosts,
-            prompter: NativePrompter::default(),
+            vault,
         }
     }
 
@@ -177,6 +183,7 @@ fn pty_size(columns: u32, rows: u32) -> PtySize {
 pub fn ssh_open(
     window: WebviewWindow,
     sessions: State<'_, Sessions>,
+    prompter: State<'_, NativePrompter>,
     id: u32,
     host: Uuid,
     columns: u32,
@@ -201,7 +208,10 @@ pub fn ssh_open(
     }
     let profiles = Arc::clone(&sessions.profiles);
     let known_hosts = Arc::clone(&sessions.known_hosts);
-    let prompter = sessions.prompter.for_window(&window);
+    let prompter = VaultPrompter {
+        vault: Arc::clone(&sessions.vault),
+        manual: prompter.for_window(&window),
+    };
     tauri::async_runtime::spawn(async move {
         let loaded = spawn_blocking(move || resolve(&profiles.load()?, host)).await;
         let (color, text) = match loaded {
@@ -280,7 +290,7 @@ impl Session<'_> {
         mut self,
         mut input: mpsc::Receiver<Input>,
         known_hosts: &Arc<KnownHosts>,
-        prompter: &NativePrompter,
+        prompter: &VaultPrompter<NativePrompter>,
     ) -> Result<Option<u32>, SshError> {
         let address = self.target.address();
         self.screen
@@ -389,11 +399,12 @@ mod tests {
 
         let (target, directory) = resolve(&profiles, DB).unwrap();
 
-        assert_eq!(target.address(), "dev@db");
+        assert_eq!((target.address().as_str(), target.profile), ("dev@db", DB));
         let key = env::home_dir().unwrap().join(".ssh/uji");
         assert_eq!(target.auth, AuthMethod::Key(key));
         let jump = target.jump.unwrap();
         assert_eq!(jump.address(), "dev@bastion:2222");
+        assert_eq!(jump.profile, BASTION);
         assert_eq!(jump.auth, AuthMethod::DefaultKeys);
         assert_eq!(directory.as_deref(), Some("/srv"));
         assert!(resolve(&profiles, Uuid::from_u128(9)).is_err());

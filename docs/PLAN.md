@@ -1,7 +1,7 @@
 # Plan: TermUL versi Rust
 
-- Status: Fase 0 berjalan. Kodenya selesai; menunggu penilaian user di layar, server staging, dan salinan vault
-- Tanggal: 2026-12-07
+- Status: Fase 1 berjalan atas permintaan user (ADR 0001), sedang di M4. G1 dan G4 masih menunggu konfirmasi user
+- Tanggal: 2026-12-07, diperbarui 2026-12-08
 - Versi Java (acuan perilaku): `D:\IdeaProjects\my-personal-terminal`
 
 Legenda: `[ ]` belum, `[~]` sedang, `[x]` selesai.
@@ -80,9 +80,10 @@ Kode prototipe boleh dibuang. Batas waktunya **5 hari aktif**, tidak diperpanjan
 
 **Persiapan**
 - [x] Pasang Rust (`rustup`, toolchain MSVC) dan Visual Studio Build Tools: Rust 1.100.1, Visual Studio 2022, Node 24
-- [~] Catat angka pembanding versi Java: startup, RAM idle, RAM 5 tab, RAM dan CPU saat output deras.
-  Diukur dengan `tools/ukur.ps1`; baru RAM saat dipakai yang tercatat. Jangan menjalankan instance kedua untuk mengukur:
-  saat start, versi Java menulis ulang menu Explorer di registry walaupun `termul.home` diisi
+- [x] Catat angka pembanding versi Java: startup, RAM idle, RAM 5 tab, RAM dan CPU saat output deras.
+  Hasilnya di tabel perbandingan di bawah. Jangan mengukur dengan
+  menjalankan `TermUL.exe` kedua: saat start ia menulis ulang menu Explorer di registry walaupun `termul.home` diisi.
+  Jalankan dari salinan JAR dengan opsi JVM dari `TermUL.cfg` dan `-Dtermul.home`; cara itu melewati penulisan registry
 
 **A. Window (dikerjakan pertama)**
 
@@ -100,19 +101,30 @@ Kodenya sudah ada; `[~]` di bawah ini menunggu penilaian user di layar.
 
 Hasil ukur prototipe, build release, 2026-12-07 (RAM = working set privat semua proses, termasuk WebView2):
 
+| Keadaan | Rust |
+|---|---|
+| Startup sampai UI siap, dihitung dari `main` | 0,6–1,1 detik |
+| RAM 1 tab uji | 105 MB |
+| RAM 5 tab uji | 111–135 MB |
+| Output deras dari generator lokal | 12–14 MB/s, 141–144 fps, frame terlama 14 ms, 413 MB, sekitar 3 core |
+| Output deras sambil di-resize | 6–12 MB/s, 83–135 fps, frame terlama 28 ms |
+
+Perbandingan dengan versi Java, 2026-12-07. Diukur bergantian di PC yang sama, window 1100×700, data kosong, tab SSH ke
+container yang sama. RAM dan output deras dua putaran, startup lima kali:
+
 | Keadaan | Rust | Java |
 |---|---|---|
-| Startup sampai UI siap, dihitung dari `main` | 0,7–1,0 detik | belum diukur |
-| RAM 1 tab kosong | 105 MB | belum diukur |
-| RAM 5 tab kosong | 111–135 MB | belum diukur |
-| RAM saat dipakai, jumlah tab tidak dicatat | - | 128 MB |
-| Output deras | 12–14 MB/s, 141–144 fps, frame terlama 14 ms | belum diukur |
-| Output deras sambil di-resize | 6–12 MB/s, 83–135 fps, frame terlama 28 ms | belum diukur |
-| RAM dan CPU saat output deras | 413 MB, sekitar 3 core | belum diukur |
-| RAM 1 tab uji + 1 tab SSH | 112 MB | belum diukur |
-| Output deras lewat SSH (container lokal) | 10–11 MB/s, 144 fps, 233 MB, sekitar 2,6 core | belum diukur |
+| Dijalankan sampai window tampil | 0,6–0,8 detik (pertama kali 1,5) | 1,8–1,9 detik (pertama kali 4,8) |
+| RAM tanpa tab | 100–103 MB | 174 MB |
+| RAM 1 tab SSH | 104–111 MB | 185–186 MB |
+| RAM 5 tab SSH | 118–123 MB | 188 MB |
+| Commit 5 tab SSH | 238–241 MB | 207–208 MB |
+| Output deras lewat SSH | 9,8–10,5 MB/s | 6,2 MB/s |
+| RAM saat output deras | 219–241 MB | 395–509 MB |
+| CPU saat output deras | 2,4–2,7 core | 1,7–1,8 core |
 
-Prototipe belum punya vault dan profil, jadi RAM-nya masih akan naik. Angka RAM saat output deras adalah risiko G3.
+G3 sementara terpenuhi di semua skenario ini. Yang perlu diingat: versi Java pernah tercatat 128 MB saat dipakai
+sehari-hari, dan prototipe yang diukur belum punya vault dan profil. Ukur ulang sebelum MVP dianggap selesai.
 
 **B. SSH dan vault**
 
@@ -120,25 +132,26 @@ Keputusannya dicatat di ADR 0003.
 
 - [~] `russh` ke container OpenSSH dan server staging: key, password, keyboard-interactive, satu jump host.
   Semua skenario lolos di container, termasuk host key berubah, Ctrl+C saat output deras, dan server membeku:
-  `cargo test -p termul-ssh --test openssh -- --ignored` (butuh Docker). **Server staging menunggu user**, lewat tombol
-  Sambungkan SSH di aplikasi
+  `cargo test -p termul-ssh --test openssh -- --ignored` (butuh Docker). **Server staging menunggu user**, lewat panel
+  host di aplikasi
 - [~] Buka **salinan** `vault.bin` dengan master password, dan salinan `vault.bin.dpapi` lewat DPAPI.
-  Lolos dengan vault berisi secret palsu yang dibuat kode versi Java. **Salinan vault asli menunggu user**:
+  Lolos dengan vault berisi secret palsu yang dibuat kode versi Java. Password dari vault asli terbaca lewat
+  aplikasi, dikonfirmasi user 2026-12-08. Jalur DPAPI dengan vault asli belum dicoba:
   `cargo run --example cek_vault -- <folder salinan>\vault.bin`
 - [x] Dialog secret native: password diterima Rust tanpa melewati webview
 
 **Syarat lanjut (semua harus lolos)**
 
-| # | Syarat |
-|---|---|
-| G1 | Transparansi, blur, Snap, dan pindah DPI terasa lebih mulus daripada versi Java, dinilai berdampingan |
-| G2 | UI tetap responsif dan Ctrl+C tetap bekerja selama output deras |
-| G3 | Total RAM (proses utama + semua WebView2) tidak lebih besar daripada versi Java di skenario yang sama |
-| G4 | Semua skenario SSH dan vault di bagian B berhasil |
-| G5 | Kamu nyaman membaca, mengubah, dan men-debug kode Rust-nya |
+| # | Syarat | Keadaan |
+|---|---|---|
+| G1 | Transparansi, blur, Snap, dan pindah DPI terasa lebih mulus daripada versi Java, dinilai berdampingan | Menunggu user |
+| G2 | UI tetap responsif dan Ctrl+C tetap bekerja selama output deras | Lolos di pengujian otomatis |
+| G3 | Total RAM (proses utama + semua WebView2) tidak lebih besar daripada versi Java di skenario yang sama | Lolos untuk prototipe |
+| G4 | Semua skenario SSH dan vault di bagian B berhasil | Lolos dengan container dan vault palsu. Password dari vault asli terbaca (dikonfirmasi user 2026-12-08); skenario SSH di server staging menunggu user |
+| G5 | Kamu nyaman membaca, mengubah, dan men-debug kode Rust-nya | Belum terpenuhi, risikonya diterima user (ADR 0001) |
 
 G1 gagal = berhenti, karena alasan utama pindah hilang. Syarat lain yang gagal = cari penyebabnya dalam sisa waktu,
-lalu putuskan. Hasilnya dicatat sebagai ADR 0001.
+lalu putuskan. Hasilnya dicatat di ADR 0001.
 
 ## Fase 1: MVP
 
@@ -175,44 +188,51 @@ Setiap langkah menghasilkan sesuatu yang bisa dijalankan.
 
 **M1. Fondasi**
 - [~] Cargo workspace, aplikasi Tauri, CI Windows: `fmt`, `clippy`, test, `cargo-deny`.
-  Kerangka workspace dan aplikasi sudah ada (dibuat lebih awal atas permintaan user); CI belum
-- [ ] CSP ketat, tanpa konten remote, izin Tauri seminimal mungkin
-- [ ] Window dari prototipe dirapikan ke `termul-platform`
-- [ ] Log ke file, tanpa secret dan tanpa isi terminal
+  Workspace dan aplikasi sudah ada. CI sudah ditulis (`.github/workflows/ci.yml`) tetapi belum pernah berjalan
+- [~] CSP ketat, tanpa konten remote, izin Tauri seminimal mungkin.
+  Sudah dipasang, dan build release berjalan tanpa pelanggaran CSP. Belum ada uji bahwa konten remote benar-benar diblokir
+- [x] Window dari prototipe dirapikan ke `termul-platform`. Generator output untuk uji sudah dibuang
+- [x] Log ke file, tanpa secret dan tanpa isi terminal. Hanya log dari crate TermUL yang ditulis
 
 **M2. Satu terminal SSH**
 
-Sebagian besar sudah dibuat di Fase 0 bagian B, karena prototipenya perlu dicoba ke server staging. Dirapikan setelah
-syarat lanjut Fase 0 lolos.
+Dibuat di Fase 0 bagian B dan sudah diuji ke container. Server staging tetap menunggu user (G4).
 
-- [~] Koneksi dengan auth key/password dan verifikasi host key sejak awal (tidak ada mode "terima semua", termasuk saat dev)
-- [~] Output SSH → xterm.js dengan backpressure: Rust berhenti membaca saat UI tertinggal
-- [~] Input, resize, dan penutupan channel yang rapi
+- [x] Koneksi dengan auth key/password dan verifikasi host key sejak awal (tidak ada mode "terima semua", termasuk saat dev)
+- [x] Output SSH → xterm.js dengan backpressure: Rust berhenti membaca saat UI tertinggal
+- [x] Input, resize, dan penutupan channel yang rapi
 - [~] Integration test ke container OpenSSH. Sudah ada; belum dijalankan di CI
 
 **M3. Host dan tab**
-- [ ] Model profil dengan arti field yang sama seperti versi Java, ditulis atomic
-- [ ] Impor `profiles.json` dan `known_hosts`; profil FTP dilewati dan disebutkan
-- [ ] Panel host, form profil, multi-tab
-- [ ] Satu koneksi dipakai bersama beberapa tab, jump host, keep-alive, reconnect.
-  Jump host dan keep-alive sudah ada. Selesaikan dulu masalah satu tab yang tertinggal menahan semua tab di koneksi yang
-  sama (ADR 0003)
+- [x] Model profil dengan arti field yang sama seperti versi Java, ditulis atomic.
+  Bedanya: host yang masih dipakai sebagai jump host tidak bisa dihapus. Versi Java mengubah pemakainya menjadi koneksi
+  langsung
+- [x] Impor `profiles.json` dan `known_hosts`; profil FTP dilewati dan disebutkan.
+  Host yang sudah ada tidak diubah, dan host yang sudah dikenal tidak mendapat host key tambahan. Diuji dengan data palsu
+- [x] Panel host, form profil, multi-tab
+- [~] Satu koneksi dipakai bersama beberapa tab, jump host, keep-alive, reconnect.
+  Jump host, keep-alive, dan reconnect (tombol atau Enter) sudah ada; koneksi bersama belum. Selesaikan dulu
+  masalah satu tab yang tertinggal menahan semua tab di koneksi yang sama (ADR 0003)
 
-> **Titik pakai pertama:** mulai sini aplikasi dipakai ke server staging, dengan password diketik manual.
+> **Titik pakai pertama:** mulai sini aplikasi dipakai ke server staging. Password bisa diketik manual atau diambil
+> dari vault yang diimpor.
 
 **M4. Vault dan inject**
 - [~] Baca/tulis format `vault.bin` versi 1, dengan test memakai vault buatan versi Java (berisi secret palsu).
   Membaca sudah; menulis belum
-- [ ] Impor vault sebagai salinan. "Ingat di PC ini" dinyalakan ulang oleh user, tidak ikut diimpor
+- [~] Impor vault sebagai salinan. "Ingat di PC ini" dinyalakan ulang oleh user, tidak ikut diimpor.
+  Impor sudah berjalan, juga dengan vault asli (ADR 0004, dikonfirmasi user 2026-12-08). "Ingat di PC ini" belum ada
 - [~] Dialog secret native untuk master password, password login, sudo, root, dan passphrase.
-  Dialognya sudah ada dan dipakai untuk password login dan passphrase
-- [ ] Auth dari vault, hotkey inject, auto-lock. Kunci manual tidak dibuka lagi oleh DPAPI sampai user memintanya
+  Sudah untuk master password, password login, dan passphrase; sudo dan root belum
+- [~] Auth dari vault, hotkey inject, auto-lock. Kunci manual tidak dibuka lagi oleh DPAPI sampai user memintanya.
+  Auth dari vault dan auto-lock 15 menit sudah; hotkey inject dan kunci manual belum
 
 **M5. Siap dipakai harian**
-- [ ] Warna environment, bingkai host sensitif, konfirmasi paste
+- [~] Warna environment, bingkai host sensitif, konfirmasi paste. Baru warna environment di panel host dan tab
 - [~] Pengaturan font, tema, scrollback, transparansi.
   Tema gelap dan terang sudah ada, dikerjakan lebih awal atas permintaan user (tambahannya di luar plan ada di
   `CHANGELOG.md`). Font terminal, scrollback, dan penyimpanan transparansi belum
+- [ ] Cari di terminal. Sudah ada di daftar fitur MVP, tetapi sebelumnya belum punya task
 - [ ] Single instance
 - [ ] Installer Windows
 
@@ -288,21 +308,22 @@ sungguhan. MVP meniru perilaku itu supaya profil lama tetap jalan.
 | `russh` masih 0.x dan belum seteruji MINA | Diuji di Fase 0, hanya dipakai di `termul-ssh`, versi dikunci |
 | Output terminal dari server tidak tepercaya, dan UI-nya webview | CSP ketat, izin minimal, tulis clipboard lewat OSC 52 mati, link dibuka hanya setelah diklik |
 | Perbaikan kecil di versi Java hilang | Test Java dibaca sebagai spesifikasi sebelum tiap modul ditulis |
-| Dua vault berbeda isi selama masa transisi | Setelah M4, password baru diubah di versi Rust; impor ulang selalu meminta konfirmasi |
+| Dua vault berbeda isi selama masa transisi | Sampai versi Rust bisa menulis vault, password diubah di versi Java lalu diimpor lagi. Setelah itu diubah di versi Rust. Vault yang berbeda hanya diganti setelah konfirmasi |
 | Cakupan melebar | Fitur baru masuk backlog sampai MVP selesai |
 
 ## Keputusan terbuka
 
 | # | Keputusan | Rekomendasi | Paling lambat |
 |---|---|---|---|
-| D1 | Framework UI | React, kecuali kamu lebih nyaman dengan yang lain | Sebelum M1 |
-| D2 | Folder data | `%APPDATA%\TermUL-Rust` sampai versi Java diarsipkan | Sebelum M3 |
+| D1 | Framework UI | Diputuskan: React | Selesai |
+| D2 | Folder data | Diputuskan: `%APPDATA%\TermUL-Rust` sampai versi Java diarsipkan | Selesai |
 | D3 | Bentuk dialog secret native | Diputuskan: dialog Win32 sendiri (ADR 0003) | Selesai |
 | D4 | Lisensi dan visibilitas repo | Privat dulu | Sebelum rilis pertama |
 
 ## Langkah berikutnya
 
-1. Tinjau daftar **Masuk MVP**: adakah fitur harian yang kurang?
-2. Nilai prototipe window di layar, berdampingan dengan versi Java (G1).
-3. Coba SSH ke server staging dan periksa salinan vault (Fase 0 bagian B).
-4. Lengkapi angka versi Java, putuskan G1–G5, lalu tulis ADR 0001.
+1. User: nilai window berdampingan dengan versi Java (G1).
+2. User: coba skenario SSH lain di server staging: key, keyboard-interactive, dan jump host (G4).
+3. M4, berurutan: hotkey inject sudo/root, menulis vault (tambah dan ubah password), "Ingat di PC ini", kunci manual.
+4. Sisa M1 dan M3: jalankan CI setelah kodenya di-push, uji bahwa konten remote diblokir, dan koneksi bersama.
+5. M5, lalu masa uji pakai 5 hari kerja.

@@ -16,13 +16,14 @@ tauri.workspace = true
 termul-core.workspace = true
 termul-platform.workspace = true
 termul-ssh.workspace = true
+termul-vault.workspace = true
+thiserror.workspace = true
 time.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 uuid = { workspace = true, features = ["v4"] }
 
 [dev-dependencies]
 tempfile.workspace = true
-termul-vault.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [lints]

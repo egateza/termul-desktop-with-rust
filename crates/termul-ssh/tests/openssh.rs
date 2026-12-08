@@ -19,6 +19,7 @@ use termul_ssh::{
     connect,
 };
 use tokio::time::{Instant, timeout};
+use uuid::Uuid;
 
 const IMAGE: &str = "termul-openssh-test";
 const PASSWORD: &str = "password-palsu";
@@ -91,6 +92,7 @@ impl Server {
     fn target(&self, port: u16, auth: AuthMethod) -> Target {
         let mapped = docker(&["port", &self.container, &port.to_string()]);
         Target {
+            profile: Uuid::nil(),
             host: "127.0.0.1".into(),
             port: mapped.rsplit(':').next().unwrap().parse().unwrap(),
             username: "dev".into(),
@@ -290,6 +292,7 @@ async fn server_yang_meminta_key_lalu_password() {
 async fn jump_host() {
     let server = Server::start().await;
     let internal = |jump| Target {
+        profile: Uuid::nil(),
         host: "localhost".into(),
         port: INTERNAL,
         username: "dev".into(),
@@ -428,6 +431,7 @@ fn contains(text: &[u8], part: &[u8]) -> bool {
 async fn koneksi_yang_ditutup_tidak_tertinggal_di_server() {
     let server = Server::start().await;
     let target = Target {
+        profile: Uuid::nil(),
         jump: Some(Box::new(server.target(BY_KEY, server.key("ed25519")))),
         host: "localhost".into(),
         port: INTERNAL,

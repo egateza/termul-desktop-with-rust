@@ -166,6 +166,14 @@ export function importHosts(): Promise<ImportResult> {
   return invoke("host_import");
 }
 
+/** `missing` = versi Java tidak punya vault, `kept` = user memilih vault yang sekarang. */
+export type VaultImport = "missing" | "imported" | "unchanged" | "kept";
+
+/** Menyalin vault versi Java tanpa membukanya. */
+export function importVault(): Promise<VaultImport> {
+  return invoke("vault_import");
+}
+
 export interface TerminalSize {
   columns: number;
   rows: number;

@@ -4374,6 +4374,7 @@ dependencies = [
  "termul-platform",
  "termul-ssh",
  "termul-vault",
+ "thiserror 2.0.21",
  "time",
  "tokio",
  "uuid",
@@ -4403,6 +4404,7 @@ dependencies = [
  "termul-core",
  "thiserror 2.0.21",
  "tokio",
+ "uuid",
  "zeroize",
 ]
 

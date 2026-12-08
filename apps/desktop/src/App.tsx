@@ -9,11 +9,13 @@ import {
   type HostGroup,
   type ImportResult,
   importHosts,
+  importVault,
   listHosts,
   type MaxButtonLook,
   saveHost,
   sshSession,
   type TerminalSession,
+  type VaultImport,
   windowReady,
 } from "./ipc";
 import { TerminalView } from "./TerminalView";
@@ -41,6 +43,13 @@ function describeImport({ hosts, keysAdded, keysSkipped }: ImportResult): string
   }
   return `Impor selesai. ${parts.join("; ")}.`;
 }
+
+const VAULT_NOTICE: Record<VaultImport, string> = {
+  missing: "Versi Java tidak punya vault, jadi tidak ada password yang diimpor.",
+  imported: "Vault password ikut diimpor; master password-nya sama dengan versi Java.",
+  unchanged: "Vault password sudah sama dengan versi Java.",
+  kept: "Vault password tidak diganti.",
+};
 
 export function App() {
   const [maximized, setMaximized] = useState(false);
@@ -97,10 +106,14 @@ export function App() {
   const importFromJava = () => {
     setError(null);
     setNotice(null);
-    importHosts().then((result) => {
-      setGroups(result.groups);
-      setNotice(describeImport(result));
-    }, report);
+    importHosts()
+      .then(async (result) => {
+        setGroups(result.groups);
+        const hosts = describeImport(result);
+        setNotice(hosts);
+        setNotice(`${hosts} ${VAULT_NOTICE[await importVault()]}`);
+      })
+      .catch(report);
   };
 
   return (

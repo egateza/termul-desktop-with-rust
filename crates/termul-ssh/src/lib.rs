@@ -13,6 +13,7 @@ use std::pin::Pin;
 
 use host_key::{HostKeyInfo, HostKeyRejection};
 use termul_core::Secret;
+use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AuthMethod {
@@ -26,6 +27,8 @@ pub enum AuthMethod {
 /// Server tujuan. `jump` adalah server perantara, yang boleh punya perantara lagi.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Target {
+    /// Profil asalnya, untuk mencari secret yang tersimpan.
+    pub profile: Uuid,
     pub host: String,
     pub port: u16,
     pub username: String,

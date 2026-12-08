@@ -16,6 +16,7 @@
     "allow-host-save",
     "allow-host-delete",
     "allow-host-import",
+    "allow-vault-import",
     "allow-ssh-open",
     "allow-ssh-input",
     "allow-ssh-resize",

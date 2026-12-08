@@ -7,6 +7,7 @@ mod logging;
 mod prompts;
 mod ssh;
 mod themes;
+mod vault;
 mod window;
 
 use std::sync::Arc;
@@ -23,6 +24,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     log::info!("TermUL {} mulai", env!("CARGO_PKG_VERSION"));
     let profiles = Arc::new(ProfileStore::new(paths.profiles_file()));
     let known_hosts = Arc::new(KnownHosts::new(paths.known_hosts_file()));
+    let vault = Arc::new(vault::Vault::new(&paths));
 
     tauri::Builder::default()
         .manage(themes::Themes::new(&paths))
@@ -31,7 +33,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Arc::clone(&profiles),
             Arc::clone(&known_hosts),
         ))
-        .manage(ssh::Sessions::new(profiles, known_hosts))
+        .manage(ssh::Sessions::new(
+            profiles,
+            known_hosts,
+            Arc::clone(&vault),
+        ))
+        .manage(vault)
+        .manage(prompts::NativePrompter::default())
         .manage(paths)
         .setup(move |app| window::setup(app, started))
         .invoke_handler(tauri::generate_handler![
@@ -48,6 +56,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             hosts::host_save,
             hosts::host_delete,
             hosts::host_import,
+            vault::vault_import,
             ssh::ssh_open,
             ssh::ssh_input,
             ssh::ssh_resize,
