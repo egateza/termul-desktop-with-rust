@@ -1,4 +1,4 @@
-//! Membuka vault yang dibuat kode versi Java (`fixtures/BuatVault.java`). Semua secret-nya palsu.
+//! Membuka dan mengubah vault yang dibuat kode versi Java (`fixtures/BuatVault.java`). Semua secret-nya palsu.
 
 #![allow(clippy::unwrap_used)] // Pengecualian di clippy.toml tidak mencakup fungsi pembantu di folder tests.
 
@@ -130,4 +130,81 @@ fn isi_yang_tidak_wajar_ditolak() {
         error(|b| b.push(0)),
         Some(VaultError::Corrupt("data berlebih"))
     );
+}
+
+#[test]
+fn ditulis_ulang_tanpa_perubahan_menghasilkan_file_yang_sama() {
+    // Java menulis menurut urutan penyimpanan, yang di fixture ini sama dengan urutan di sini.
+    assert!(VaultFile::parse(VAULT).unwrap().to_bytes() == VAULT);
+}
+
+#[test]
+fn secret_yang_disimpan_diganti_dan_dihapus_tetap_benar_setelah_ditulis() {
+    let (mut vault, key) = open(VAULT);
+
+    vault
+        .set(&key, B, SecretType::SudoPassword, &secret("baru-日本"))
+        .unwrap();
+    vault
+        .set(&key, A, SecretType::LoginPassword, &secret("ganti"))
+        .unwrap();
+    assert!(vault.remove(A, SecretType::KeyPassphrase));
+    assert!(!vault.remove(A, SecretType::KeyPassphrase));
+
+    let (vault, key) = open(&vault.to_bytes());
+    let text = |profile, secret_type| {
+        let found = vault.get(&key, profile, secret_type).unwrap();
+        found.map(|secret| secret.expose().to_vec())
+    };
+    assert!(text(B, SecretType::SudoPassword).unwrap() == "baru-日本".as_bytes());
+    assert!(text(A, SecretType::LoginPassword).unwrap() == b"ganti");
+    assert!(text(A, SecretType::KeyPassphrase).is_none());
+    assert!(text(B, SecretType::RootPassword).unwrap() == b"root-palsu!");
+}
+
+#[test]
+fn secret_yang_sama_tidak_menghasilkan_ciphertext_yang_sama() {
+    let (mut vault, key) = open(VAULT);
+    let mut write = || {
+        vault
+            .set(&key, A, SecretType::LoginPassword, &secret("sama"))
+            .unwrap();
+        vault.to_bytes()
+    };
+
+    assert!(write() != write());
+}
+
+#[test]
+fn vault_baru_terbuka_dengan_master_password_nya() {
+    let (mut vault, key) = VaultFile::create(&secret("kata sandi baru")).unwrap();
+    vault
+        .set(&key, A, SecretType::RootPassword, &secret("palsu"))
+        .unwrap();
+    let vault = VaultFile::parse(&vault.to_bytes()).unwrap();
+
+    assert_eq!(
+        vault.unlock(&secret(MASTER)).unwrap_err(),
+        VaultError::WrongPassword
+    );
+    let key = vault.unlock(&secret("kata sandi baru")).unwrap();
+    let found = vault.get(&key, A, SecretType::RootPassword).unwrap();
+    assert!(found.unwrap().expose() == b"palsu");
+}
+
+#[test]
+fn isian_yang_tidak_bisa_dipakai_ditolak() {
+    // Delapan byte, tetapi hanya empat karakter.
+    let weak = VaultFile::create(&secret("éééé")).err();
+    assert_eq!(weak, Some(VaultError::WeakPassword));
+
+    let (mut vault, key) = open(VAULT);
+    let mut set = |key, text: &str| vault.set(key, A, SecretType::LoginPassword, &secret(text));
+    assert_eq!(set(&key, ""), Err(VaultError::InvalidSecret));
+    assert_eq!(
+        set(&key, &"x".repeat(1 << 20)),
+        Err(VaultError::InvalidSecret)
+    );
+    let (_, other) = VaultFile::create(&secret("vault lain")).unwrap();
+    assert_eq!(set(&other, "palsu"), Err(VaultError::WrongKey));
 }

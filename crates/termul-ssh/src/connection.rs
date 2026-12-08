@@ -2,9 +2,11 @@ use std::borrow::Cow;
 use std::sync::Arc;
 use std::time::Duration;
 
+use bytes::Bytes;
 use russh::client::{self, Handle, Msg};
 use russh::keys::{Algorithm, PublicKey, PublicKeyOrCertificate};
 use russh::{ChannelMsg, ChannelReadHalf, ChannelWriteHalf, Disconnect, Preferred, SshId};
+use termul_core::Secret;
 use tokio::net::TcpStream;
 use tokio::task::spawn_blocking;
 use tokio::time::timeout;
@@ -82,6 +84,7 @@ async fn connect_hop(
     }
     .map_err(|error| error.into_ssh_error(target))?;
 
+    prompter.host_verified(target);
     auth::authenticate(&mut handle, target, prompter).await?;
     Ok(Connection {
         handle,
@@ -331,11 +334,25 @@ impl ShellOutput {
     }
 }
 
+struct SecretBytes(Secret);
+
+impl AsRef<[u8]> for SecretBytes {
+    fn as_ref(&self) -> &[u8] {
+        self.0.expose()
+    }
+}
+
 pub struct ShellInput(ChannelWriteHalf<Msg>);
 
 impl ShellInput {
     pub async fn write(&self, data: Vec<u8>) -> Result<(), SshError> {
         Ok(self.0.data_bytes(data).await?)
+    }
+
+    /// Salinan yang dipegang `russh` di-zero begitu selesai dikirim.
+    pub async fn write_secret(&self, secret: Secret) -> Result<(), SshError> {
+        let bytes = Bytes::from_owner(SecretBytes(secret));
+        Ok(self.0.data_bytes(bytes).await?)
     }
 
     pub async fn resize(&self, size: PtySize) -> Result<(), SshError> {

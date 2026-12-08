@@ -23,6 +23,6 @@ User ingin memakai password yang sudah tersimpan di versi Java. Formatnya sudah 
 
 - (+) Password login, passphrase, dan master password tidak melewati webview atau IPC.
 - (−) Master password perlu diketik lagi setelah aplikasi dibuka ulang atau vault terkunci.
-- (−) Password belum bisa ditambah atau diubah dari versi ini. Untuk sementara ubah di versi Java, lalu impor lagi.
+- Menambah dan mengubah password, serta "Ingat di PC ini", menyusul di ADR 0005.
 - (−) Alamat host yang diubah tetap memakai password yang tersimpan untuk profil itu. Pengamannya verifikasi host key:
   server yang belum dikenal harus disetujui user dulu.

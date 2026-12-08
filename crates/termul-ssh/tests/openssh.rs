@@ -15,8 +15,8 @@ use tempfile::TempDir;
 use termul_core::Secret;
 use termul_ssh::host_key::{HostKeyInfo, HostKeyRejection};
 use termul_ssh::{
-    Answer, AuthMethod, Connection, KnownHosts, Prompter, PtySize, ShellEvent, SshError, Target,
-    connect,
+    Answer, AuthMethod, Connection, KnownHosts, LoginTest, Outcome, Prompter, PtySize, ShellEvent,
+    SshError, Target, connect, test_login,
 };
 use tokio::time::{Instant, timeout};
 use uuid::Uuid;
@@ -118,6 +118,21 @@ impl Server {
     /// Jumlah proses sshd yang melayani koneksi.
     fn sessions(&self) -> String {
         self.exec("pgrep -fc '^sshd: dev' || true")
+    }
+
+    async fn wait_until_empty(&self, context: &str) {
+        let started = Instant::now();
+        while self.sessions() != "0" {
+            assert!(started.elapsed() < Duration::from_secs(10), "{context}");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
+    /// Sekaligus memastikan tidak ada sesi yang tertinggal.
+    async fn test_login(&self, target: &Target, user: &User) -> LoginTest {
+        let result = test_login(target, &self.known_hosts, user).await;
+        self.wait_until_empty("tes login").await;
+        result
     }
 }
 
@@ -451,14 +466,7 @@ async fn koneksi_yang_ditutup_tidak_tertinggal_di_server() {
         }
         drop(shell);
 
-        let started = Instant::now();
-        while server.sessions() != "0" {
-            assert!(
-                started.elapsed() < Duration::from_secs(10),
-                "sopan: {polite}"
-            );
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
+        server.wait_until_empty(&format!("sopan: {polite}")).await;
     }
 }
 
@@ -481,4 +489,95 @@ async fn server_yang_membeku_dianggap_putus() {
     docker(&["unpause", &server.container]);
 
     assert!(ended.is_ok());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn tes_login_tidak_memercayai_host_baru_dan_tidak_mengirim_password() {
+    let server = Server::start().await;
+    let target = server.target(BY_PASSWORD, AuthMethod::Password);
+    let user = User::answering(&[PASSWORD]); // Menjawab "percaya" kalau ditanya.
+
+    let result = server.test_login(&target, &user).await;
+
+    assert!(matches!(result.outcome, Outcome::NewHostKey(key) if key.port == target.port));
+    assert!(result.reached.is_empty());
+    assert!(user.asked.lock().unwrap().is_empty());
+    assert!(!server.known_hosts_file().exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn tes_login_menutup_sesinya_apa_pun_hasilnya() {
+    let server = Server::start().await;
+    let by_password = server.target(BY_PASSWORD, AuthMethod::Password);
+    let by_key = server.target(BY_KEY, server.key("ed25519"));
+    for target in [&by_password, &by_key] {
+        let connection = server.connect(target, &User::answering(&[PASSWORD])).await;
+        connection.unwrap().close().await;
+    }
+
+    let user = User::answering(&[PASSWORD]);
+    let result = server.test_login(&by_password, &user).await;
+    assert!(matches!(
+        result.outcome,
+        Outcome::SignedIn { password: true }
+    ));
+    assert_eq!(result.reached[0].address, by_password.address());
+
+    let result = server.test_login(&by_key, &User::answering(&[])).await;
+    assert!(matches!(
+        result.outcome,
+        Outcome::SignedIn { password: false }
+    ));
+
+    // Password yang ditolak tidak diminta ulang.
+    let user = User::answering(&["salah", PASSWORD]);
+    let result = server.test_login(&by_password, &user).await;
+    assert!(matches!(
+        result.outcome,
+        Outcome::Failed(SshError::AuthFailed { .. })
+    ));
+    assert_eq!(user.secrets_asked(), ["password 1"]);
+
+    let result = server.test_login(&by_password, &User::answering(&[])).await;
+    assert!(matches!(result.outcome, Outcome::SecretMissing { .. }));
+    assert_eq!(result.reached.len(), 1);
+
+    let locked = server.target(BY_KEY, server.key("ed25519_terkunci"));
+    let user = User::answering(&["salah", PASSPHRASE]);
+    let result = server.test_login(&locked, &user).await;
+    assert!(matches!(
+        result.outcome,
+        Outcome::Failed(SshError::KeyFile { .. })
+    ));
+    assert_eq!(user.secrets_asked(), ["passphrase 1"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn tes_login_lewat_jump_host_menutup_keduanya() {
+    let server = Server::start().await;
+    let target = Target {
+        profile: Uuid::nil(),
+        host: "localhost".into(),
+        port: INTERNAL,
+        username: "dev".into(),
+        auth: server.key("ed25519"),
+        jump: Some(Box::new(server.target(BY_PASSWORD, AuthMethod::Password))),
+    };
+    let connection = server.connect(&target, &User::answering(&[PASSWORD])).await;
+    connection.unwrap().close().await;
+
+    let user = User::answering(&[PASSWORD]);
+    let result = server.test_login(&target, &user).await;
+
+    // Password-nya milik jump host; tujuannya sendiri memakai key.
+    assert!(matches!(
+        result.outcome,
+        Outcome::SignedIn { password: false }
+    ));
+    let addresses: Vec<_> = result.reached.iter().map(|hop| &hop.address).collect();
+    let jump = target.jump.as_ref().unwrap().address();
+    assert_eq!(addresses, [&jump, &target.address()]);
 }

@@ -1,5 +1,5 @@
 /// Jenis secret per profil. Nilainya dipakai di format `vault.bin`, jadi tidak boleh diubah.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[repr(u8)]
 pub enum SecretType {
     LoginPassword = 1,
@@ -13,6 +13,13 @@ pub enum SecretType {
 pub struct UnknownSecretType(pub u8);
 
 impl SecretType {
+    pub const ALL: [Self; 4] = [
+        Self::LoginPassword,
+        Self::KeyPassphrase,
+        Self::SudoPassword,
+        Self::RootPassword,
+    ];
+
     pub const fn code(self) -> u8 {
         self as u8
     }

@@ -17,6 +17,7 @@ termul-vault = { path = "crates/termul-vault" }
 
 aes-gcm = { version = "0.11", features = ["zeroize"] }
 argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"] }
+bytes = "1.9"
 # hmac dan sha1 hanya untuk nama host ter-hash di known_hosts; versinya sama dengan yang dibawa russh.
 hmac = "0.13"
 log = { version = "0.4", features = ["std"] }

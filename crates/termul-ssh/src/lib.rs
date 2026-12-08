@@ -4,9 +4,11 @@ mod auth;
 mod connection;
 pub mod host_key;
 mod known_hosts;
+mod login_test;
 
 pub use connection::{Connection, ShellEvent, ShellInput, ShellOutput, connect};
 pub use known_hosts::{KnownHosts, KnownHostsError, KnownHostsImport};
+pub use login_test::{LoginTest, Outcome, Reached, test_login};
 
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -61,6 +63,9 @@ pub type Answer<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub trait Prompter: Send + Sync {
     /// Host belum dikenal (TOFU). `true` kalau user memercayai fingerprint-nya.
     fn trust_new_host<'a>(&'a self, host_key: &'a HostKeyInfo) -> Answer<'a, bool>;
+
+    /// Host key server ini cocok dengan `known_hosts`, dan login akan dimulai. Juga dipanggil untuk setiap jump host.
+    fn host_verified(&self, _target: &Target) {}
 
     fn password<'a>(&'a self, target: &'a Target, attempt: u32) -> Answer<'a, Option<Secret>>;
 
