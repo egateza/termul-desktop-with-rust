@@ -66,6 +66,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ))
         .manage(vault)
         .manage(prompts::NativePrompter::default())
+        .manage(sftp::Dropped::default())
         .manage(paths)
         .setup(move |app| {
             window::setup(app, started, &instance)?;
@@ -125,6 +126,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ssh::ssh_close,
             sftp::sftp_list,
             sftp::sftp_download,
+            sftp::sftp_upload,
+            sftp::sftp_delete,
+            sftp::sftp_change,
             sftp::sftp_cancel,
         ])
         .run(tauri::generate_context!())?;

@@ -287,7 +287,9 @@ Potong dengan urutan ini: tema terang, pencarian di terminal, pengaturan transpa
   - [x] Jelajah dan unduh: panel di samping terminal (`Ctrl+Shift+E`), saring, urutkan, unduh file dan folder dengan
     progress, batal, dan konfirmasi menimpa. Diuji otomatis dan lewat aplikasi ke container OpenSSH; user memutuskan
     2026-12-08 bahwa itu cukup, tanpa uji khusus di staging. Lihat ADR 0011
-  - [ ] Upload dan kelola: upload, drag & drop, rename, mkdir, hapus, chmod, menu klik kanan, salin path
+  - [x] Upload dan kelola: upload, rename, mkdir, hapus, chmod, menu klik kanan, salin path. Upload-nya atomic dan menolak
+    file yang pemiliknya akan berubah (ADR 0011). Diuji otomatis dan lewat aplikasi ke container OpenSSH
+  - [ ] Drag & drop dari Explorer: kodenya selesai, menunggu dicoba user di layar
 - [ ] Edit dengan editor lokal: unduh, pantau perubahan, upload otomatis
 - [ ] Upload atomic, mode file dipertahankan, deteksi konflik, penjaga line ending
 - [ ] Daftar file yang sedang diedit; upload yang gagal bisa diulang

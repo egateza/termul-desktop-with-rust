@@ -23,7 +23,9 @@ mulai 2202 no yes no
 mulai 2203 no no yes "$SFTP
 MaxSessions 1"
 mulai 2204 yes no yes "AuthenticationMethods publickey,password"
-mulai 2205 yes no no "AllowTcpForwarding no"
+# Tanpa rename yang menimpa, seperti server SFTP selain OpenSSH.
+mulai 2205 yes no no "AllowTcpForwarding no
+Subsystem sftp internal-sftp -P posix-rename"
 mulai 2299 no no yes
 
 echo siap

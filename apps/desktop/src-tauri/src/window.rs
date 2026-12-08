@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::window::{Effect, EffectsBuilder};
-use tauri::{App, Manager, State, Theme, WebviewWindow, WindowEvent};
+use tauri::{App, DragDropEvent, Manager, State, Theme, WebviewWindow, WindowEvent};
 use termul_core::config::Backdrop;
 #[cfg(windows)]
 use termul_platform::blur;
@@ -14,6 +14,7 @@ use termul_platform::snap::{ButtonBounds, MaxButtonEvent, SnapButton};
 
 use crate::instance::Instance;
 use crate::prompts::window_handle;
+use crate::sftp::Dropped;
 
 /// Kalau UI gagal dimuat, window tetap ditampilkan supaya aplikasi tidak berjalan tanpa terlihat.
 const SHOW_FALLBACK: Duration = Duration::from_secs(5);
@@ -23,6 +24,16 @@ const SHOW_FALLBACK: Duration = Duration::from_secs(5);
 pub enum WindowUiEvent {
     Maximized(bool),
     MaxButton(MaxButtonLook),
+    FileDrag(FileDrag),
+}
+
+/// File dari aplikasi lain yang ditarik ke atas window. Posisinya dalam piksel fisik. Path-nya tetap di Rust.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum FileDrag {
+    Over { x: f64, y: f64 },
+    Dropped { x: f64, y: f64, token: u32 },
+    Left,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -72,12 +83,19 @@ pub fn setup(
     instance.mark(window_handle(&window));
 
     let events = Arc::clone(&channel);
-    let resized = window.clone();
+    let main = window.clone();
     window.on_window_event(move |event| {
-        if matches!(event, WindowEvent::Resized(_)) {
-            let maximized = resized.is_maximized().unwrap_or(false);
-            send(&events, WindowUiEvent::Maximized(maximized));
-        }
+        let event = match event {
+            WindowEvent::Resized(_) => {
+                WindowUiEvent::Maximized(main.is_maximized().unwrap_or(false))
+            }
+            WindowEvent::DragDrop(event) => match file_drag(event, &main.state::<Dropped>()) {
+                Some(drag) => WindowUiEvent::FileDrag(drag),
+                None => return,
+            },
+            _ => return,
+        };
+        send(&events, event);
     });
 
     let snap = attach_snap(&window, Arc::clone(&channel));
@@ -94,6 +112,24 @@ pub fn setup(
         }
     });
     Ok(())
+}
+
+fn file_drag(event: &DragDropEvent, dropped: &Dropped) -> Option<FileDrag> {
+    Some(match event {
+        DragDropEvent::Enter { position, .. } | DragDropEvent::Over { position } => {
+            FileDrag::Over {
+                x: position.x,
+                y: position.y,
+            }
+        }
+        DragDropEvent::Drop { paths, position } => FileDrag::Dropped {
+            x: position.x,
+            y: position.y,
+            token: dropped.keep(paths.clone()),
+        },
+        DragDropEvent::Leave => FileDrag::Left,
+        _ => return None,
+    })
 }
 
 #[cfg(windows)]

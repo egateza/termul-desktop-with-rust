@@ -30,6 +30,30 @@ export function printable(name: string): string {
   return name.replace(/[\p{Cc}\u200e\u200f\u2028-\u202e\u2066-\u2069]/gu, "\ufffd");
 }
 
+/** Nama yang bisa dibuat di server. Rust memeriksanya lagi. */
+export function isNewName(name: string): boolean {
+  return name !== "" && name !== "." && name !== ".." && !/[/\p{Cc}]/u.test(name);
+}
+
+/** Panjang nama tanpa ekstensinya, untuk dipilih saat mengganti nama. File seperti `.env` dianggap tanpa ekstensi. */
+export function stemLength(name: string): number {
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? dot : name.length;
+}
+
+/** Izin dalam oktal, 3 atau 4 angka. */
+export function parseMode(text: string): number | null {
+  return /^[0-7]{3,4}$/.test(text.trim()) ? Number.parseInt(text, 8) : null;
+}
+
+/**
+ * Path untuk clipboard, satu per baris. `null` kalau ada karakter tak terlihat di dalamnya: baris baru di sebuah nama
+ * membuat terminal langsung menjalankan sisanya saat ditempel.
+ */
+export function copyablePaths(paths: string[]): string | null {
+  return paths.every((path) => printable(path) === path) ? paths.join("\n") : null;
+}
+
 const UNITS = ["B", "KB", "MB", "GB", "TB", "PB"];
 
 export function formatSize(bytes: number, locale: string): string {

@@ -15,13 +15,14 @@ use std::time::Duration;
 
 use tempfile::TempDir;
 use termul_core::Secret;
-use termul_sftp::{Kind, Sftp, SftpError, Summary};
+use termul_sftp::{Kind, Sftp, SftpError, Summary, UploadPlan};
 use termul_ssh::host_key::HostKeyInfo;
 use termul_ssh::{
     Answer, AuthMethod, Connection, KnownHosts, Prompter, PtySize, ShellEvent, SshError, Target,
     connect,
 };
 use tokio::time::{Instant, sleep, timeout};
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 const IMAGE: &str = "termul-openssh-test";
@@ -29,6 +30,8 @@ const PASSWORD: &str = "password-palsu";
 const WITH_SFTP: u16 = 2201;
 const WITHOUT_SFTP: u16 = 2202;
 const ONE_SESSION: u16 = 2203;
+const WITHOUT_POSIX_RENAME: u16 = 2205;
+const HOME: &str = "/home/dev";
 
 struct User;
 
@@ -70,7 +73,8 @@ impl Server {
             let context = concat!(env!("CARGO_MANIFEST_DIR"), "/../termul-ssh/tests/openssh");
             docker(&["build", "-q", "-t", IMAGE, context]);
         });
-        let ports = [WITH_SFTP, WITHOUT_SFTP, ONE_SESSION].map(|port| format!("127.0.0.1::{port}"));
+        let ports = [WITH_SFTP, WITHOUT_SFTP, ONE_SESSION, WITHOUT_POSIX_RENAME]
+            .map(|port| format!("127.0.0.1::{port}"));
         let mut args = vec!["run", "-d", "--rm"];
         for port in &ports {
             args.extend(["-p", port]);
@@ -92,6 +96,10 @@ impl Server {
     fn exec(&self, command: &str) -> String {
         let args = ["exec", "-u", "dev", "-w", "/home/dev", &self.container];
         docker(&[&args[..], &["bash", "-c", command]].concat())
+    }
+
+    fn root(&self, command: &str) -> String {
+        docker(&["exec", &self.container, "bash", "-c", command])
     }
 
     async fn connect(&self, port: u16) -> Connection {
@@ -428,4 +436,276 @@ async fn koneksi_yang_ditutup_menghentikan_download() {
 
     assert!(matches!(result, Err(SftpError::Closed)), "{result:?}");
     assert!(names(&local).is_empty());
+}
+
+async fn upload(
+    sftp: &Sftp,
+    sources: &[std::path::PathBuf],
+    overwrite: bool,
+) -> Result<Summary, SftpError> {
+    let plan = UploadPlan::read(sources.to_vec(), HOME.to_owned()).await?;
+    let existing = sftp.existing(&plan).await?;
+    assert!(overwrite || existing.is_empty(), "{existing:?}");
+    let never = CancellationToken::new();
+    sftp.upload(plan, overwrite, &never, &|_| {}).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn folder_baru_ganti_nama_dan_izin() {
+    let server = Server::start().await;
+    server.exec("echo a > a; echo b > b; ln -s tidak-ada putus; ln -s a tautan");
+    let connection = server.connect(WITH_SFTP).await;
+    let sftp = open(&connection).await;
+
+    sftp.make_directory(HOME, "folder baru").await.unwrap();
+    server.exec("test -d 'folder baru'");
+    for name in ["a", "folder baru", "putus"] {
+        let made = sftp.make_directory(HOME, name).await;
+        assert!(matches!(made, Err(SftpError::Exists(_))), "{made:?}");
+        let renamed = sftp.rename("/home/dev/b", name).await;
+        assert!(matches!(renamed, Err(SftpError::Exists(_))), "{renamed:?}");
+    }
+    for name in ["..", "x/y", ""] {
+        let renamed = sftp.rename("/home/dev/b", name).await;
+        assert!(matches!(renamed, Err(SftpError::RemoteName(_))));
+    }
+    assert!(matches!(
+        sftp.make_directory("/etc", "x").await,
+        Err(SftpError::Denied(_))
+    ));
+    sftp.rename("/home/dev/b", "c").await.unwrap();
+    sftp.rename("/home/dev/tautan", "link").await.unwrap();
+    assert_eq!(server.exec("cat a c; readlink link"), "a\nb\na");
+
+    sftp.set_mode("/home/dev/a", 0o640).await.unwrap();
+    sftp.set_mode("/home/dev/folder baru", 0o100_2750)
+        .await
+        .unwrap();
+    assert_eq!(server.exec("stat -c %a a 'folder baru'"), "640\n2750");
+    assert!(matches!(
+        sftp.set_mode("/etc/passwd", 0o666).await,
+        Err(SftpError::Denied(_))
+    ));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn hapus_folder_tidak_mengikuti_symlink() {
+    let server = Server::start().await;
+    server.exec(
+        "mkdir -p aman buang/a/b/c buang/banyak && echo penting > aman/data && ln -s ../aman buang/ke-folder \
+         && ln -s ../../aman/data buang/a/ke-file && ln -s aman langsung && touch buang/.env $'buang/byte-\\xff' \
+         && mkfifo buang/pipa && cd buang/banyak && touch {1..3000}",
+    );
+    let connection = server.connect(WITH_SFTP).await;
+    let sftp = open(&connection).await;
+    let progress = AtomicU64::new(0);
+    let report = |done| assert!(progress.swap(done, Ordering::Relaxed) < done);
+
+    // Satu yang tidak valid menggagalkan semuanya sebelum ada yang dihapus.
+    for bad in [
+        "/",
+        "/home/dev/",
+        "/home/dev/langsung/",
+        "/home/dev/buang/..",
+        "buang",
+    ] {
+        let paths = ["/home/dev/aman".to_owned(), bad.to_owned()];
+        let refused = sftp.delete(&paths, &report).await;
+        assert!(matches!(refused, Err(SftpError::RemoteName(_))), "{bad}");
+    }
+    let paths = ["/home/dev/buang", "/home/dev/langsung"].map(str::to_owned);
+    let deleted = sftp.delete(&paths, &report).await.unwrap();
+
+    // 5 folder, 3000 file, 2 symlink, .env, byte, pipa, dan symlink yang dipilih langsung.
+    assert_eq!(deleted, 5 + 3000 + 2 + 3 + 1);
+    assert_eq!(progress.into_inner(), deleted);
+    assert_eq!(server.exec("ls; cat aman/data"), "aman\npenting");
+
+    server.root("mkdir -p /home/dev/campur/milik-root && touch /home/dev/campur/milik-root/x && chown dev /home/dev/campur");
+    let refused = sftp.delete(&["/home/dev/campur".to_owned()], &|_| {}).await;
+    assert!(matches!(refused, Err(SftpError::Denied(_))), "{refused:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn upload_file_dan_folder_utuh() {
+    let server = Server::start().await;
+    server.exec("mkdir -p app/lama && echo lama > app/lama/tetap && echo lama > app/a.txt");
+    let connection = server.connect(WITH_SFTP).await;
+    let sftp = open(&connection).await;
+    let local = server.local();
+    let big: Vec<u8> = (0..20_000_001_u32)
+        .map(|index| (index.wrapping_mul(2_654_435_761) >> 24) as u8)
+        .collect();
+    fs::write(local.join("besar.bin"), &big).unwrap();
+    fs::write(local.join("kosong"), "").unwrap();
+    fs::create_dir_all(local.join("app/sub/dalam")).unwrap();
+    fs::write(local.join("app/a.txt"), "baru").unwrap();
+    fs::write(local.join("app/sub/dalam/b c"), "isi").unwrap();
+
+    let started = Instant::now();
+    let files = [local.join("besar.bin"), local.join("kosong")];
+    let summary = upload(&sftp, &files, false).await.unwrap();
+    println!("20 MB dalam {:?}", started.elapsed());
+    assert_eq!((summary.files, summary.bytes), (2, 20_000_001));
+    let copy = format!("{}:/home/dev/besar.bin", server.container);
+    let back = server.dir.path().join("kembali");
+    docker(&["cp", &copy, back.to_str().unwrap()]);
+    assert!(fs::read(back).unwrap() == big);
+    // Izin file baru mengikuti umask server.
+    assert_eq!(server.exec("stat -c '%a %s' kosong"), "644 0");
+
+    let summary = upload(&sftp, &[local.join("app")], true).await.unwrap();
+    assert_eq!((summary.files, summary.skipped.len()), (2, 0));
+    assert_eq!(
+        server.exec("cat app/a.txt app/sub/dalam/'b c' app/lama/tetap"),
+        "baruisilama"
+    );
+    assert_eq!(server.exec("find . -name '.termul-*'"), "");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn upload_mempertahankan_mode_grup_dan_symlink() {
+    let server = Server::start().await;
+    server.root("groupadd web && usermod -aG web dev");
+    server.exec(
+        "mkdir asli aktif && echo lama > asli/situs.conf && chmod 640 asli/situs.conf \
+         && ln -s ../asli/situs.conf aktif/satu && ln -s aktif/satu situs && ln -s asli/baru belum-ada",
+    );
+    server.root("chgrp web /home/dev/asli/situs.conf");
+    let connection = server.connect(WITH_SFTP).await;
+    let sftp = open(&connection).await;
+    let local = server.local();
+    fs::write(local.join("situs"), "baru").unwrap();
+    fs::write(local.join("belum-ada"), "isi").unwrap();
+
+    upload(&sftp, &[local.join("situs")], true).await.unwrap();
+    upload(&sftp, &[local.join("belum-ada")], true)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        server.exec("stat -c '%a %U %G' asli/situs.conf; cat asli/situs.conf; echo; readlink situs aktif/satu"),
+        "640 dev web\nbaru\naktif/satu\n../asli/situs.conf"
+    );
+    assert_eq!(
+        server.exec("cat asli/baru; readlink belum-ada"),
+        "isiasli/baru"
+    );
+
+    server.exec("ln -s putar putar");
+    fs::write(local.join("putar"), "x").unwrap();
+    let endless = upload(&sftp, &[local.join("putar")], true).await;
+    assert!(matches!(endless, Err(SftpError::Failed(_))), "{endless:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn upload_menolak_file_yang_pemiliknya_akan_berubah() {
+    let server = Server::start().await;
+    server.exec("echo lama > terkunci; chmod 444 terkunci; mkdir folder; cp /bin/sleep program; (./program 60 &) >/dev/null 2>&1");
+    // Semuanya ada di folder milik dev, jadi rename saja akan berhasil.
+    server.root(
+        "cd /home/dev && echo lama | tee root grup asing > /dev/null && chown root:dev grup && chmod 664 grup \
+         && chown dev:root asing",
+    );
+    let connection = server.connect(WITH_SFTP).await;
+    let sftp = open(&connection).await;
+    let local = server.local();
+    let source = |name: &str| {
+        let path = local.join(name);
+        fs::write(&path, "baru").unwrap();
+        [path]
+    };
+    let before = server.exec("ls -l --time-style=full-iso terkunci root grup asing");
+
+    let result = upload(&sftp, &source("terkunci"), true).await;
+    assert!(matches!(result, Err(SftpError::Denied(_))), "{result:?}");
+    let result = upload(&sftp, &source("root"), true).await;
+    assert!(matches!(result, Err(SftpError::Denied(_))), "{result:?}");
+    for name in ["grup", "asing"] {
+        let result = upload(&sftp, &source(name), true).await;
+        assert!(
+            matches!(result, Err(SftpError::OwnerWouldChange(_))),
+            "{result:?}"
+        );
+    }
+    let result = upload(&sftp, &source("folder"), true).await;
+    assert!(matches!(result, Err(SftpError::NotAFile(_))), "{result:?}");
+    assert_eq!(
+        server.exec("ls -l --time-style=full-iso terkunci root grup asing"),
+        before
+    );
+
+    // Dalam satu upload, yang ditolak disebutkan dan sisanya tetap berjalan.
+    let [first] = source("grup");
+    let [second] = source("boleh");
+    let summary = upload(&sftp, &[first, second], true).await.unwrap();
+    assert_eq!(summary.files, 1);
+    assert!(summary.skipped[0].contains("/home/dev/grup"));
+
+    // Program yang sedang berjalan tetap bisa diganti.
+    upload(&sftp, &source("program"), true).await.unwrap();
+    assert_eq!(
+        server.exec("cat boleh program; find . -name '.termul-*'"),
+        "barubaru"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn upload_batal_atau_tanpa_persetujuan_membiarkan_file_lama() {
+    let server = Server::start().await;
+    server.exec("echo lama > besar; echo lama > kecil");
+    let connection = server.connect(WITH_SFTP).await;
+    let sftp = open(&connection).await;
+    let local = server.local();
+    fs::File::create(local.join("besar"))
+        .unwrap()
+        .set_len(300_000_000)
+        .unwrap();
+    fs::write(local.join("kecil"), "baru").unwrap();
+    let read = |name| UploadPlan::read(vec![local.join(name)], HOME.to_owned());
+
+    let plan = read("besar").await.unwrap();
+    assert_eq!(sftp.existing(&plan).await.unwrap(), ["/home/dev/besar"]);
+    let cancelled = CancellationToken::new();
+    let report = |done| {
+        if done > 1_000_000 {
+            cancelled.cancel();
+        }
+    };
+    let result = sftp.upload(plan, true, &cancelled, &report).await;
+    assert!(matches!(result, Err(SftpError::Cancelled)), "{result:?}");
+
+    let plan = read("kecil").await.unwrap();
+    let never = CancellationToken::new();
+    let result = sftp.upload(plan, false, &never, &|_| {}).await;
+    assert!(matches!(result, Err(SftpError::Exists(_))), "{result:?}");
+    assert_eq!(
+        server.exec("cat besar kecil; ls -A | grep -c termul- || true"),
+        "lama\nlama\n0"
+    );
+}
+
+/// Server SFTP selain OpenSSH sering tidak punya rename yang menimpa.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn upload_menimpa_tanpa_ekstensi_posix_rename() {
+    let server = Server::start().await;
+    server.exec("echo lama > a; chmod 600 a");
+    let connection = server.connect(WITHOUT_POSIX_RENAME).await;
+    let sftp = open(&connection).await;
+    let source = server.local().join("a");
+    fs::write(&source, "baru").unwrap();
+
+    upload(&sftp, &[source], true).await.unwrap();
+
+    assert_eq!(
+        server.exec("cat a; stat -c ' %a' a; find . -name '.termul-*'"),
+        "baru 600"
+    );
 }

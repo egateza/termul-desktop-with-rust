@@ -2,12 +2,16 @@ import { describe, expect, it } from "vitest";
 import {
   baseName,
   childPath,
+  copyablePaths,
   formatMode,
   formatSize,
+  isNewName,
   nameFilter,
   parentPath,
+  parseMode,
   printable,
   sortEntries,
+  stemLength,
   typedPath,
 } from "./files";
 import type { RemoteEntry } from "./ipc";
@@ -24,6 +28,19 @@ it("path di server", () => {
   expect(parentPath("/")).toBe("/");
   expect(baseName("/etc/ssh")).toBe("ssh");
   expect(baseName("/")).toBe("/");
+});
+
+it("nama dan izin baru", () => {
+  expect(["a", ".env", "a:b", " "].every(isNewName)).toBe(true);
+  expect(["", ".", "..", "a/b", "a\nb"].some(isNewName)).toBe(false);
+  expect(["a.txt", "a.tar.gz", ".env", "tanpa"].map(stemLength)).toEqual([1, 5, 4, 5]);
+  expect(["644", " 0755 ", "2750"].map(parseMode)).toEqual([0o644, 0o755, 0o2750]);
+  expect(["", "64", "888", "rwx", "07777", "0x1", "-644"].map(parseMode)).toEqual(Array(7).fill(null));
+});
+
+it("path yang bisa menjalankan command saat ditempel tidak disalin", () => {
+  expect(copyablePaths(["/srv/a b", "/srv/c"])).toBe("/srv/a b\n/srv/c");
+  expect(copyablePaths(["/srv/a", "/srv/x\nreboot\n"])).toBeNull();
 });
 
 it("path yang diketik bisa relatif dari folder yang tampil", () => {

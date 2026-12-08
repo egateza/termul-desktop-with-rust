@@ -37,7 +37,13 @@ export function openReleasePage(version: string): Promise<void> {
 export type MaxButtonLook = "normal" | "hover" | "pressed";
 export type WindowUiEvent =
   | { kind: "maximized"; value: boolean }
-  | { kind: "maxButton"; value: MaxButtonLook };
+  | { kind: "maxButton"; value: MaxButtonLook }
+  | { kind: "fileDrag"; value: FileDrag };
+/** File dari aplikasi lain di atas window, dalam piksel fisik. Path-nya tetap di Rust; `token` mewakilinya. */
+export type FileDrag =
+  | { kind: "over"; x: number; y: number }
+  | { kind: "dropped"; x: number; y: number; token: number }
+  | { kind: "left" };
 export type WindowAction = "minimize" | "toggleMaximize" | "close";
 export type Backdrop = "none" | "blur" | "acrylic" | "mica";
 
@@ -416,13 +422,14 @@ export function listFolder(tab: number, path: string | null): Promise<RemoteFold
 export type TransferProgress =
   | { kind: "waiting" }
   | { kind: "preparing" }
-  | { kind: "copying"; done: number; total: number };
+  | { kind: "copying"; done: number; total: number }
+  | { kind: "deleting"; done: number };
 
-export interface DownloadResult {
+export interface CopyResult {
   files: number;
   bytes: number;
   folder: string;
-  /** Yang tidak ikut terunduh. Bisa lebih pendek dari `skippedCount`. */
+  /** Yang tidak ikut, untuk upload bisa dengan alasannya. Bisa lebih pendek dari `skippedCount`. */
   skipped: string[];
   skippedCount: number;
 }
@@ -433,13 +440,58 @@ export function downloadFiles(
   transfer: number,
   paths: string[],
   onProgress: (progress: TransferProgress) => void,
-): Promise<DownloadResult | null> {
+): Promise<CopyResult | null> {
   return invoke("sftp_download", {
     id: tab,
     transfer,
     paths,
     onProgress: new Channel<TransferProgress>(onProgress),
   });
+}
+
+/** `files` dan `folder` membuka dialog native. `dropped` memakai file yang baru dijatuhkan user ke window. */
+export type UploadSource = { kind: "files" } | { kind: "folder" } | { kind: "dropped"; token: number };
+
+/** Menimpa file di server dikonfirmasi Rust lewat dialog native. `null` kalau dibatalkan. */
+export function uploadFiles(
+  tab: number,
+  transfer: number,
+  directory: string,
+  source: UploadSource,
+  onProgress: (progress: TransferProgress) => void,
+): Promise<CopyResult | null> {
+  return invoke("sftp_upload", {
+    id: tab,
+    transfer,
+    directory,
+    source,
+    onProgress: new Channel<TransferProgress>(onProgress),
+  });
+}
+
+/** Dikonfirmasi Rust lewat dialog native. Hasilnya jumlah yang dihapus, termasuk isi folder. `null` kalau dibatalkan. */
+export function deleteFiles(
+  tab: number,
+  transfer: number,
+  paths: string[],
+  onProgress: (progress: TransferProgress) => void,
+): Promise<number | null> {
+  return invoke("sftp_delete", {
+    id: tab,
+    transfer,
+    paths,
+    onProgress: new Channel<TransferProgress>(onProgress),
+  });
+}
+
+export type FileChange =
+  | { kind: "makeDirectory"; directory: string; name: string }
+  | { kind: "rename"; path: string; name: string }
+  | { kind: "setMode"; paths: string[]; mode: number };
+
+/** Tidak pernah menimpa: nama yang sudah dipakai ditolak. */
+export function changeFiles(tab: number, change: FileChange): Promise<void> {
+  return invoke("sftp_change", { id: tab, change });
 }
 
 export function cancelTransfer(tab: number, transfer: number): Promise<void> {

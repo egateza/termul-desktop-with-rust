@@ -1,28 +1,41 @@
 import { type KeyboardEvent, type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FileFieldDialog } from "./FileFieldDialog";
+import { onFileDrag } from "./fileDrag";
 import {
   baseName,
   childPath,
+  copyablePaths,
   formatMode,
   formatSize,
+  isNewName,
   nameFilter,
   parentPath,
+  parseMode,
   printable,
   type Sort,
   type SortKey,
   sortEntries,
+  stemLength,
   typedPath,
 } from "./files";
 import { NO_SELECTION, select } from "./hosts";
 import { useMessages } from "./i18n";
-import { Icon } from "./icons";
+import { Icon, type IconName } from "./icons";
 import {
   cancelTransfer,
+  changeFiles,
+  type CopyResult,
+  deleteFiles,
   downloadFiles,
+  type FileChange,
   listFolder,
   type RemoteEntry,
   type RemoteFolder,
   type TransferProgress,
+  type UploadSource,
+  uploadFiles,
 } from "./ipc";
+import { Menu, type MenuItem } from "./Menu";
 
 /** Tinggi baris di styles.css. Tetap, supaya folder berisi puluhan ribu file cukup menggambar yang terlihat. */
 const ROW = 28;
@@ -36,9 +49,15 @@ const COLUMNS: SortKey[] = ["name", "size", "modified", "mode"];
 
 interface Transfer {
   id: number;
+  icon: IconName;
   name: string;
   progress: TransferProgress;
 }
+
+type Editing =
+  | { kind: "newFolder" }
+  | { kind: "rename"; name: string }
+  | { kind: "mode"; entries: RemoteEntry[] };
 
 interface Props {
   tab: number;
@@ -65,6 +84,10 @@ export function FilePanel({ tab, hostName, connected, visible, width, onWidth, o
   /** Id-nya nama file. */
   const [selection, setSelection] = useState(NO_SELECTION);
   const [transfers, setTransfers] = useState<Transfer[]>([]);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [editing, setEditing] = useState<Editing | null>(null);
+  /** File dari aplikasi lain sedang ditarik di atas panel ini. */
+  const [dropping, setDropping] = useState(false);
   const [view, setView] = useState({ top: 0, height: 0 });
   /** Lebar selama garisnya ditarik; disimpan setelah dilepas. */
   const [dragged, setDragged] = useState<number | null>(null);
@@ -74,15 +97,20 @@ export function FilePanel({ tab, hostName, connected, visible, width, onWidth, o
     lastWidth.current = next;
     setDragged(next);
   };
+  const panel = useRef<HTMLElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const filterField = useRef<HTMLInputElement>(null);
   const request = useRef(0);
   const nextTransfer = useRef(1);
   const shownPath = useRef<string | null>(null);
+  /** Folder yang terakhir diminta. Berbeda dengan `shownPath` selama jawabannya belum datang. */
+  const wantedPath = useRef<string | null>(null);
   const ahead = useRef({ text: "", at: 0 });
 
+  /** `pick` dipilih kalau ada di folder yang sama, misalnya folder yang baru dibuat. */
   const load = useCallback(
-    (path: string | null) => {
+    (path: string | null, pick?: string) => {
+      wantedPath.current = path;
       // Hanya jawaban untuk permintaan terakhir yang dipakai.
       const current = ++request.current;
       setLoading(true);
@@ -90,11 +118,16 @@ export function FilePanel({ tab, hostName, connected, visible, width, onWidth, o
       const show = (next: RemoteFolder) => {
         const previous = shownPath.current;
         shownPath.current = next.path;
+        wantedPath.current = next.path;
         setFolder(next);
         setTyped(next.path);
         if (next.path === previous) {
           const names = new Set(next.entries.map(({ name }) => name));
-          setSelection((old) => ({ ...old, ids: old.ids.filter((name) => names.has(name)) }));
+          setSelection((old) =>
+            pick !== undefined && names.has(pick)
+              ? select(NO_SELECTION, [], pick, "only")
+              : { ...old, ids: old.ids.filter((name) => names.has(name)) },
+          );
           return;
         }
         setQuery("");
@@ -115,6 +148,7 @@ export function FilePanel({ tab, hostName, connected, visible, width, onWidth, o
           (reason: unknown) => {
             if (current === request.current) {
               setProblem({ message: String(reason), path });
+              wantedPath.current = shownPath.current;
             }
           },
         )
@@ -133,8 +167,11 @@ export function FilePanel({ tab, hostName, connected, visible, width, onWidth, o
     if (!connected) {
       loaded.current = false;
       request.current++;
+      wantedPath.current = null;
       setLoading(false);
       setProblem(null);
+      setMenu(null);
+      setEditing(null);
     } else if (visible && !loaded.current) {
       loaded.current = true;
       load(shownPath.current);
@@ -198,40 +235,133 @@ export function FilePanel({ tab, hostName, connected, visible, width, onWidth, o
     }
   };
 
-  const download = (entries: RemoteEntry[]) => {
-    const [first] = entries;
-    if (!usable || !first) {
-      return;
+  /** Setelah isi `directory` berubah. Tidak mengganggu kalau user sudah pindah ke folder lain. */
+  const reloadIfShown = (directory: string, pick?: string) => {
+    if (wantedPath.current === directory) {
+      load(directory, pick);
     }
+  };
+  /** Pekerjaan yang lama, tampil di daftar bawah sejak progres pertamanya. */
+  const track = <T,>(
+    icon: IconName,
+    name: string,
+    start: (id: number, onProgress: (progress: TransferProgress) => void) => Promise<T>,
+  ): Promise<T> => {
     const id = nextTransfer.current++;
-    const name = entries.length === 1 ? printable(first.name) : t.files.items(entries.length);
     const onProgress = (progress: TransferProgress) => {
-      const next = { id, name, progress };
+      const next = { id, icon, name, progress };
       setTransfers((existing) =>
         existing.some((transfer) => transfer.id === id)
           ? existing.map((transfer) => (transfer.id === id ? next : transfer))
           : [...existing, next],
       );
     };
-    const paths = entries.map((entry) => childPath(folder.path, entry.name));
-    downloadFiles(tab, id, paths, onProgress)
-      .then(
-        (result) => {
-          if (!result) {
-            return;
-          }
-          const done = t.files.done(result.files, formatSize(result.bytes, t.locale), result.folder);
-          if (result.skippedCount === 0) {
-            onNotify(done);
-          } else {
-            const names = result.skipped.slice(0, SKIPPED_SHOWN).map(printable);
-            onNotify(`${done}. ${t.files.skipped(result.skippedCount, names)}`, { keep: true });
-          }
-        },
-        (reason: unknown) => onNotify(t.files.failed(name, printable(String(reason))), { failed: true }),
-      )
-      .finally(() => setTransfers((existing) => existing.filter((transfer) => transfer.id !== id)));
+    return start(id, onProgress).finally(() =>
+      setTransfers((existing) => existing.filter((transfer) => transfer.id !== id)),
+    );
   };
+  const nameOf = (entries: RemoteEntry[]) =>
+    entries.length === 1 && entries[0] ? printable(entries[0].name) : t.files.items(entries.length);
+  const pathsOf = (directory: string, entries: RemoteEntry[]) =>
+    entries.map((entry) => childPath(directory, entry.name));
+  const notifyCopied = (
+    result: CopyResult,
+    done: (files: number, size: string, folder: string) => string,
+    skipped: (count: number, names: string[]) => string,
+  ) => {
+    const text = done(result.files, formatSize(result.bytes, t.locale), printable(result.folder));
+    if (result.skippedCount === 0) {
+      onNotify(text);
+    } else {
+      const shown = result.skipped.slice(0, SKIPPED_SHOWN).map(printable);
+      onNotify(`${text}. ${skipped(result.skippedCount, shown)}`, { keep: true });
+    }
+  };
+
+  const download = (entries: RemoteEntry[]) => {
+    if (!usable || entries.length === 0) {
+      return;
+    }
+    const name = nameOf(entries);
+    const paths = pathsOf(folder.path, entries);
+    track("download", name, (id, onProgress) => downloadFiles(tab, id, paths, onProgress)).then(
+      (result) => result && notifyCopied(result, t.files.done, t.files.skipped),
+      (reason: unknown) => onNotify(t.files.failed(name, printable(String(reason))), { failed: true }),
+    );
+  };
+
+  const upload = (source: UploadSource) => {
+    if (!usable) {
+      return;
+    }
+    const directory = folder.path;
+    const name = t.files.uploadTo(printable(directory));
+    track("upload", name, (id, onProgress) => uploadFiles(tab, id, directory, source, onProgress))
+      .then(
+        (result) => result && notifyCopied(result, t.files.uploaded, t.files.uploadSkipped),
+        (reason: unknown) => onNotify(t.files.uploadFailed(printable(String(reason))), { failed: true }),
+      )
+      // Juga setelah gagal atau dibatalkan: sebagian isi folder bisa sudah terkirim.
+      .finally(() => reloadIfShown(directory));
+  };
+  // Selalu versi terbaru, supaya pendengar drop tidak dipasang ulang di setiap render.
+  const uploadLatest = useRef(upload);
+  useEffect(() => {
+    uploadLatest.current = upload;
+  });
+  useEffect(() => {
+    if (!visible || !usable) {
+      return;
+    }
+    const stop = onFileDrag((drag) => {
+      if (drag.kind === "left") {
+        setDropping(false);
+        return;
+      }
+      const scale = window.devicePixelRatio;
+      // Dialog yang terbuka di atas panel ikut menghalangi.
+      const under = document.elementFromPoint(drag.x / scale, drag.y / scale);
+      const inside = panel.current?.contains(under) === true && !under?.closest("dialog");
+      setDropping(inside && drag.kind === "over");
+      if (inside && drag.kind === "dropped") {
+        uploadLatest.current({ kind: "dropped", token: drag.token });
+      }
+    });
+    return () => {
+      stop();
+      setDropping(false);
+    };
+  }, [visible, usable]);
+
+  const remove = (entries: RemoteEntry[]) => {
+    if (!usable || entries.length === 0) {
+      return;
+    }
+    const directory = folder.path;
+    const paths = pathsOf(directory, entries);
+    const name = t.files.deleteName(nameOf(entries));
+    track("delete", name, (id, onProgress) => deleteFiles(tab, id, paths, onProgress))
+      .then(
+        (count) => count !== null && onNotify(t.files.deleted(count)),
+        (reason: unknown) => onNotify(t.files.deleteFailed(printable(String(reason))), { failed: true }),
+      )
+      .finally(() => reloadIfShown(directory));
+  };
+
+  const copyPaths = (paths: string[]) => {
+    const text = copyablePaths(paths);
+    if (text === null) {
+      onNotify(t.files.notCopied, { failed: true });
+      return;
+    }
+    navigator.clipboard.writeText(text).then(
+      () => onNotify(t.files.copied),
+      (reason: unknown) => onNotify(String(reason), { failed: true }),
+    );
+  };
+
+  const change = (next: FileChange, directory: string, pick?: string) =>
+    changeFiles(tab, next).finally(() => reloadIfShown(directory, pick));
 
   const open = (entry: RemoteEntry) => {
     if (usable && entry.kind === "directory") {
@@ -239,6 +369,135 @@ export function FilePanel({ tab, hostName, connected, visible, width, onWidth, o
     } else {
       download([entry]);
     }
+  };
+
+  const renamePicked = () => {
+    const [entry, ...others] = picked;
+    if (usable && entry && others.length === 0) {
+      setEditing({ kind: "rename", name: entry.name });
+    }
+  };
+
+  const menuGroups = (path: string): MenuItem[][] => {
+    const [first, ...others] = picked;
+    const single = others.length === 0 ? first : undefined;
+    const forPicked: MenuItem[] = [];
+    const changes: MenuItem[] = [];
+    if (single?.kind === "directory") {
+      forPicked.push({ icon: "folder-open", label: t.files.open, keys: "Enter", run: () => open(single) });
+    }
+    if (first) {
+      forPicked.push(
+        { icon: "download", label: t.files.download, run: () => download(picked) },
+        { icon: "copy", label: t.files.copyPath, run: () => copyPaths(pathsOf(path, picked)) },
+      );
+    }
+    if (single) {
+      changes.push({ icon: "edit", label: t.files.rename, keys: "F2", run: renamePicked });
+    }
+    if (first) {
+      changes.push(
+        {
+          icon: "permissions",
+          label: t.files.changeMode,
+          run: () => setEditing({ kind: "mode", entries: picked }),
+        },
+        { icon: "delete", label: t.common.delete, keys: "Del", danger: true, run: () => remove(picked) },
+      );
+    }
+    return [
+      forPicked,
+      changes,
+      [
+        { icon: "upload", label: t.files.uploadFiles, run: () => upload({ kind: "files" }) },
+        { icon: "upload", label: t.files.uploadFolder, run: () => upload({ kind: "folder" }) },
+        {
+          icon: "folder-add",
+          label: t.files.newFolder,
+          keys: "F7",
+          run: () => setEditing({ kind: "newFolder" }),
+        },
+      ],
+      [
+        { icon: "copy", label: t.files.copyFolderPath, run: () => copyPaths([path]) },
+        { icon: "refresh", label: t.files.reload, keys: "F5", run: refresh },
+      ],
+    ];
+  };
+  const onContextMenu = (event: MouseEvent) => {
+    event.preventDefault();
+    if (!usable) {
+      return;
+    }
+    if (event.button !== 2) {
+      // Dari keyboard: di bawah baris yang sedang dipilih, kalau terlihat.
+      const row = list.current?.querySelector("[data-cursor]")?.getBoundingClientRect();
+      const area = list.current?.getBoundingClientRect();
+      setMenu({ x: (row ?? area)?.left ?? 0, y: row?.bottom ?? area?.top ?? 0 });
+      return;
+    }
+    const row = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-index]") : null;
+    const name = row ? order[Number(row.dataset.index)] : undefined;
+    if (name === undefined) {
+      setSelection(NO_SELECTION);
+    } else if (!chosen.has(name)) {
+      setSelection(select(selection, order, name, "only"));
+    }
+    setMenu({ x: event.clientX, y: event.clientY });
+  };
+
+  const editDialog = (path: string, what: Editing) => {
+    const onDone = () => setEditing(null);
+    if (what.kind === "newFolder") {
+      return (
+        <FileFieldDialog
+          title={t.files.newFolderTitle}
+          label={t.files.newFolderLabel(printable(path))}
+          accept={t.files.create}
+          valid={isNewName}
+          onSubmit={(name) => change({ kind: "makeDirectory", directory: path, name }, path, name)}
+          onClose={onDone}
+        />
+      );
+    }
+    if (what.kind === "rename") {
+      const old = what.name;
+      return (
+        <FileFieldDialog
+          title={t.files.renameTitle}
+          label={t.files.renameLabel(printable(old))}
+          accept={t.common.save}
+          initial={old}
+          selected={stemLength(old)}
+          valid={(name) => isNewName(name) && name !== old}
+          onSubmit={(name) => change({ kind: "rename", path: childPath(path, old), name }, path, name)}
+          onClose={onDone}
+        />
+      );
+    }
+    const { entries } = what;
+    const [mode, ...otherModes] = new Set(entries.map((entry) => entry.mode));
+    const isSame = otherModes.length === 0 && mode !== undefined && mode !== null;
+    return (
+      <FileFieldDialog
+        title={t.files.modeTitle}
+        label={t.files.modeLabel(nameOf(entries))}
+        accept={t.common.save}
+        initial={isSame ? mode.toString(8).padStart(3, "0") : ""}
+        valid={(text) => parseMode(text) !== null}
+        hint={(text) => {
+          const next = parseMode(text);
+          return next === null ? t.files.modeHint : formatMode(next);
+        }}
+        onSubmit={async (text) => {
+          const next = parseMode(text);
+          if (next !== null) {
+            await change({ kind: "setMode", paths: pathsOf(path, entries), mode: next }, path);
+          }
+        }}
+        onClose={onDone}
+      />
+    );
   };
 
   const moveTo = (index: number, extend: boolean) => {
@@ -279,6 +538,10 @@ export function FilePanel({ tab, hostName, connected, visible, width, onWidth, o
     } else if (event.key === "Backspace") {
       event.preventDefault();
       goUp();
+    } else if (event.key === "Delete") {
+      remove(picked);
+    } else if (event.key === "F2") {
+      renamePicked();
     } else if (event.key === "Escape") {
       setQuery("");
     } else if (event.key.length === 1) {
@@ -296,6 +559,11 @@ export function FilePanel({ tab, hostName, connected, visible, width, onWidth, o
     if (event.key === "F5") {
       event.preventDefault();
       refresh();
+    } else if (event.key === "F7") {
+      event.preventDefault();
+      if (usable) {
+        setEditing({ kind: "newFolder" });
+      }
     } else if (event.ctrlKey && !event.shiftKey && !event.altKey && event.code === "KeyF") {
       event.preventDefault();
       filterField.current?.select();
@@ -318,7 +586,9 @@ export function FilePanel({ tab, hostName, connected, visible, width, onWidth, o
 
   return (
     <aside
+      ref={panel}
       className="file-panel"
+      data-dropping={dropping || undefined}
       hidden={!visible}
       style={{ width: dragged ?? width }}
       aria-label={t.files.title(hostName)}
@@ -441,12 +711,38 @@ export function FilePanel({ tab, hostName, connected, visible, width, onWidth, o
         <button
           type="button"
           className="button"
+          aria-label={t.files.upload}
+          data-tip={t.files.uploadTip}
+          disabled={!usable}
+          onClick={() => upload({ kind: "files" })}
+        >
+          <Icon name="upload" />
+          <span>{t.files.upload}</span>
+        </button>
+        <button
+          type="button"
+          className="button"
+          aria-label={t.files.download}
           data-tip={t.files.downloadTip}
           disabled={!usable || picked.length === 0}
           onClick={() => download(picked)}
         >
           <Icon name="download" />
-          {t.files.download}
+          <span>{t.files.download}</span>
+        </button>
+        <button
+          type="button"
+          className="plain"
+          aria-label={t.files.actions}
+          aria-haspopup="menu"
+          data-tip={t.files.actions}
+          disabled={!usable}
+          onClick={({ currentTarget }) => {
+            const box = currentTarget.getBoundingClientRect();
+            setMenu({ x: box.left, y: box.bottom + 2 });
+          }}
+        >
+          <Icon name="more" />
         </button>
       </div>
       {problem && (
@@ -485,6 +781,7 @@ export function FilePanel({ tab, hostName, connected, visible, width, onWidth, o
           aria-activedescendant={cursor >= firstRow && cursor < lastRow ? rowId(cursor) : undefined}
           tabIndex={0}
           onKeyDown={onListKey}
+          onContextMenu={onContextMenu}
           onScroll={({ currentTarget }) =>
             setView({ top: currentTarget.scrollTop, height: currentTarget.clientHeight })
           }
@@ -506,6 +803,7 @@ export function FilePanel({ tab, hostName, connected, visible, width, onWidth, o
                   aria-selected={chosen.has(entry.name)}
                   aria-posinset={index + 1}
                   aria-setsize={rows.length}
+                  data-index={index}
                   data-cursor={index === cursor || undefined}
                   data-tip={details.filter(Boolean).join("\n")}
                   style={{ top: index * ROW }}
@@ -527,13 +825,16 @@ export function FilePanel({ tab, hostName, connected, visible, width, onWidth, o
       </div>
       {transfers.length > 0 && (
         <ul className="transfers" aria-label={t.files.transfers}>
-          {transfers.map(({ id, name, progress }) => (
+          {transfers.map(({ id, icon, name, progress }) => (
             <li key={id}>
+              <Icon name={icon} size={14} />
               <span className="transfer-name">{name}</span>
               <span className="muted">
                 {progress.kind === "copying"
                   ? t.files.copying(formatSize(progress.done, t.locale), formatSize(progress.total, t.locale))
-                  : t.files[progress.kind]}
+                  : progress.kind === "deleting"
+                    ? t.files.deleting(progress.done)
+                    : t.files[progress.kind]}
               </span>
               <button
                 type="button"
@@ -560,6 +861,18 @@ export function FilePanel({ tab, hostName, connected, visible, width, onWidth, o
         <span>{folder && t.files.count(rows.length, folder.entries.length)}</span>
         <span role="status">{loading ? t.files.loading : picked.length > 0 && t.files.selected(picked.length)}</span>
       </div>
+      {menu && usable && (
+        <Menu
+          label={t.files.actions}
+          groups={menuGroups(folder.path)}
+          at={menu}
+          onClose={() => {
+            setMenu(null);
+            list.current?.focus();
+          }}
+        />
+      )}
+      {editing && usable && editDialog(folder.path, editing)}
     </aside>
   );
 }

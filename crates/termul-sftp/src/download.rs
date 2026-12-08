@@ -13,16 +13,11 @@ use tokio::fs::File;
 use tokio::io::{AsyncWriteExt, BufWriter};
 use tokio::task::spawn_blocking;
 
-use crate::{Kind, Sftp, SftpError, paths};
+use crate::{CHUNK, Kind, MAX_DEPTH, MAX_ITEMS, Sftp, SftpError, Summary, paths};
 
-/// Ukuran yang pasti didukung semua server.
-const CHUNK: u32 = 32 * 1024;
 /// Permintaan baca yang dikirim tanpa menunggu jawaban. Hasil kalinya sama dengan window channel SSH (1 MB).
 const READS_AT_ONCE: usize = 32;
 const WRITE_BUFFER: usize = 256 * 1024;
-/// Batas seluruh folder yang diunduh.
-const MAX_ITEMS: usize = 200_000;
-const MAX_DEPTH: usize = 64;
 
 struct Job {
     remote: Vec<u8>,
@@ -74,14 +69,6 @@ impl Plan {
     fn len(&self) -> usize {
         self.files.len() + self.directories.len() + self.skipped.len()
     }
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub struct Summary {
-    pub files: usize,
-    pub bytes: u64,
-    /// Path remote yang tidak ikut: symlink ke folder, device, nama yang tidak bisa dipakai di Windows, atau tanpa izin.
-    pub skipped: Vec<String>,
 }
 
 impl Sftp {

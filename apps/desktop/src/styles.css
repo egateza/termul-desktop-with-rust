@@ -1895,6 +1895,88 @@ main[data-image] {
   display: none;
 }
 
+.file-panel[data-dropping]::after {
+  position: absolute;
+  z-index: 6;
+  inset: 0;
+  content: "";
+  pointer-events: none;
+  border: 2px dashed var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.modal.file-field {
+  width: min(440px, calc(100vw - 48px));
+}
+
+.file-field label {
+  display: grid;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+
+.file-field p {
+  margin: 8px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.file-field .form-actions {
+  margin-top: 16px;
+}
+
+/* Menu klik kanan: lihat Menu.tsx. */
+.menu {
+  inset: auto;
+  min-width: 200px;
+  max-height: calc(100vh - 8px);
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  color: var(--foreground);
+  border: max(1px, var(--border-width)) solid var(--border);
+  border-radius: var(--control-radius);
+  background: var(--background);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 35%);
+}
+
+.menu [role="group"] + [role="group"] {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+.menu button {
+  display: grid;
+  grid-template-columns: 16px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  text-align: left;
+  white-space: nowrap;
+  border: 0;
+  border-radius: var(--control-radius);
+  background: transparent;
+}
+
+.menu button:hover,
+.menu button:focus {
+  outline: none;
+  background: var(--hover);
+}
+
+.menu button.danger {
+  color: var(--danger-text);
+}
+
+.menu kbd {
+  margin-left: 16px;
+  font: inherit;
+  font-size: 0.9em;
+  opacity: 70%;
+}
+
 .file-resize {
   position: absolute;
   z-index: 5;
@@ -1918,6 +2000,7 @@ main[data-image] {
 }
 
 .file-actions {
+  container-type: inline-size;
   padding-bottom: 8px;
 }
 
@@ -2067,6 +2150,13 @@ main[data-image] {
   text-align: center;
 }
 
+/* Panel sempit: tombolnya tinggal ikon, supaya isian saring tetap terbaca. */
+@container (width < 400px) {
+  .file-actions .button > span {
+    display: none;
+  }
+}
+
 /* Kolom yang paling jarang dibutuhkan hilang lebih dulu. */
 @container (width < 460px) {
   .file-row {
@@ -2110,7 +2200,7 @@ main[data-image] {
 
 .transfers li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 2px 8px;
   padding: 4px 0;

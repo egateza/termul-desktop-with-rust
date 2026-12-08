@@ -54,6 +54,9 @@
     "allow-ssh-close",
     "allow-sftp-list",
     "allow-sftp-download",
+    "allow-sftp-upload",
+    "allow-sftp-delete",
+    "allow-sftp-change",
     "allow-sftp-cancel"
   ]
 }

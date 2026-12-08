@@ -1,4 +1,5 @@
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { emitFileDrag } from "./fileDrag";
 import { FilePanel } from "./FilePanel";
 import { type FormTarget, HostManager } from "./HostManager";
 import { HostPanel } from "./HostPanel";
@@ -162,8 +163,10 @@ export function App() {
     windowReady((event) => {
       if (event.kind === "maximized") {
         setMaximized(event.value);
-      } else {
+      } else if (event.kind === "maxButton") {
         setMaxLook(event.value);
+      } else {
+        emitFileDrag(event.value);
       }
     }).catch(report);
   }, [ready, report]);

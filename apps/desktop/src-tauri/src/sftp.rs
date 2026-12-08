@@ -1,21 +1,26 @@
-//! Panel file: melihat isi folder di server dan mengunduhnya, lewat koneksi SSH tab itu.
+//! Panel file: melihat, mengunduh, mengunggah, dan mengelola file di server, lewat koneksi SSH tab itu.
 //!
-//! Webview hanya menyebut path di server. Folder lokal selalu dari dialog native, jadi webview tidak bisa menentukan di
-//! mana sebuah file ditulis (ADR 0011).
+//! Webview hanya menyebut path di server. Path lokal selalu dari dialog native atau dari file yang dijatuhkan user, jadi
+//! webview tidak bisa menentukan file lokal mana yang dibaca atau ditulis. Menimpa dan menghapus dikonfirmasi lewat dialog
+//! native (ADR 0011).
 
 use std::collections::HashMap;
+use std::mem;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex as StdMutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::{State, WebviewWindow};
-use termul_sftp::{Entry, Kind, Listing, Sftp, SftpError};
+use termul_sftp::paths::is_entry;
+use termul_sftp::{Entry, Kind, Listing, Sftp, SftpError, Summary, UploadPlan};
 use termul_ssh::{Connection, SshError};
 use tokio::sync::Mutex;
+use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
-use crate::prompts::NativePrompter;
+use crate::prompts::{NativePrompter, printable};
 use crate::ssh::Sessions;
 
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(200);
@@ -24,6 +29,9 @@ const MAX_TRANSFERS: usize = 20;
 /// Item yang dilewati dan disebut satu per satu ke UI.
 const MAX_SKIPPED_SHOWN: usize = 100;
 const NOT_CONNECTED: &str = "Tab belum tersambung";
+const INVALID_PATH: &str = "Path di server tidak valid";
+/// Waktu untuk menghapus file sementara di server sebelum koneksinya ditutup.
+const CLEANUP_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, thiserror::Error)]
 enum FilesError {
@@ -71,8 +79,19 @@ impl Files {
     }
 
     /// Menghentikan semua pekerjaan. Dipanggil sebelum koneksinya ditutup.
-    pub fn close(&self) {
+    pub async fn close(&self) {
         self.closed.cancel();
+        // Upload yang sedang berjalan memegang gilirannya sampai file sementaranya terhapus.
+        if timeout(CLEANUP_TIMEOUT, self.turn.lock()).await.is_err() {
+            log::warn!(
+                "{}: upload belum berhenti saat koneksi ditutup",
+                self.address()
+            );
+        }
+    }
+
+    fn address(&self) -> &str {
+        self.online.get().map_or("", |online| &online.address)
     }
 
     fn online(&self) -> Result<&Online, FilesError> {
@@ -98,10 +117,24 @@ impl Files {
         Ok(sftp)
     }
 
-    /// Server bisa menutup channel SFTP yang lama tidak dipakai, jadi dicoba sekali lagi dengan channel baru.
-    async fn list(&self, path: Option<&str>) -> Result<Folder, FilesError> {
+    /// Channel sendiri untuk pekerjaan yang lama, supaya isi folder lain tetap cepat dibuka. Server yang membatasi jumlah
+    /// channel memakai yang sudah ada.
+    async fn worker(&self) -> Result<Arc<Sftp>, FilesError> {
+        match self.open().await {
+            Ok(sftp) => Ok(Arc::new(sftp)),
+            Err(FilesError::Ssh(SshError::SftpRefused)) => self.browser().await,
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Server bisa menutup channel SFTP yang lama tidak dipakai, jadi dicoba sekali lagi dengan channel baru. `work` harus
+    /// aman diulang.
+    async fn with_browser<T, F: Future<Output = Result<T, FilesError>>>(
+        &self,
+        work: impl Fn(Arc<Sftp>) -> F,
+    ) -> Result<T, FilesError> {
         let sftp = self.browser().await?;
-        match self.list_with(&sftp, path).await {
+        match work(Arc::clone(&sftp)).await {
             Err(FilesError::Sftp(SftpError::Closed)) => {
                 let mut browser = self.browser.lock().await;
                 // Bisa sudah diganti permintaan lain.
@@ -110,10 +143,40 @@ impl Files {
                 }
                 drop(browser);
                 drop(sftp);
-                self.list_with(&*self.browser().await?, path).await
+                work(self.browser().await?).await
             }
             result => result,
         }
+    }
+
+    async fn until_closed<T>(
+        &self,
+        work: impl Future<Output = Result<T, FilesError>>,
+    ) -> Result<T, FilesError> {
+        tokio::select! {
+            biased;
+            () = self.closed.cancelled() => Err(FilesError::NotConnected),
+            result = work => result,
+        }
+    }
+
+    /// Mencatat hasil sebuah pekerjaan. `what` sudah aman untuk log.
+    fn finish<T>(
+        &self,
+        what: &str,
+        result: Result<Option<T>, FilesError>,
+        describe: impl FnOnce(&T) -> String,
+    ) -> Result<Option<T>, String> {
+        let address = self.address();
+        match &result {
+            Ok(Some(done)) => log::info!("{address}: {what}: {}", describe(done)),
+            Ok(None) => log::info!("{address}: {what} dibatalkan"),
+            Err(error) => {
+                let reason = printable(&error.to_string());
+                log::warn!("{address}: {what} gagal. {reason}");
+            }
+        }
+        result.map_err(|error| error.to_string())
     }
 
     async fn list_with(&self, sftp: &Sftp, path: Option<&str>) -> Result<Folder, FilesError> {
@@ -180,14 +243,17 @@ impl Transfer<'_> {
     ) -> Result<Option<T>, FilesError> {
         tokio::select! {
             biased;
-            () = self.cancelled.cancelled() => {
-                if self.files.closed.is_cancelled() {
-                    Err(SshError::Disconnected.into())
-                } else {
-                    Ok(None)
-                }
-            }
+            () = self.cancelled.cancelled() => self.stopped(),
             result = work => result,
+        }
+    }
+
+    /// Dibatalkan user, atau berhenti karena koneksinya berakhir.
+    fn stopped<T>(&self) -> Result<Option<T>, FilesError> {
+        if self.files.closed.is_cancelled() {
+            Err(SshError::Disconnected.into())
+        } else {
+            Ok(None)
         }
     }
 }
@@ -267,18 +333,16 @@ pub async fn sftp_list(
     path: Option<String>,
 ) -> Result<Folder, String> {
     let files = sessions.files(id)?;
-    let result = tokio::select! {
-        biased;
-        () = files.closed.cancelled() => Err(FilesError::NotConnected),
-        result = files.list(path.as_deref()) => result,
-    };
+    let (panel, path) = (&files, path.as_deref());
+    let work = files.with_browser(|sftp| async move { panel.list_with(&sftp, path).await });
+    let result = files.until_closed(work).await;
     result.map_err(|error| error.to_string())
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Progress {
-    /// Folder tujuan sudah dipilih, dan transfer ini menunggu giliran.
+    /// Sumber dan tujuannya sudah dipilih, dan transfer ini menunggu giliran.
     Waiting,
     /// Menghitung isi folder.
     Preparing,
@@ -286,17 +350,61 @@ pub enum Progress {
         done: u64,
         total: u64,
     },
+    Deleting {
+        done: u64,
+    },
+}
+
+/// Mengirim kemajuan ke UI, tetapi tidak lebih sering dari [`PROGRESS_INTERVAL`].
+struct Reporter {
+    channel: Channel<Progress>,
+    sent: StdMutex<Instant>,
+}
+
+impl Reporter {
+    fn new(channel: Channel<Progress>) -> Self {
+        let sent = StdMutex::new(Instant::now());
+        Self { channel, sent }
+    }
+
+    fn now(&self, progress: Progress) {
+        // Gagal mengirim hanya kalau webview sudah ditutup.
+        let _ = self.channel.send(progress);
+    }
+
+    fn sometimes(&self, progress: Progress) {
+        let mut sent = self.sent.lock().unwrap_or_else(PoisonError::into_inner);
+        if sent.elapsed() >= PROGRESS_INTERVAL {
+            *sent = Instant::now();
+            self.now(progress);
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Downloaded {
+pub struct Copied {
     files: usize,
     bytes: u64,
     folder: String,
-    /// Yang tidak ikut terunduh; daftarnya bisa lebih pendek dari `skipped_count`.
+    /// Yang tidak ikut; daftarnya bisa lebih pendek dari `skipped_count`.
     skipped: Vec<String>,
     skipped_count: usize,
+}
+
+impl Copied {
+    fn new(summary: Summary, folder: String) -> Self {
+        let skipped_count = summary.skipped.len();
+        let mut skipped = summary.skipped;
+        skipped.truncate(MAX_SKIPPED_SHOWN);
+        Self {
+            files: summary.files,
+            bytes: summary.bytes,
+            folder,
+            skipped,
+            skipped_count,
+        }
+    }
 }
 
 /// Mengunduh `paths` ke folder yang dipilih user. `None` kalau dibatalkan. `transfer` adalah nomor dari UI untuk
@@ -310,9 +418,9 @@ pub async fn sftp_download(
     transfer: u32,
     paths: Vec<String>,
     on_progress: Channel<Progress>,
-) -> Result<Option<Downloaded>, String> {
+) -> Result<Option<Copied>, String> {
     if paths.is_empty() || paths.iter().any(|path| !path.starts_with('/')) {
-        return Err("Path di server tidak valid".to_owned());
+        return Err(INVALID_PATH.to_owned());
     }
     let files = sessions.files(id)?;
     let transfer = files.begin(transfer)?;
@@ -320,76 +428,223 @@ pub async fn sftp_download(
     let Some(folder) = prompter.pick_download_folder().await else {
         return Ok(None);
     };
-    // Gagal mengirim hanya kalau webview sudah ditutup.
-    let report = |progress| drop(on_progress.send(progress));
+    let reporter = Reporter::new(on_progress);
 
     let work = async {
-        report(Progress::Waiting);
+        reporter.now(Progress::Waiting);
         let _turn = files.turn.lock().await;
-        report(Progress::Preparing);
+        reporter.now(Progress::Preparing);
         let started = Instant::now();
-        // Channel sendiri, supaya isi folder lain tetap cepat dibuka. Server yang membatasi jumlah channel memakai yang
-        // sudah ada.
-        let sftp = match files.open().await {
-            Ok(sftp) => Arc::new(sftp),
-            Err(FilesError::Ssh(SshError::SftpRefused)) => files.browser().await?,
-            Err(error) => return Err(error),
-        };
+        let sftp = files.worker().await?;
         let plan = sftp.plan_download(&paths, &folder).await?;
         let existing = plan.existing().await;
-        if !existing.is_empty() && !prompter.overwrite(&existing).await {
-            return Ok(None);
+        if !existing.is_empty() {
+            let names = existing.iter().filter_map(|path| path.file_name());
+            let names = names.map(|name| name.to_string_lossy().into_owned());
+            let names: Vec<_> = names.collect();
+            if !prompter.overwrite("folder tujuan", &names).await {
+                return Ok(None);
+            }
         }
         let total = plan.bytes();
-        report(Progress::Copying { done: 0, total });
-        let sent = StdMutex::new(Instant::now());
-        let summary = sftp
-            .download(plan, !existing.is_empty(), &|done| {
-                let mut sent = sent.lock().unwrap_or_else(PoisonError::into_inner);
-                if sent.elapsed() >= PROGRESS_INTERVAL {
-                    *sent = Instant::now();
-                    report(Progress::Copying { done, total });
-                }
-            })
-            .await?;
+        reporter.now(Progress::Copying { done: 0, total });
+        let report = |done| reporter.sometimes(Progress::Copying { done, total });
+        let summary = sftp.download(plan, !existing.is_empty(), &report).await?;
         Ok(Some((summary, started.elapsed())))
     };
     let result = transfer.run(work).await;
+    let copied = files.finish(&format!("unduh {}", log_label(&paths)), result, describe)?;
+    Ok(copied.map(|(summary, _)| Copied::new(summary, folder.display().to_string())))
+}
 
-    let address = files.online.get().map_or("", |online| &online.address);
-    let what = log_label(&paths);
-    match result {
-        Ok(Some((summary, elapsed))) => {
-            log::info!(
-                "{address}: unduh {what}: {} file, {} byte, {} ms, {} dilewati",
-                summary.files,
-                summary.bytes,
-                elapsed.as_millis(),
-                summary.skipped.len()
-            );
-            let skipped_count = summary.skipped.len();
-            let mut skipped = summary.skipped;
-            skipped.truncate(MAX_SKIPPED_SHOWN);
-            Ok(Some(Downloaded {
-                files: summary.files,
-                bytes: summary.bytes,
-                folder: folder.display().to_string(),
-                skipped,
-                skipped_count,
-            }))
-        }
-        Ok(None) => {
-            log::info!("{address}: unduh {what} dibatalkan");
-            Ok(None)
-        }
-        Err(error) => {
-            log::warn!(
-                "{address}: unduh {what} gagal. {}",
-                printable(&error.to_string())
-            );
-            Err(error.to_string())
+#[derive(Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum UploadSource {
+    /// Dipilih user lewat dialog.
+    Files,
+    Folder,
+    /// Dijatuhkan user ke window; lihat [`Dropped`].
+    Dropped {
+        token: u32,
+    },
+}
+
+/// File yang terakhir dijatuhkan user ke window. Webview hanya menerima nomornya, jadi tidak bisa menyebut file lokal
+/// pilihannya sendiri untuk diunggah.
+#[derive(Default)]
+pub struct Dropped(StdMutex<(u32, Vec<PathBuf>)>);
+
+impl Dropped {
+    pub fn keep(&self, paths: Vec<PathBuf>) -> u32 {
+        let mut last = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        *last = (last.0.wrapping_add(1), paths);
+        last.0
+    }
+
+    /// Hanya bisa diambil sekali.
+    fn take(&self, token: u32) -> Vec<PathBuf> {
+        let mut last = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if last.0 == token {
+            mem::take(&mut last.1)
+        } else {
+            Vec::new()
         }
     }
+}
+
+/// Mengunggah file atau folder lokal ke folder `directory` di server. `None` kalau dibatalkan.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)] // Nama argumennya bagian dari IPC.
+pub async fn sftp_upload(
+    window: WebviewWindow,
+    sessions: State<'_, Sessions>,
+    prompter: State<'_, NativePrompter>,
+    dropped: State<'_, Dropped>,
+    id: u32,
+    transfer: u32,
+    directory: String,
+    source: UploadSource,
+    on_progress: Channel<Progress>,
+) -> Result<Option<Copied>, String> {
+    if !directory.starts_with('/') {
+        return Err(INVALID_PATH.to_owned());
+    }
+    let files = sessions.files(id)?;
+    let transfer = files.begin(transfer)?;
+    let prompter = prompter.for_window(&window);
+    let sources = match source {
+        UploadSource::Files => prompter.pick_upload_files().await,
+        UploadSource::Folder => prompter.pick_upload_folder().await.into_iter().collect(),
+        UploadSource::Dropped { token } => dropped.take(token),
+    };
+    if sources.is_empty() {
+        return Ok(None);
+    }
+    let what = format!("unggah {} item ke {}", sources.len(), printable(&directory));
+    let reporter = Reporter::new(on_progress);
+
+    let prepare = async {
+        reporter.now(Progress::Waiting);
+        let turn = files.turn.lock().await;
+        reporter.now(Progress::Preparing);
+        let started = Instant::now();
+        let plan = UploadPlan::read(sources, directory.clone()).await?;
+        let sftp = files.worker().await?;
+        let existing = sftp.existing(&plan).await?;
+        if !existing.is_empty() && !prompter.overwrite(files.address(), &existing).await {
+            return Ok(None);
+        }
+        Ok(Some((turn, sftp, plan, !existing.is_empty(), started)))
+    };
+    let result = match transfer.run(prepare).await {
+        Ok(Some((_turn, sftp, plan, overwrite, started))) => {
+            let total = plan.bytes();
+            reporter.now(Progress::Copying { done: 0, total });
+            let report = |done| reporter.sometimes(Progress::Copying { done, total });
+            // Tidak lewat `run`: pembatalan harus sempat menghapus file sementara di server.
+            let uploaded = sftp.upload(plan, overwrite, &transfer.cancelled, &report);
+            match uploaded.await {
+                Ok(summary) => Ok(Some((summary, started.elapsed()))),
+                Err(SftpError::Cancelled) => transfer.stopped(),
+                Err(error) => Err(error.into()),
+            }
+        }
+        Ok(None) => Ok(None),
+        Err(error) => Err(error),
+    };
+    let copied = files.finish(&what, result, describe)?;
+    Ok(copied.map(|(summary, _)| Copied::new(summary, directory)))
+}
+
+/// Menghapus `paths` beserta isinya setelah user menyetujuinya di dialog native. Hasilnya jumlah yang dihapus, atau `None`
+/// kalau dibatalkan. Tidak menunggu giliran transfer.
+#[tauri::command]
+pub async fn sftp_delete(
+    window: WebviewWindow,
+    sessions: State<'_, Sessions>,
+    prompter: State<'_, NativePrompter>,
+    id: u32,
+    transfer: u32,
+    paths: Vec<String>,
+    on_progress: Channel<Progress>,
+) -> Result<Option<u64>, String> {
+    if paths.is_empty() || !paths.iter().all(|path| is_entry(path)) {
+        return Err(INVALID_PATH.to_owned());
+    }
+    let files = sessions.files(id)?;
+    let transfer = files.begin(transfer)?;
+    let prompter = prompter.for_window(&window);
+    let reporter = Reporter::new(on_progress);
+    let work = async {
+        if !prompter.delete_files(files.address(), &paths).await {
+            return Ok(None);
+        }
+        reporter.now(Progress::Deleting { done: 0 });
+        let sftp = files.worker().await?;
+        let report = |done| reporter.sometimes(Progress::Deleting { done });
+        Ok(Some(sftp.delete(&paths, &report).await?))
+    };
+    let result = transfer.run(work).await;
+    let what = format!("hapus {}", log_label(&paths));
+    files.finish(&what, result, |count| format!("{count} item"))
+}
+
+/// Perubahan singkat, yang tidak menghapus atau menimpa apa pun.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Change {
+    MakeDirectory { directory: String, name: String },
+    Rename { path: String, name: String },
+    SetMode { paths: Vec<String>, mode: u32 },
+}
+
+impl Change {
+    async fn apply(&self, sftp: &Sftp) -> Result<(), SftpError> {
+        match self {
+            Self::MakeDirectory { directory, name } => sftp.make_directory(directory, name).await,
+            Self::Rename { path, name } => sftp.rename(path, name).await,
+            Self::SetMode { paths, mode } => {
+                for path in paths {
+                    sftp.set_mode(path, *mode).await?;
+                }
+                Ok(())
+            }
+        }
+    }
+
+    fn log_label(&self) -> String {
+        match self {
+            Self::MakeDirectory { directory, name } => {
+                format!(
+                    "buat folder {} di {}",
+                    printable(name),
+                    printable(directory)
+                )
+            }
+            Self::Rename { path, name } => {
+                format!("ganti nama {} menjadi {}", printable(path), printable(name))
+            }
+            Self::SetMode { paths, mode } => {
+                format!("ubah izin {} menjadi {mode:04o}", log_label(paths))
+            }
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn sftp_change(
+    sessions: State<'_, Sessions>,
+    id: u32,
+    change: Change,
+) -> Result<(), String> {
+    let files = sessions.files(id)?;
+    let change = &change;
+    let work = files.with_browser(|sftp| async move { Ok(change.apply(&sftp).await?) });
+    let result = files.until_closed(work).await;
+    let done = files.finish(&change.log_label(), result.map(Some), |()| {
+        "selesai".to_owned()
+    });
+    done.map(drop)
 }
 
 #[tauri::command]
@@ -400,6 +655,16 @@ pub fn sftp_cancel(sessions: State<'_, Sessions>, id: u32, transfer: u32) {
     }
 }
 
+fn describe((summary, elapsed): &(Summary, Duration)) -> String {
+    format!(
+        "{} file, {} byte, {} ms, {} dilewati",
+        summary.files,
+        summary.bytes,
+        elapsed.as_millis(),
+        summary.skipped.len()
+    )
+}
+
 fn log_label(paths: &[String]) -> String {
     match paths {
         [path] => printable(path),
@@ -408,15 +673,12 @@ fn log_label(paths: &[String]) -> String {
     }
 }
 
-/// Nama file boleh berisi baris baru, yang bisa dipakai untuk memalsukan baris log.
-fn printable(text: &str) -> String {
-    text.chars()
-        .map(|c| if c.is_control() { '?' } else { c })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use tokio::sync::Notify;
+
     use super::*;
 
     fn online() -> Files {
@@ -454,13 +716,13 @@ mod tests {
         let files = Files::default();
         assert!(files.begin(1).is_err());
         assert_eq!(
-            files.list(None).await.unwrap_err().to_string(),
+            files.open().await.map(drop).unwrap_err().to_string(),
             NOT_CONNECTED
         );
 
         let files = online();
         assert!(files.begin(1).is_ok());
-        files.close();
+        files.close().await;
         assert!(files.begin(1).is_err());
     }
 
@@ -477,13 +739,46 @@ mod tests {
             Ok(Some(()))
         ));
 
-        files.close();
+        files.close().await;
         assert!(matches!(
             second.run(never()).await,
             Err(FilesError::Ssh(SshError::Disconnected))
         ));
         drop((first, second));
         assert!(files.transfers().is_empty());
+    }
+
+    #[tokio::test]
+    async fn menutup_tab_menunggu_upload_membersihkan_server() {
+        let files = Arc::new(online());
+        let (cleaned, started) = (Arc::new(AtomicBool::new(false)), Arc::new(Notify::new()));
+        let upload = {
+            let (files, cleaned) = (Arc::clone(&files), Arc::clone(&cleaned));
+            let started = Arc::clone(&started);
+            async move {
+                let _turn = files.turn.lock().await;
+                started.notify_one();
+                files.closed.cancelled().await;
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                cleaned.store(true, Ordering::Relaxed);
+            }
+        };
+        let upload = tokio::spawn(upload);
+        started.notified().await;
+        files.close().await;
+        assert!(cleaned.load(Ordering::Relaxed));
+        upload.await.unwrap();
+    }
+
+    #[test]
+    fn file_yang_dijatuhkan_hanya_bisa_dipakai_sekali() {
+        let dropped = Dropped::default();
+        let first = dropped.keep(vec!["a".into()]);
+        let second = dropped.keep(vec!["b".into()]);
+        assert!(dropped.take(first).is_empty());
+        assert_eq!(dropped.take(second), [PathBuf::from("b")]);
+        assert!(dropped.take(second).is_empty());
+        assert!(dropped.take(0).is_empty());
     }
 
     #[test]

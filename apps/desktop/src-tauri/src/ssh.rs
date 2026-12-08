@@ -467,7 +467,7 @@ impl Session<'_> {
             result = pump_input(&mut input, &shell_input) => result.map(|()| None),
             _ = closed => Ok(None),
         };
-        self.files.close();
+        self.files.close().await;
         connection.close().await;
         exit
     }

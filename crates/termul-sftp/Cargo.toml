@@ -10,13 +10,14 @@ futures-util.workspace = true
 russh-sftp.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["fs", "io-util", "rt"] }
+tokio = { workspace = true, features = ["fs", "io-util", "rt", "time"] }
+tokio-util.workspace = true
+uuid = { workspace = true, features = ["v4"] }
 
 [dev-dependencies]
 termul-core.workspace = true
 termul-ssh.workspace = true
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
-uuid.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync"] }
 
 [lints]
 workspace = true

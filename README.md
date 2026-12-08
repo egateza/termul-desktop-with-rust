@@ -11,11 +11,12 @@ SSH client desktop untuk Windows, dibuat dengan Rust dan Tauri 2. Repo ini menul
 - SSH dengan key, password, keyboard-interactive, dan jump host
 - Host baru dikonfirmasi lewat fingerprint; host key yang berubah ditolak, dan yang tersimpan bisa dilihat dan dihapus
 - Vault terenkripsi untuk password login, sudo, root, dan passphrase key, yang tidak pernah melewati webview
+- Panel file lewat SFTP: unduh, unggah, ganti nama, ubah izin, dan hapus, di samping terminal
 - Pengelola host, tes koneksi, impor dari versi Java, dan ekspor
 - Tema, font, shortcut yang bisa diganti, dan gambar latar terminal
 - Pemberitahuan versi baru dari GitHub Releases (bisa dimatikan); pemasangannya tetap manual
 
-Upload, edit file remote, dan terminal lokal belum ada. Rencananya di [docs/PLAN.md](docs/PLAN.md).
+Edit file remote dan terminal lokal belum ada. Rencananya di [docs/PLAN.md](docs/PLAN.md).
 
 ## Memasang
 

@@ -4,9 +4,12 @@
 //! sebelum dipakai di disk lokal.
 
 mod download;
+mod manage;
 pub mod paths;
+mod upload;
 
-pub use download::{Plan, Summary};
+pub use download::Plan;
+pub use upload::UploadPlan;
 
 use std::io;
 use std::path::PathBuf;
@@ -14,6 +17,7 @@ use std::path::PathBuf;
 use futures_util::{StreamExt, stream};
 use russh_sftp::client::error::Error as ProtocolError;
 use russh_sftp::client::{Config, RawSftpSession};
+use russh_sftp::extensions::POSIX_RENAME;
 use russh_sftp::protocol::{File, FileAttributes, StatusCode};
 use tokio::io::{AsyncRead, AsyncWrite};
 
@@ -21,6 +25,11 @@ use tokio::io::{AsyncRead, AsyncWrite};
 const REQUEST_TIMEOUT_SECS: u64 = 60;
 /// Isi satu folder yang dibaca.
 const MAX_ENTRIES: usize = 50_000;
+/// Ukuran potongan yang pasti didukung semua server.
+const CHUNK: u32 = 32 * 1024;
+/// Batas seluruh folder yang diunduh atau diunggah.
+const MAX_ITEMS: usize = 200_000;
+const MAX_DEPTH: usize = 64;
 /// Symlink yang diperiksa tujuannya per folder, dan yang diperiksa sekaligus.
 const MAX_LINKS: usize = 1000;
 const LINKS_AT_ONCE: usize = 64;
@@ -30,7 +39,7 @@ const LINKS_AT_ONCE: usize = 64;
 pub enum SftpError {
     #[error("Tidak ditemukan: {0}")]
     NotFound(String),
-    #[error("Tidak punya izin membuka {0}")]
+    #[error("Tidak punya izin untuk {0}")]
     Denied(String),
     #[error("Server gagal memproses {0}")]
     Failed(String),
@@ -44,6 +53,22 @@ pub enum SftpError {
     LocalName(String),
     #[error("Gagal menulis {}: {source}", path.display())]
     Local { path: PathBuf, source: io::Error },
+    #[error("Gagal membaca {}: {source}", path.display())]
+    LocalRead { path: PathBuf, source: io::Error },
+    #[error("Nama {0} tidak bisa dipakai di server")]
+    RemoteName(String),
+    #[error("Sudah ada di server: {0}")]
+    Exists(String),
+    #[error("Bukan file biasa: {0}")]
+    NotAFile(String),
+    /// Menimpa berarti mengganti file-nya, dan file baru selalu milik user yang login.
+    #[error("{0} tidak ditimpa, karena pemilik atau grupnya akan berubah")]
+    OwnerWouldChange(String),
+    /// Hanya di server tanpa rename yang menimpa, kalau dua rename berturut-turut gagal.
+    #[error("Gagal mengganti {path}. Isi lamanya ada di {aside}")]
+    LeftAside { path: String, aside: String },
+    #[error("Dibatalkan")]
+    Cancelled,
 }
 
 impl SftpError {
@@ -65,7 +90,15 @@ impl SftpError {
     fn is_about_one_entry(&self) -> bool {
         matches!(
             self,
-            Self::NotFound(_) | Self::Denied(_) | Self::Failed(_) | Self::LocalName(_)
+            Self::NotFound(_)
+                | Self::Denied(_)
+                | Self::Failed(_)
+                | Self::LocalName(_)
+                | Self::LocalRead { .. }
+                | Self::RemoteName(_)
+                | Self::Exists(_)
+                | Self::NotAFile(_)
+                | Self::OwnerWouldChange(_)
         )
     }
 }
@@ -142,8 +175,22 @@ pub struct Listing {
     pub truncated: bool,
 }
 
+/// Hasil download atau upload.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Summary {
+    pub files: usize,
+    pub bytes: u64,
+    /// Path yang tidak ikut. Untuk upload yang ditolak server, pesannya.
+    pub skipped: Vec<String>,
+}
+
 /// Satu channel SFTP. Men-drop nilai ini menutup channel-nya.
-pub struct Sftp(RawSftpSession);
+pub struct Sftp(RawSftpSession, Extensions);
+
+struct Extensions {
+    /// Rename yang menimpa tujuannya secara atomic.
+    posix_rename: bool,
+}
 
 impl Sftp {
     pub async fn open(
@@ -154,11 +201,14 @@ impl Sftp {
             ..Config::default()
         };
         let session = RawSftpSession::new_with_config(stream, config);
-        session
+        let version = session
             .init()
             .await
             .map_err(|error| SftpError::new(error, "SFTP"))?;
-        Ok(Self(session))
+        let extensions = Extensions {
+            posix_rename: version.extensions.contains_key(POSIX_RENAME),
+        };
+        Ok(Self(session, extensions))
     }
 
     /// Path absolut tanpa `..` dan symlink. Path relatif dihitung dari folder home, jadi `.` adalah folder home.

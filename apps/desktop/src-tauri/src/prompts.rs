@@ -88,10 +88,35 @@ impl NativePrompter {
             .await
     }
 
-    /// `existing` tidak boleh kosong.
-    pub async fn overwrite(&self, existing: &[PathBuf]) -> bool {
-        self.confirm("Timpa file", overwrite_message(existing))
+    pub async fn pick_upload_files(&self) -> Vec<PathBuf> {
+        self.show(move |owner| open_file::pick_files(owner, "Unggah file"))
             .await
+    }
+
+    pub async fn pick_upload_folder(&self) -> Option<PathBuf> {
+        self.show(move |owner| open_file::pick_folder(owner, "Unggah folder"))
+            .await
+    }
+
+    /// `existing` tidak boleh kosong. `place` adalah tempat file itu berada.
+    pub async fn overwrite(&self, place: &str, existing: &[String]) -> bool {
+        let message = format!(
+            "Sudah ada di {}:\n\n{}\nTimpa? Di dalam folder, hanya file bernama sama yang ditimpa.",
+            printable(place),
+            item_list(existing)
+        );
+        self.confirm("Timpa file", message).await
+    }
+
+    /// `place` adalah alamat server.
+    pub async fn delete_files(&self, place: &str, paths: &[String]) -> bool {
+        let message = format!(
+            "Hapus {} item ini dari {}?\n\n{}\nFolder dihapus beserta seluruh isinya, dan tidak bisa dikembalikan.",
+            paths.len(),
+            printable(place),
+            item_list(paths)
+        );
+        self.confirm("Hapus file di server", message).await
     }
 
     pub async fn forget_host_keys(&self, message: String) -> bool {
@@ -283,24 +308,36 @@ impl KeyProtector for WindowsKeyProtector {
     }
 }
 
-fn overwrite_message(existing: &[PathBuf]) -> String {
+/// Satu nama atau path per baris. Yang panjang dipotong di tengah, karena awal dan akhirnya yang membedakan.
+fn item_list(items: &[String]) -> String {
     const SHOWN: usize = 6;
-    let names = existing.iter().take(SHOWN).map(|path| {
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
-        let mut short: String = name.chars().take(60).collect();
-        if short.len() < name.len() {
-            short.push('…');
+    const LENGTH: usize = 80;
+    let mut list = String::new();
+    for item in items.iter().take(SHOWN) {
+        let text: Vec<char> = printable(item).chars().collect();
+        if text.len() > LENGTH {
+            list.extend(&text[..LENGTH / 2]);
+            list.push('…');
+            list.extend(&text[text.len() - LENGTH / 2..]);
+        } else {
+            list.extend(text);
         }
-        short + "\n"
-    });
-    let more = match existing.len().saturating_sub(SHOWN) {
-        0 => String::new(),
-        more => format!("dan {more} lainnya\n"),
+        list.push('\n');
+    }
+    if items.len() > SHOWN {
+        list += &format!("dan {} lainnya\n", items.len() - SHOWN);
+    }
+    list
+}
+
+/// Nama dari server untuk dialog dan log. Baris baru bisa memalsukan baris log atau isi dialog, dan pembalik arah teks bisa
+/// membuat sebuah nama terlihat sebagai nama lain.
+pub fn printable(text: &str) -> String {
+    let is_hidden = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
     };
-    format!(
-        "Sudah ada di folder tujuan:\n\n{}{more}\nTimpa? Di dalam folder, hanya file bernama sama yang ditimpa.",
-        names.collect::<String>()
-    )
+    text.replace(is_hidden, "?")
 }
 
 fn retry(attempt: u32) -> &'static str {
@@ -340,15 +377,17 @@ mod tests {
     }
 
     #[test]
-    fn konfirmasi_timpa_menyebut_nama_dan_tetap_pendek() {
-        let paths: Vec<_> = (0..8)
-            .map(|index| Path::new("folder").join(format!("{index}{}", "x".repeat(200))))
+    fn daftar_di_dialog_tetap_pendek_dan_tidak_bisa_dipalsukan() {
+        let items: Vec<_> = (0..8)
+            .map(|index| format!("/srv/{index}{}akhir{index}", "x".repeat(200)))
             .collect();
-        let message = overwrite_message(&paths);
-        assert!(message.contains("\n5x") && !message.contains("\n6x"));
-        assert!(message.contains("dan 2 lainnya"));
-        assert!(message.chars().count() < 600);
-        assert!(!overwrite_message(&paths[..1]).contains("lainnya"));
+        let list = item_list(&items);
+        assert!(list.contains("/srv/5x") && list.contains("xakhir5\n"));
+        assert!(!list.contains("/srv/6x") && list.ends_with("dan 2 lainnya\n"));
+        assert!(list.chars().count() < 600);
+
+        let forged = ["a\n\nTimpa? b\u{202e}gpj.exe".to_owned()];
+        assert_eq!(item_list(&forged), "a??Timpa? b?gpj.exe\n");
     }
 
     #[test]

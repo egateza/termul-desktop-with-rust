@@ -26,6 +26,7 @@ export const ICON_NAMES = [
   "file-text",
   "fingerprint",
   "folder",
+  "folder-add",
   "folder-open",
   "folder-up",
   "history",
@@ -38,6 +39,7 @@ export const ICON_NAMES = [
   "lock",
   "more",
   "open-external",
+  "permissions",
   "reconnect",
   "refresh",
   "settings",
@@ -47,6 +49,7 @@ export const ICON_NAMES = [
   "symlink",
   "terminal",
   "unlock",
+  "upload",
   "warning",
 ] as const;
 
