@@ -1,6 +1,8 @@
 # Plan: TermUL versi Rust
 
-- Status: Fase 1 berjalan atas permintaan user (ADR 0001), M1–M5 sebagian besar selesai. G1 dan G4 masih menunggu konfirmasi user.
+- Status: Fase 1 berjalan atas permintaan user (ADR 0001), M1–M5 sebagian besar selesai. Dari syarat "MVP selesai
+  kalau", 4 lolos lewat pengujian otomatis dan 2 sebagian; sisanya menunggu uji user dan pengukuran startup. G1 dan G4
+  masih menunggu konfirmasi user, dan G1 punya catatan risiko di layar laptop.
   Pekerjaan di luar plan atas permintaan user dicatat di `CHANGELOG.md`: perapian tampilan (ikon, tooltip, form, dropdown,
   dialog native bertema, wordmark), Pengaturan sebagai dialog, impor satu tombol, ekspor profil, kemajuan Tes koneksi,
   grup yang bisa ditutup, pratinjau font, shortcut yang bisa diganti, dan gambar latar terminal
@@ -51,7 +53,7 @@ kelonggaran karena bahasanya baru bagimu, dan karena masalah window native harus
 |---|---|
 | Aplikasi | Tauri 2 |
 | UI | React + TypeScript + Vite |
-| Terminal | `@xterm/xterm` + addon WebGL |
+| Terminal | `@xterm/xterm`: renderer WebGL saat latar terminal penuh, renderer DOM saat latarnya tembus atau bergambar (WebGL menebalkan huruf di atas latar transparan) |
 | Async | `tokio` |
 | SSH / SFTP | `russh` / `russh-sftp` |
 | API Windows | crate `windows` (DWM, DPAPI, window procedure) |
@@ -64,11 +66,11 @@ kelonggaran karena bahasanya baru bagimu, dan karena masalah window native harus
 
 ```
 crates/
-├─ termul-core/       profil, config, lokasi data, impor dari versi Java
+├─ termul-core/       profil, config, lokasi data, impor dari versi Java, ekspor profil, tema, gambar latar
 ├─ termul-vault/      format vault.bin, kunci dari OS lewat trait KeyProtector
 ├─ termul-ssh/        koneksi, auth, known_hosts, jump host
 ├─ termul-sftp/       operasi file, remote edit (Fase 2)
-└─ termul-platform/   kode khusus OS: DWM, Snap, DPAPI, dialog secret
+└─ termul-platform/   kode khusus OS: DWM, Snap, DPAPI, dialog native, dialog file, font, wallpaper, single instance
 apps/desktop/
 ├─ src/               UI React
 └─ src-tauri/         command, event, wiring
@@ -97,7 +99,9 @@ Kodenya sudah ada; `[~]` di bawah ini menunggu penilaian user di layar.
 - [~] Latar terminal tembus dengan teks solid, ditambah blur/acrylic/mica.
   Blur sempat berkedip saat window digeser: `Effect::Blur` dari Tauri memakai `AccentFlags = 2`. Sekarang blur dipasang
   `termul-platform` dengan flag 0 seperti versi Java: 465–490 lompatan per 4 detik menjadi 0, diukur per frame. Acrylic
-  dan Mica tidak berkedip, tetapi acrylic tampil abu-abu rata selama window tidak aktif
+  dan Mica tidak berkedip, tetapi acrylic tampil abu-abu rata selama window tidak aktif.
+  Huruf terminal sempat terlihat tebal karena renderer WebGL di atas latar transparan; sejak 2026-12-08 latar tembus
+  memakai renderer DOM
 - [~] Maximize, restore, dan Snap tanpa kedip. Ukuran maximize dan restore sudah tepat
 - [~] Pindah monitor 100% ↔ 125%. Ukuran logis dan area tombol tetap tepat; baru diuji dengan memindah window lewat API
 - [~] xterm.js menerima output deras dari generator lokal, sambil window di-resize
@@ -147,7 +151,7 @@ Keputusannya dicatat di ADR 0003.
 
 | # | Syarat | Keadaan |
 |---|---|---|
-| G1 | Transparansi, blur, Snap, dan pindah DPI terasa lebih mulus daripada versi Java, dinilai berdampingan | Menunggu user |
+| G1 | Transparansi, blur, Snap, dan pindah DPI terasa lebih mulus daripada versi Java, dinilai berdampingan | Menunggu user. **Risiko:** di layar laptop (ditampilkan GPU Intel, WebView2 merender di NVIDIA) menggeser window masih sedikit kurang lancar daripada versi Java, walaupun sudah tidak ada gambar ulang terus-menerus. Uji `--force_low_power_gpu` menentukan langkah berikutnya |
 | G2 | UI tetap responsif dan Ctrl+C tetap bekerja selama output deras | Lolos di pengujian otomatis |
 | G3 | Total RAM (proses utama + semua WebView2) tidak lebih besar daripada versi Java di skenario yang sama | Lolos untuk prototipe |
 | G4 | Semua skenario SSH dan vault di bagian B berhasil | Lolos dengan container dan vault palsu. Password dari vault asli terbaca (dikonfirmasi user 2026-12-08); skenario SSH di server staging menunggu user |
@@ -173,7 +177,7 @@ remote, masuk Fase 2 karena butuh SFTP dan paling berisiko merusak file di serve
 | Host key | TOFU dengan fingerprint; key berubah = ditolak |
 | Terminal | Multi-tab, resize, copy/paste, cari, scrollback, reconnect |
 | Vault | Master password, "Ingat di PC ini", auto-lock |
-| Inject password | Hotkey sudo `Ctrl+Shift+P` dan root `Ctrl+Shift+R` |
+| Inject password | Hotkey sudo `Ctrl+Shift+P` dan root `Ctrl+Shift+R`; bisa diganti di Pengaturan |
 | Pengaman host sensitif | Bingkai merah dan konfirmasi paste multi-baris |
 | Tampilan | Tema gelap dan terang, font, transparansi, blur |
 | Distribusi | Installer Windows, dipasang manual |
@@ -215,7 +219,12 @@ Dibuat di Fase 0 bagian B dan sudah diuji ke container. Server staging tetap men
 - [x] Panel host, form profil, multi-tab
 - [~] Satu koneksi dipakai bersama beberapa tab, jump host, keep-alive, reconnect.
   Jump host, keep-alive, dan reconnect (tombol atau Enter) sudah ada; koneksi bersama belum. Selesaikan dulu
-  masalah satu tab yang tertinggal menahan semua tab di koneksi yang sama (ADR 0003)
+  masalah satu tab yang tertinggal menahan semua tab di koneksi yang sama (ADR 0003).
+  Keep-alive sudah bernama `keepalive@termul` seperti versi Java (2026-12-08): keep-alive bawaan `russh` dimatikan, dan
+  setiap koneksi, termasuk jump host, punya task yang tiap 10 detik mengirim request itu (`termul-ssh/src/keepalive.rs`).
+  Jawaban apa pun, termasuk `REQUEST_FAILURE`, tanda hidup; 3 kali berturut-turut tanpa jawaban berarti putus. Task
+  berhenti bersama koneksinya. Diuji dengan unit test hitungan, integration test server di-pause (aplikasi mendeteksi
+  putus dalam 40 detik lalu reconnect), dan log sshd container yang memuat `rtype keepalive@termul`
 
 > **Titik pakai pertama:** mulai sini aplikasi dipakai ke server staging. Password bisa diketik manual atau diambil
 > dari vault yang diimpor.
@@ -243,12 +252,24 @@ Dibuat di Fase 0 bagian B dan sudah diuji ke container. Server staging tetap men
 
 - [ ] Dipakai 5 hari kerja berturut-turut untuk SSH harian, tanpa kembali ke versi Java selain untuk SFTP/edit file
 - [ ] 3 server di 3 tab; `htop`, `vim`, `tmux`, dan resize tampil benar
-- [ ] `sudo` dan `su -` berjalan lewat hotkey
-- [ ] Host key yang berubah ditolak
-- [ ] Jaringan diputus lalu disambung lagi: UI tidak macet dan reconnect berhasil
-- [ ] Tab ditutup: channel dan koneksi ikut tertutup
-- [ ] Secret uji tidak ditemukan di log, profil, config, maupun pesan IPC
-- [ ] File di `%APPDATA%\TermUL` tidak berubah setelah impor
+- [~] `sudo` dan `su -` berjalan lewat hotkey.
+  Inject dari vault terbukti di container (2026-12-08): password sudo palsu masuk ke `read -s` lewat Ctrl+Shift+P.
+  `sudo` dan `su -` sungguhan menunggu uji user di server staging
+- [x] Host key yang berubah ditolak.
+  Diuji lewat aplikasi ke container (2026-12-08): koneksi ditolak dengan pesan dan kedua fingerprint, tidak ada sesi di
+  server, password tidak dikirim, dan `known_hosts` tidak berubah. Juga ada integration test-nya
+- [x] Jaringan diputus lalu disambung lagi: UI tidak macet dan reconnect berhasil.
+  Diuji dengan container yang di-pause (2026-12-08): UI tetap menjawab dalam 4 ms, putus terdeteksi dalam 40 detik
+  (keep-alive), lalu Enter menyambung lagi dan shell berjalan
+- [x] Tab ditutup: channel dan koneksi ikut tertutup.
+  Diuji lewat aplikasi (2026-12-08): proses `sshd` untuk sesi itu hilang dari container setelah tab ditutup
+- [x] Secret uji tidak ditemukan di log, profil, config, maupun pesan IPC.
+  Diuji 2026-12-08 dengan master password, password login, dan password sudo palsu yang dipakai sungguhan (buat vault,
+  login, inject): tidak ada dalam bentuk teks, UTF-16, maupun base64 di semua file data, log, dan rekaman IPC (semua
+  request dan response ke Rust lewat DevTools). Aliran output terminal tidak ikut terekam; isinya diperiksa di layar
+- [~] File di `%APPDATA%\TermUL` tidak berubah setelah impor.
+  Dengan folder versi Java palsu, isi semua file-nya sama persis sebelum dan sesudah impor (2026-12-08). Folder asli
+  menunggu konfirmasi user, karena test tidak boleh membuka data asli
 - [ ] Startup di bawah 2 detik (N1 di requirement lama)
 
 ### Kalau waktunya meleset
@@ -336,11 +357,15 @@ sungguhan. MVP meniru perilaku itu supaya profil lama tetap jalan.
 
 ## Langkah berikutnya
 
-1. User: nilai window berdampingan dengan versi Java (G1).
+Pemeriksaan otomatis syarat MVP sudah dijalankan 2026-12-08 (hasilnya di bagian "MVP selesai kalau").
+
+1. User: nilai window berdampingan dengan versi Java (G1), termasuk di layar laptop dengan
+   `--force_low_power_gpu` (lihat catatan risiko di G1).
 2. User: coba skenario SSH lain di server staging: key, keyboard-interactive, dan jump host (G4).
 3. User: coba hotkey sudo/root di server staging, lalu pasang lewat installer.
    Sekalian lihat tampilan baru (ikon, form, dropdown, dialog password) di tema yang dipakai sehari-hari.
-4. Ukur ulang RAM dan startup, karena vault dan profil sudah ada.
-   User: ulangi uji `--force_low_power_gpu` di layar laptop, untuk memutuskan perlu tidaknya pengaturan GPU.
-5. Masa uji pakai 5 hari kerja.
-6. Koneksi bersama beberapa tab (M3) tidak menghalangi uji pakai, karena setiap tab sudah punya koneksi sendiri.
+4. Ukur ulang RAM dan startup, karena vault, profil, dan fitur tampilan sudah bertambah.
+5. User: pastikan isi `%APPDATA%\TermUL` asli tidak berubah setelah impor dari aplikasi (syarat MVP terakhir yang
+   menyangkut data asli).
+6. Masa uji pakai 5 hari kerja.
+7. Koneksi bersama beberapa tab (M3) tidak menghalangi uji pakai, karena setiap tab sudah punya koneksi sendiri.
