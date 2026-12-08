@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 /// Berbeda dari folder versi Java (`TermUL`), yang tidak boleh ditulis oleh versi ini.
 const APP_DIR: &str = "TermUL-Rust";
+const JAVA_APP_DIR: &str = "TermUL";
 
 /// Environment variable yang memindahkan semua data ke satu folder, untuk dev dan test.
 pub const HOME_OVERRIDE: &str = "TERMUL_HOME";
@@ -40,6 +41,7 @@ impl Os {
 pub struct AppPaths {
     config_dir: PathBuf,
     cache_dir: PathBuf,
+    java_config_dir: PathBuf,
 }
 
 impl AppPaths {
@@ -53,6 +55,7 @@ impl AppPaths {
         Self {
             config_dir: root.join("config"),
             cache_dir: root.join("cache"),
+            java_config_dir: root.join("java"),
         }
     }
 
@@ -88,6 +91,7 @@ impl AppPaths {
             ),
         };
         Ok(Self {
+            java_config_dir: config_base.join(JAVA_APP_DIR),
             config_dir: config_base.join(APP_DIR),
             cache_dir: cache_base.join(APP_DIR),
         })
@@ -95,6 +99,12 @@ impl AppPaths {
 
     pub fn config_dir(&self) -> &Path {
         &self.config_dir
+    }
+
+    /// Data versi Java, sumber impor. **Hanya dibaca.** Dengan [`HOME_OVERRIDE`], ini folder `java` di dalamnya, supaya
+    /// dev dan test tidak menyentuh data asli.
+    pub fn java_config_dir(&self) -> &Path {
+        &self.java_config_dir
     }
 
     pub fn cache_dir(&self) -> &Path {
@@ -149,6 +159,7 @@ mod tests {
 
         assert_eq!(paths.config_dir(), Path::new("roaming").join("TermUL-Rust"));
         assert_eq!(paths.cache_dir(), Path::new("local").join("TermUL-Rust"));
+        assert_eq!(paths.java_config_dir(), Path::new("roaming").join("TermUL"));
     }
 
     #[test]

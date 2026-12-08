@@ -19,6 +19,7 @@ aes-gcm = { version = "0.11", features = ["zeroize"] }
 argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"] }
 # hmac dan sha1 hanya untuk nama host ter-hash di known_hosts; versinya sama dengan yang dibawa russh.
 hmac = "0.13"
+log = { version = "0.4", features = ["std"] }
 # Dikunci: masih 0.x dan memegang auth. Naikkan hanya setelah integration test lolos.
 russh = { version = "=0.66.1", default-features = false, features = [
     "ring",
@@ -38,8 +39,9 @@ tauri = { version = "2", features = [] }
 tauri-build = { version = "2", features = [] }
 tempfile = "3"
 thiserror = "2"
+time = { version = "0.3", features = ["formatting"] }
 tokio = "1"
-uuid = "1"
+uuid = { version = "1", features = ["serde"] }
 # Versi yang sama dengan yang dibawa Tauri, supaya tidak dikompilasi dua kali.
 windows = "0.62"
 zeroize = "1"
