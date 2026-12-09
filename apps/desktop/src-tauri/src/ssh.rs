@@ -46,7 +46,19 @@ const RESET_MODES: &[u8] = b"\x1b[?1047l\x1b[?1000;1002;1003;1004;1006;2004l\x1b
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum TabState {
     Connected,
-    Ended { notice: Notice },
+    /// `lost` = sesi yang sudah tersambung putus karena koneksinya, bukan karena `exit` atau tab ditutup. UI lalu
+    /// menyambung ulang sendiri, seperti versi Java.
+    Ended {
+        notice: Notice,
+        lost: bool,
+    },
+}
+
+/// Koneksi yang sudah tersambung putus di tengah jalan. Shell yang keluar memberi exit code, sedangkan tab yang ditutup
+/// atau disambung ulang manual berakhir tanpa error.
+fn connection_lost(connected: bool, result: &Result<Option<u32>, SshError>) -> bool {
+    connected
+        && matches!(result, Err(error) if !matches!(error, SshError::Cancelled | SshError::ShellRefused))
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -332,6 +344,7 @@ pub fn ssh_open(
     };
     tauri::async_runtime::spawn(async move {
         let loaded = spawn_blocking(move || resolve(&profiles.load()?, host)).await;
+        let mut lost = false;
         let ending = match loaded {
             Ok(Ok((target, directory))) => {
                 let address = target.address();
@@ -346,6 +359,7 @@ pub fn ssh_open(
                     files: &files,
                 };
                 let result = session.run(receiver, closed, &known_hosts, &prompter).await;
+                lost = connection_lost(connected.load(Ordering::Relaxed), &result);
                 Ending::new(&address, result)
             }
             Ok(Err(error)) => Ending::failed(error.to_string()),
@@ -358,6 +372,7 @@ pub fn ssh_open(
         // Gagal hanya kalau webview sudah ditutup.
         let _ = on_state.send(TabState::Ended {
             notice: ending.notice,
+            lost,
         });
     });
     Ok(())
@@ -625,12 +640,30 @@ mod tests {
         assert!(ending.detail.contains("os error 10061"));
 
         let notice = ending.notice;
-        let state = serde_json::to_value(TabState::Ended { notice }).unwrap();
+        let state = serde_json::to_value(TabState::Ended {
+            notice,
+            lost: false,
+        })
+        .unwrap();
         let expected = serde_json::json!({
             "kind": "ended",
-            "notice": { "message": "Tidak bisa tersambung ke dev@db", "severity": "error" }
+            "notice": { "message": "Tidak bisa tersambung ke dev@db", "severity": "error" },
+            "lost": false
         });
         assert_eq!(state, expected);
+    }
+
+    #[test]
+    fn hanya_koneksi_yang_putus_setelah_tersambung_yang_disambung_ulang_sendiri() {
+        // Putus di tengah jalan.
+        assert!(connection_lost(true, &Err(SshError::Disconnected)));
+        // Gagal sebelum tersambung tidak dicoba lagi sendiri, misalnya password salah atau host key berubah.
+        assert!(!connection_lost(false, &Err(SshError::Disconnected)));
+        // `exit` di shell, tab ditutup, sambung ulang manual, dan shell yang ditolak server.
+        assert!(!connection_lost(true, &Ok(Some(0))));
+        assert!(!connection_lost(true, &Ok(None)));
+        assert!(!connection_lost(true, &Err(SshError::Cancelled)));
+        assert!(!connection_lost(true, &Err(SshError::ShellRefused)));
     }
 
     #[test]

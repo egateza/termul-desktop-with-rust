@@ -10,6 +10,7 @@ import { useMessages } from "./i18n";
 import { Icon } from "./icons";
 import { clipboardText, type SessionNotice, type Settings, type TabState, type TerminalSession } from "./ipc";
 import { PasteDialog } from "./PasteDialog";
+import { delayBefore } from "./reconnect";
 import { runsImmediately } from "./paste";
 import { SearchBar } from "./SearchBar";
 import { SnippetButton } from "./SnippetButton";
@@ -62,6 +63,11 @@ export function TerminalView(props: Props) {
   const [searching, setSearching] = useState(false);
   const [snippets, setSnippets] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
+  /**
+   * Sambung ulang sendiri setelah koneksi putus: percobaan ke berapa, sisa hitung mundur dalam detik (0 = sedang
+   * mencoba), dan alasan gagal terakhir. `null` = tidak sedang menyambung ulang sendiri.
+   */
+  const [retry, setRetry] = useState<{ attempt: number; wait: number; error: string } | null>(null);
   /** Tombol yang menunggu konfirmasi keluar dari sesi. */
   const [exitAsk, setExitAsk] = useState<"enter" | "ctrlD" | null>(null);
   const [state, setState] = useState<TabState["kind"] | "connecting">("connecting");
@@ -140,7 +146,7 @@ export function TerminalView(props: Props) {
       if (!ended) {
         session.input(data).catch(onError);
       } else if (data === "\r") {
-        connect();
+        connectNow();
       }
     });
     const bellEvents = term.onBell(() => ringBell(bell.current, onError));
@@ -204,6 +210,34 @@ export function TerminalView(props: Props) {
     });
     // Sambung ulang memakai id tab yang sama, dan sesi lama masih bisa mengirim output atau "ended" sesudahnya.
     let generation = 0;
+    // Sambung ulang sendiri, seperti versi Java (lihat `delayBefore`). 0 = tidak sedang menyambung ulang sendiri.
+    let attempt = 0;
+    let retryTimer = 0;
+    let lastError = "";
+    const stopRetry = () => {
+      attempt = 0;
+      window.clearTimeout(retryTimer);
+      setRetry(null);
+    };
+    const tryAgain = () => {
+      window.clearTimeout(retryTimer);
+      attempt += 1;
+      setRetry({ attempt, wait: 0, error: lastError });
+      connect();
+    };
+    const countdown = (seconds: number) => {
+      if (disposed) {
+        return;
+      }
+      if (seconds <= 0) {
+        tryAgain();
+        return;
+      }
+      setRetry({ attempt: attempt + 1, wait: seconds, error: lastError });
+      retryTimer = window.setTimeout(() => countdown(seconds - 1), 1000);
+    };
+    /** Enter, tombol, atau Ctrl+F5: selama hitung mundur langsung mencoba lagi tanpa menunggu. */
+    const connectNow = () => (attempt > 0 ? tryAgain() : connect());
     const onState = (next: TabState) => {
       ended = next.kind === "ended";
       live = next.kind === "connected";
@@ -212,9 +246,25 @@ export function TerminalView(props: Props) {
       }
       setState(next.kind);
       onConnected(session, next.kind === "connected");
-      if (next.kind === "ended") {
-        onEnded(session, next.notice);
+      if (next.kind === "connected") {
+        stopRetry();
+        return;
       }
+      lastError = next.notice.message;
+      if (next.lost && attempt === 0) {
+        tryAgain();
+        return;
+      }
+      if (attempt > 0) {
+        // Host key yang berubah tidak dicoba lagi: koneksinya ditolak dengan sengaja.
+        const delay = next.notice.severity === "security" ? null : delayBefore(attempt + 1);
+        if (delay !== null) {
+          countdown(delay);
+          return;
+        }
+        stopRetry();
+      }
+      onEnded(session, next.notice);
     };
     const connect = () => {
       const mine = ++generation;
@@ -244,14 +294,15 @@ export function TerminalView(props: Props) {
       session
         .open({ columns: term.cols, rows: term.rows }, onOutput, onMyState)
         .catch((reason: unknown) =>
-          onMyState({ kind: "ended", notice: { message: String(reason), severity: "error" } }),
+          onMyState({ kind: "ended", notice: { message: String(reason), severity: "error" }, lost: false }),
         );
     };
-    reconnect.current = connect;
+    reconnect.current = connectNow;
     connect();
 
     return () => {
       disposed = true;
+      window.clearTimeout(retryTimer);
       observer.disconnect();
       element.removeEventListener("paste", onPaste, { capture: true });
       stopAltSelect();
@@ -410,12 +461,35 @@ export function TerminalView(props: Props) {
           }}
         />
       )}
-      {state === "connecting" && (
+      {retry && retry.wait > 0 ? (
+        <div className="connecting reconnecting" role="status">
+          <span>{t.terminal.reconnectRetry(retry.error, retry.wait)}</span>
+          <button
+            type="button"
+            className="button primary"
+            onClick={() => {
+              reconnect.current?.();
+              terminal.current?.focus();
+            }}
+          >
+            <Icon name="reconnect" />
+            {t.terminal.reconnectNow}
+          </button>
+        </div>
+      ) : retry ? (
         <p className="connecting" role="status">
-          {t.terminal.connecting(hostName)}
+          {retry.attempt === 1
+            ? t.terminal.reconnectLost(hostName)
+            : t.terminal.reconnectAttempt(hostName, retry.attempt)}
         </p>
+      ) : (
+        state === "connecting" && (
+          <p className="connecting" role="status">
+            {t.terminal.connecting(hostName)}
+          </p>
+        )
       )}
-      {state === "ended" && (
+      {state === "ended" && !retry && (
         <button
           type="button"
           className="button primary reconnect"

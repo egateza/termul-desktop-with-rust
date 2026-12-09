@@ -389,6 +389,11 @@ export const id = {
     exitTitle: "Keluar dari sesi",
     exitBody: (host: string) => `Anda akan keluar dari sesi ke ${host}. Lanjutkan?`,
     exitAccept: "Keluar",
+    reconnectLost: (host: string) => `Koneksi ke ${host} terputus. Menyambung ulang…`,
+    reconnectAttempt: (host: string, attempt: number) => `Menyambung ulang ke ${host} (percobaan ${attempt})…`,
+    reconnectRetry: (error: string, seconds: number) =>
+      `Gagal menyambung ulang: ${error}. Mencoba lagi dalam ${seconds} dtk`,
+    reconnectNow: "Sambung sekarang (Enter)",
     reconnect: "Sambung lagi (Enter)",
     search: "Cari di terminal",
     notFound: "Tidak ada",

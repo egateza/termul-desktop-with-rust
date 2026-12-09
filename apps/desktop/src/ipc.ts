@@ -863,7 +863,8 @@ export interface TerminalSize {
   rows: number;
 }
 
-export type TabState = { kind: "connected" } | { kind: "ended"; notice: SessionNotice };
+/** `lost` = koneksi yang sudah tersambung putus di tengah jalan, jadi tab menyambung ulang sendiri. */
+export type TabState = { kind: "connected" } | { kind: "ended"; notice: SessionNotice; lost: boolean };
 
 /** Cara sebuah sesi berakhir. Detailnya ada di log. */
 export interface SessionNotice {

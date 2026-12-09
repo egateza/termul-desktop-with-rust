@@ -2237,6 +2237,13 @@ main[data-terminal][data-image] {
   bottom: 12px;
 }
 
+/* Hitung mundur sambung ulang: pesan dan tombol "Sambung sekarang" dalam satu kotak. */
+.reconnecting {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .connecting {
   position: absolute;
   right: 12px;

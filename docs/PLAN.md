@@ -331,7 +331,12 @@ perilaku bawaan, tanpa pengaturan atau tampilan baru.
   test-nya (prompt psql, mysql, redis, dan python tidak dianggap shell). Batal setelah `exit` mengosongkan baris dengan
   Ctrl+U. Hanya saat tersambung dan di layar normal (bukan vim/less). Diuji 2026-12-09 lewat aplikasi ke container
   OpenSSH: `echo exit` tidak ditanyakan, Batal membiarkan sesi tetap berjalan dengan baris bersih, Keluar mengakhiri sesi
-- [ ] Sambung ulang otomatis saat koneksi putus, dengan hitung mundur di terminal
+- [x] Sambung ulang otomatis saat koneksi putus, bertahap seperti `Reconnector` versi Java: langsung, lalu setelah 15
+  detik, lalu setelah 30 detik, lalu berhenti dan kembali ke tombol Sambung lagi. Rust menandai `lost` hanya untuk sesi
+  yang sudah tersambung lalu putus karena error, jadi `exit`, tab ditutup, dan gagal sejak awal tidak memicunya; host key
+  yang berubah tidak dicoba lagi. Selama hitung mundur, Enter atau tombol Sambung sekarang langsung mencoba. Diuji
+  2026-12-09 lewat aplikasi ke container OpenSSH: proses sesi dimatikan di server lalu tab tersambung lagi sendiri, dan
+  dengan container di-pause hitung mundur 15 detik tampil lalu tersambung setelah container jalan lagi
 
 Fitur Fase 3 lainnya:
 
