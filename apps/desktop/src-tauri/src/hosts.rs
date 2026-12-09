@@ -325,7 +325,7 @@ pub async fn host_export(
 }
 
 /// Tanggal lokal untuk nama file, seperti versi Java.
-fn today() -> String {
+pub fn today() -> String {
     let now = time::OffsetDateTime::now_local().unwrap_or_else(|_| time::OffsetDateTime::now_utc());
     let date = now.date();
     format!(

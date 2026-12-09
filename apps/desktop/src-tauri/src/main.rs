@@ -13,6 +13,7 @@ mod local;
 mod logging;
 mod prompts;
 mod sftp;
+mod snippets;
 mod ssh;
 mod themes;
 mod updates;
@@ -59,9 +60,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .manage(updates::RunningVersion::record(&config))
         .manage(edits::Edits::new(&paths, Arc::clone(&config)))
         .manage(BookmarkStore::new(paths.bookmarks_file()))
+        .manage(snippets::SnippetFiles::new(&paths))
         .manage(Arc::new(local::Local::new(&paths)))
         .manage(edits::FileIcons::default())
         .manage(themes::Themes::new(&paths, Arc::clone(&config)))
+        .manage(commands::BellLimit::default())
         .manage(config)
         .manage(Arc::clone(&profiles))
         .manage(hosts::Hosts::new(
@@ -96,6 +99,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             commands::settings_load,
             commands::settings_save,
             commands::font_list,
+            commands::terminal_bell,
             background::terminal_image,
             background::terminal_image_pick,
             logging::log_state,
@@ -164,6 +168,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             commands::config_open_folder,
             bookmarks::bookmark_list,
             bookmarks::bookmark_save,
+            snippets::snippet_list,
+            snippets::snippet_save,
+            snippets::snippet_change,
+            snippets::snippet_for_tab,
+            snippets::snippet_send,
+            snippets::snippet_copy,
+            snippets::snippet_java_found,
+            snippets::snippet_import_java,
+            snippets::snippet_import_file,
+            snippets::snippet_export_preview,
+            snippets::snippet_export,
             edits::file_icon,
             edits::open_with_list,
             edits::open_with_icon,

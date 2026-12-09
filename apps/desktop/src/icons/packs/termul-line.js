@@ -77,7 +77,9 @@ export default {
       id: 'sftp',
       name: 'SFTP & file',
       icons: [
-        icon('sftp', 'SFTP', 'folder transfer remote', FOLDER, a(p('M9.75 16v-5.5L8 12.25M14.25 10v5.5L16 13.75'))),
+        // SFTP = folder + gembok (aman lewat SSH); FTP = folder tanpa gembok.
+        icon('sftp', 'SFTP', 'sftp folder transfer remote aman secure ssh enkripsi', p('M12 19.5H5.5a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2h3.7a2 2 0 0 1 1.5.7l1.1 1.3h6.7a2 2 0 0 1 2 2v3'), p('M7.75 16v-5.5L6 12.25M11.75 10v5.5l1.75-1.75'), a(r(14.5, 15.5, 7, 5, 1.25)), a(p('M16 15.5V14a2 2 0 0 1 4 0v1.5'))),
+        icon('ftp', 'FTP', 'ftp folder transfer remote tanpa enkripsi tidak aman', FOLDER, a(p('M9.75 16v-5.5L8 12.25M14.25 10v5.5L16 13.75'))),
         icon('folder', 'Folder', 'direktori directory', FOLDER),
         icon('folder-open', 'Folder terbuka', 'direktori open', p('M3.5 17V6.5a2 2 0 0 1 2-2h3.7a2 2 0 0 1 1.5.7l1.1 1.3h4.7a2 2 0 0 1 2 2v1'), p('M3.7 18.3l2.5-7.4a2 2 0 0 1 1.9-1.4h11.6a1.5 1.5 0 0 1 1.4 2l-2.2 6.6a2 2 0 0 1-1.9 1.4H5.5a2 2 0 0 1-2-2V17')),
         icon('folder-remote', 'Folder remote', 'direktori server mount', FOLDER, a(c(9, 13, 1.25)), a(c(15, 13, 1.25)), a(p('M10.25 13h3.5'))),
@@ -152,6 +154,8 @@ export default {
         icon('refresh', 'Muat ulang', 'refresh reload', p('M19.42 9A8 8 0 1 0 19.98 12.5'), a(p('M19.5 4.5V9H15'))),
         icon('run', 'Jalankan', 'play run mulai', p('M7.5 5.2v13.6a1 1 0 0 0 1.5.86l11-6.8a1 1 0 0 0 0-1.72L9 4.34a1 1 0 0 0-1.5.86z')),
         icon('stop', 'Hentikan', 'stop kill berhenti', r(5.5, 5.5, 13, 13, 2.5)),
+        icon('enable', 'Aktifkan', 'enable aktif aktifkan nyala on toggle sakelar switch', r(2.5, 6.5, 19, 11, 5.5), a(dot(16, 12, 3))),
+        icon('disable', 'Nonaktifkan', 'disable nonaktif nonaktifkan mati off toggle sakelar switch', r(2.5, 6.5, 19, 11, 5.5), c(8, 12, 3)),
         icon('filter', 'Saring', 'filter', p('M3.5 6.5h17M7 12h10M10.5 17.5h3')),
         icon('sort', 'Urutkan', 'sort order urutan urutkan naik turun', p('M7.5 19.5v-15M4 8l3.5-3.5L11 8'), a(p('M16.5 4.5v15M13 16l3.5 3.5L20 16'))),
         icon('favorite', 'Favorit', 'star bintang', p('M12 3.5l2.47 5.6 6.09.62L15.99 13.8l1.3 5.98L12 16.7l-5.29 3.08 1.3-5.98-4.57-4.08 6.09-.62z')),

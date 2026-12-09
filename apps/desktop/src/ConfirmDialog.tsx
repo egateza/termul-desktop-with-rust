@@ -5,12 +5,14 @@ import { useMessages } from "./i18n";
 interface Props {
   title: string;
   body: string;
+  /** Teks yang ditampilkan apa adanya di bawah isi, misalnya perintah yang akan dijalankan. */
+  detail?: string;
   accept: string;
   onAnswer: (accepted: boolean) => void;
 }
 
 /** Fokus awalnya di Batal, supaya Enter yang terlanjur ditekan tidak menghapus apa pun. */
-export function ConfirmDialog({ title, body, accept, onAnswer }: Props) {
+export function ConfirmDialog({ title, body, detail, accept, onAnswer }: Props) {
   const t = useMessages();
   const dialog = useRef<HTMLDialogElement>(null);
   const accepted = useRef(false);
@@ -27,6 +29,7 @@ export function ConfirmDialog({ title, body, accept, onAnswer }: Props) {
     >
       <h1>{title}</h1>
       <p>{body}</p>
+      {detail !== undefined && <pre className="confirm-detail">{detail}</pre>}
       <div className="form-actions">
         <button
           type="button"

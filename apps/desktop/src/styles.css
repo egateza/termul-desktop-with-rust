@@ -27,8 +27,12 @@
   /* Kolom isian sedikit lebih tinggi dari tombol. Tombol dan kolom memakai sudut yang lebih tajam dari radius tema. */
   --field-height: calc(var(--control-height) + 6px);
   --control-radius: calc(var(--radius) / 2);
+  /* Teks pendukung yang lebih redup dari teks biasa. */
+  --muted-text: color-mix(in srgb, var(--foreground) 75%, var(--background));
   --titlebar-height: 36px;
   --gap: 14px;
+  /* Perintah, path, dan isi file. */
+  --mono: "Cascadia Mono", Consolas, monospace;
   --shadow: none;
   --shadow-pressed: none;
   --press-shift: 0;
@@ -168,7 +172,7 @@ button:not(.button):active:not(:disabled) {
   align-self: center;
   gap: 8px;
   padding: 0 12px 0 10px;
-  font-family: "Cascadia Mono", Consolas, monospace;
+  font-family: var(--mono);
   font-size: 13px;
   font-weight: 500;
   letter-spacing: 0.04em;
@@ -662,7 +666,7 @@ footer {
   margin: 6px 0 2px;
   font-size: 0.85em;
   font-weight: 600;
-  color: color-mix(in srgb, var(--foreground) 75%, var(--background));
+  color: var(--muted-text);
 }
 
 /* Judul grup sekaligus tombol buka/tutup. */
@@ -758,7 +762,7 @@ footer {
 
 .host-address {
   font-size: 0.85em;
-  color: color-mix(in srgb, var(--foreground) 75%, var(--background));
+  color: var(--muted-text);
 }
 
 .host-edit {
@@ -819,7 +823,8 @@ li:hover .host-edit,
   font-size: 1.25em;
 }
 
-.modal [role="alert"] {
+/* Pesan error di dialog. Notifikasi gagal juga `role="alert"`, tetapi warnanya diatur sendiri (lihat .toast). */
+.modal [role="alert"]:not(.toast) {
   color: var(--danger-text);
 }
 
@@ -864,14 +869,16 @@ li:hover .host-edit,
 .secret-state {
   grid-row: 2;
   font-size: 0.9em;
-  color: color-mix(in srgb, var(--foreground) 75%, var(--background));
+  color: var(--muted-text);
 }
 
-.paste pre {
+/* Teks yang akan dikirim ke shell: paste yang dikonfirmasi dan perintah snippet. */
+.paste pre,
+.confirm-detail {
   overflow: auto;
   max-height: 40vh;
   padding: 10px;
-  font-family: "Cascadia Mono", Consolas, monospace;
+  font-family: var(--mono);
   border: max(1px, var(--border-width)) solid var(--border);
   background: var(--surface);
 }
@@ -879,7 +886,7 @@ li:hover .host-edit,
 /* Pengelola host */
 
 .muted {
-  color: color-mix(in srgb, var(--foreground) 75%, var(--background));
+  color: var(--muted-text);
 }
 
 .plain {
@@ -1058,7 +1065,7 @@ li:hover .host-edit,
 }
 
 .rows .row-address {
-  font-family: "Cascadia Mono", Consolas, monospace;
+  font-family: var(--mono);
   font-size: 0.95em;
 }
 
@@ -1084,13 +1091,6 @@ li:hover .host-edit,
 .badges {
   display: flex;
   gap: 4px;
-}
-
-.badges span {
-  padding: 1px 7px;
-  font-size: 0.85em;
-  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
-  border-radius: 999px;
 }
 
 @container (width < 480px) {
@@ -1140,7 +1140,7 @@ li:hover .host-edit,
 .detail-content code {
   display: block;
   padding: 10px 12px;
-  font-family: "Cascadia Mono", Consolas, monospace;
+  font-family: var(--mono);
   border: max(1px, var(--border-width)) solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
@@ -1159,7 +1159,7 @@ li:hover .host-edit,
 }
 
 .detail-content dt {
-  color: color-mix(in srgb, var(--foreground) 75%, var(--background));
+  color: var(--muted-text);
 }
 
 .detail-content dd {
@@ -1537,7 +1537,7 @@ li:hover .host-edit,
 }
 
 .known-host-list .known-host-fingerprint {
-  font-family: "Cascadia Mono", Consolas, monospace;
+  font-family: var(--mono);
   font-size: 0.92em;
   font-variant-ligatures: none;
 }
@@ -1617,7 +1617,7 @@ li:hover .host-edit,
   margin: 0;
   overflow: auto;
   padding: 10px 12px;
-  font: 12px/1.45 "Cascadia Mono", Consolas, monospace;
+  font: 12px/1.45 var(--mono);
   white-space: pre;
   user-select: text;
   border: max(1px, var(--border-width)) solid var(--border);
@@ -1713,7 +1713,7 @@ li:hover .host-edit,
 
 .release-notes code,
 .release-notes pre {
-  font-family: "Cascadia Mono", Consolas, monospace;
+  font-family: var(--mono);
   font-size: 0.92em;
 }
 
@@ -2183,33 +2183,257 @@ main[data-terminal][data-image] {
   background: var(--background);
 }
 
-/* Di atas tombol "Sambung lagi". */
-.toasts {
+/* Menu snippet di atas terminal, di tempat yang sama dengan bar pencarian. */
+.snippet-menu {
   position: absolute;
-  z-index: 20;
-  right: 20px;
-  bottom: calc(var(--control-height) + 32px);
+  z-index: 11;
+  top: 4px;
+  right: 18px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  width: min(340px, calc(100% - 40px));
-  max-height: calc(100% - var(--control-height) - 44px);
-  overflow-y: auto;
+  width: min(440px, calc(100% - 36px));
+  max-height: min(560px, calc(100% - 16px));
+  padding: 10px;
+  border: max(1px, var(--border-width)) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--background);
+  box-shadow: var(--shadow);
 }
 
-/* Di pojok kanan bawah halaman pengaturan. */
-.settings .toasts {
-  right: 20px;
-  bottom: 20px;
-  max-height: calc(100% - 100px);
+/* Tombol snippet mengambang: lihat SnippetButton.tsx. Di kanan diberi ruang untuk scrollbar terminal. */
+/* Transparan selagi tidak dipakai, supaya output di belakangnya tetap terbaca; jelas saat ditunjuk atau dipakai. */
+.snippet-fab {
+  position: absolute;
+  z-index: 9;
+  border-radius: 999px;
+  box-shadow: var(--shadow);
+  opacity: 0.45;
+  transition: opacity 150ms;
+  touch-action: none;
 }
 
-/* Di atas daftar host, supaya tombol di panel kanan tidak tertutup. */
-.manager .toasts {
+.snippet-fab:is(:hover, :focus-visible, [data-dragging], [aria-expanded="true"]) {
+  opacity: 1;
+}
+
+/* Ditunjuk dan ditekan: kursor biasa seperti tombol lain. Kursor pindah baru muncul setelah benar-benar diseret. */
+.snippet-fab[data-dragging] {
+  cursor: move;
+}
+
+.snippet-fab[data-corner^="top"] {
+  top: 8px;
+}
+
+.snippet-fab[data-corner^="bottom"] {
+  bottom: 8px;
+}
+
+.snippet-fab[data-corner$="left"] {
+  left: 8px;
+}
+
+.snippet-fab[data-corner$="right"] {
+  right: 18px;
+}
+
+/* Menu dibuka di dekat tombol, tanpa menutupinya. */
+.snippet-menu[data-corner] {
+  --fab-clear: calc(8px + var(--control-height) + 6px);
+}
+
+.snippet-menu[data-corner^="top"] {
+  top: var(--fab-clear);
+}
+
+.snippet-menu[data-corner^="bottom"] {
+  top: auto;
+  bottom: var(--fab-clear);
+}
+
+.snippet-menu[data-corner$="left"] {
   right: auto;
-  bottom: 52px;
-  left: 206px;
-  max-height: calc(100% - 120px);
+  left: 8px;
+}
+
+.snippet-menu header {
+  font-weight: 600;
+}
+
+.snippet-options {
+  flex: 1;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.snippet-options h3 {
+  margin: 8px 6px 4px;
+  font-size: 0.85em;
+  font-weight: 600;
+  color: var(--muted-text);
+}
+
+.snippet-options [role="option"] {
+  display: grid;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: var(--control-radius);
+  cursor: default;
+}
+
+.snippet-options [role="option"][aria-selected="true"] {
+  color: var(--on-selection);
+  background: var(--selection);
+}
+
+.snippet-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Label kecil di judul snippet; bentuknya sama dengan badge di daftar Kelola snippet. */
+.snippet-title span,
+.badges span {
+  padding: 1px 7px;
+  font-size: 0.85em;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 999px;
+}
+
+:is(.snippet-title, .badges) [data-tone="danger"] {
+  color: var(--danger-text);
+  border-color: color-mix(in srgb, var(--danger) 60%, transparent);
+}
+
+.snippet-options code,
+.snippet-row .row-address {
+  overflow: hidden;
+  font-family: var(--mono);
+  font-size: 0.9em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 85%;
+}
+
+.snippet-menu footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.9em;
+}
+
+.snippet-menu .manage {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+}
+
+.snippet-open {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.snippet-command {
+  overflow: auto;
+  max-height: 30vh;
+  margin: 0;
+  padding: 8px 10px;
+  font-family: var(--mono);
+  border: max(1px, var(--border-width)) solid var(--border);
+  border-radius: var(--control-radius);
+  background: var(--surface);
+}
+
+.snippet-danger {
+  margin: 0;
+  color: var(--danger-text);
+}
+
+/* Isian variabel di menu dan nilai bawaannya di form: nama di kiri, isian di kanan. */
+.snippet-open fieldset,
+.snippet-defaults {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 10px;
+  border: max(1px, var(--border-width)) solid var(--border);
+  border-radius: var(--radius);
+}
+
+.snippet-open fieldset label,
+.snippet-defaults label {
+  display: grid;
+  grid-template-columns: minmax(80px, auto) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.snippet-open code,
+.snippet-defaults code,
+textarea.field.code {
+  font-family: var(--mono);
+}
+
+.snippet-open .form-actions {
+  margin-top: 0;
+}
+
+/* Kotak centang dengan teksnya di sebelah kanan. */
+label.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+label.check input {
+  accent-color: var(--accent);
+}
+
+.export-options {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0 14px;
+}
+
+/* Baris Kelola snippet: bintang, judul, perintah, label, lalu tombol urutan. */
+.snippet-row {
+  grid-template-columns: 24px minmax(0, 0.9fr) minmax(0, 1.2fr) auto 52px;
+}
+
+.row-move {
+  display: flex;
+}
+
+@container (width < 480px) {
+  .snippet-row {
+    grid-template-columns: 24px minmax(0, 1fr) auto 52px;
+  }
+}
+
+/*
+ * Wadah semua notifikasi (ToastHost.tsx): pojok kanan bawah area terminal, di atas tombol "Sambung lagi". Tempatnya
+ * sama walaupun wadahnya sedang berada di dalam dialog, karena posisinya dihitung dari window.
+ */
+.toasts {
+  position: fixed;
+  z-index: 20;
+  right: calc(var(--area-right, 0px) + 20px);
+  bottom: calc(var(--area-bottom, 0px) + var(--control-height) + 32px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(340px, calc(var(--area-width, 100vw) - 40px));
+  max-height: calc(100vh - var(--area-bottom, 0px) - var(--control-height) - 80px);
+  overflow-y: auto;
+  color: var(--foreground);
 }
 
 .toast {
@@ -2232,10 +2456,6 @@ main[data-terminal][data-image] {
 
 .toast.failed {
   --tone: var(--danger);
-}
-
-.modal .toast {
-  color: var(--foreground);
 }
 
 .toast > .icon {
@@ -2271,19 +2491,6 @@ main[data-terminal][data-image] {
   height: 3px;
   background: var(--tone);
   transform-origin: left;
-  animation: toast-timer 8s linear forwards;
-}
-
-/* Berhenti selagi dibaca, tombolnya dipakai, atau tertutup dialog. */
-.toast:is(:hover, :focus-within) .toast-timer,
-.app:has(dialog[open]) main .toast-timer {
-  animation-play-state: paused;
-}
-
-@keyframes toast-timer {
-  to {
-    transform: scaleX(0);
-  }
 }
 
 .toast-close {
@@ -2461,7 +2668,7 @@ main[data-terminal][data-image] {
 }
 
 .mode-octal code {
-  font-family: "Cascadia Mono", Consolas, monospace;
+  font-family: var(--mono);
 }
 
 .mode-dialog p {
@@ -2522,7 +2729,7 @@ main[data-terminal][data-image] {
 }
 
 .validation-hooks code {
-  font-family: "Cascadia Mono", Consolas, monospace;
+  font-family: var(--mono);
   font-size: 0.85em;
 }
 
@@ -2643,7 +2850,7 @@ main[data-terminal][data-image] {
 }
 
 .file-path {
-  font-family: "Cascadia Mono", Consolas, monospace;
+  font-family: var(--mono);
   font-size: 0.95em;
 }
 
@@ -2774,7 +2981,7 @@ main[data-terminal][data-image] {
 
 .file-list .file-mode {
   font-variant-ligatures: none;
-  font-family: "Cascadia Mono", Consolas, monospace;
+  font-family: var(--mono);
   font-size: 0.9em;
 }
 
@@ -2911,7 +3118,7 @@ progress::-webkit-progress-value {
   flex: 1;
   overflow-y: auto;
   padding: 0 12px 8px;
-  font-family: "Cascadia Mono", Consolas, monospace;
+  font-family: var(--mono);
   font-size: 0.92em;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -2919,7 +3126,7 @@ progress::-webkit-progress-value {
 }
 
 .log-list time {
-  color: color-mix(in srgb, var(--foreground) 75%, var(--background));
+  color: var(--muted-text);
 }
 
 .log-level {
@@ -3112,6 +3319,12 @@ progress::-webkit-progress-value {
   color: color-mix(in srgb, var(--foreground) 70%, transparent);
 }
 
+.shortcut-search {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 8px 0 4px;
+}
+
 /* Shortcut: lihat ShortcutRecorder.tsx. */
 /* Lebarnya tetap, supaya pesan bentrok membungkus di sini dan tidak menyempitkan judul barisnya. */
 .shortcut-recorder {
@@ -3132,9 +3345,15 @@ progress::-webkit-progress-value {
   color: var(--accent);
 }
 
+/* Nonaktif: kombinasinya tetap terlihat, tetapi jelas tidak berlaku. */
+.shortcut-key[data-disabled]:not([data-recording]) kbd {
+  text-decoration: line-through;
+  color: var(--muted-text);
+}
+
 .shortcut-key kbd {
   font: inherit;
-  font-family: "Cascadia Mono", Consolas, monospace;
+  font-family: var(--mono);
   font-size: 0.95em;
 }
 

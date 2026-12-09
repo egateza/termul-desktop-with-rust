@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { useMessages } from "./i18n";
 import { Icon, type IconName } from "./icons";
 import type { SessionNotice } from "./ipc";
@@ -9,6 +9,8 @@ interface ToastProps {
   failed: boolean;
   /** Hilang sendiri saat progress bar habis. */
   expires: boolean;
+  /** Lama sebelum hilang, dalam ms. Bawaannya `TOAST_MS`. */
+  duration?: number;
   /** Bawaannya mengikuti `failed`. */
   icon?: IconName;
   onDismiss: () => void;
@@ -19,10 +21,65 @@ interface ToastProps {
 // Fokus tetap di terminal, supaya Enter masih menyambung lagi.
 const keepFocus = (event: { preventDefault: () => void }) => event.preventDefault();
 
-export function Toast({ title, message, failed, expires, icon, onDismiss, children }: ToastProps) {
+/** Lama notifikasi yang hilang sendiri, dalam ms. */
+const TOAST_MS = 8000;
+/** Kegagalan koneksi dibiarkan lebih lama, supaya kegagalan di tab belakang tidak terlewat. */
+const FAILURE_MS = 30_000;
+
+/**
+ * Progress bar sekaligus timer notifikasi. Memakai Web Animations, bukan animasi CSS: animasi CSS mulai lagi dari awal
+ * setiap kali elemennya dipindah, padahal wadah notifikasi dipindah ke dialog yang sedang terbuka (lihat `ToastHost`).
+ * Berhenti selagi notifikasinya ditunjuk mouse atau tombolnya difokus.
+ */
+function useTimer(expires: boolean, duration: number, onDismiss: () => void) {
+  const bar = useRef<HTMLDivElement>(null);
+  const timer = useRef<Animation | null>(null);
+  const dismiss = useRef(onDismiss);
+  dismiss.current = onDismiss;
+
+  useEffect(() => {
+    if (!expires || !bar.current) {
+      return;
+    }
+    const animation = bar.current.animate([{ transform: "scaleX(1)" }, { transform: "scaleX(0)" }], {
+      duration,
+      fill: "forwards",
+    });
+    animation.onfinish = () => dismiss.current();
+    timer.current = animation;
+    return () => {
+      animation.cancel();
+      timer.current = null;
+    };
+  }, [expires, duration]);
+
+  const hold = (held: boolean) => {
+    const animation = timer.current;
+    if (animation?.playState === "finished") {
+      return;
+    }
+    if (held) {
+      animation?.pause();
+    } else {
+      animation?.play();
+    }
+  };
+  return { bar, hold };
+}
+
+export function Toast(props: ToastProps) {
+  const { title, message, failed, expires, duration = TOAST_MS, icon, onDismiss, children } = props;
   const t = useMessages();
+  const { bar, hold } = useTimer(expires, duration, onDismiss);
   return (
-    <div className={failed ? "toast failed" : "toast"} role={failed ? "alert" : "status"}>
+    <div
+      className={failed ? "toast failed" : "toast"}
+      role={failed ? "alert" : "status"}
+      onMouseEnter={() => hold(true)}
+      onMouseLeave={(event) => hold(event.currentTarget.contains(document.activeElement))}
+      onFocus={() => hold(true)}
+      onBlur={(event) => hold(event.currentTarget.contains(event.relatedTarget) || event.currentTarget.matches(":hover"))}
+    >
       <Icon name={icon ?? (failed ? "error" : "info")} />
       {title && <strong>{title}</strong>}
       <p>{message}</p>
@@ -36,8 +93,7 @@ export function Toast({ title, message, failed, expires, icon, onDismiss, childr
         <Icon name="close" size={14} />
       </button>
       {children && <div className="toast-actions">{children}</div>}
-      {/* Animasinya sekaligus timer: lama dan jedanya diatur di styles.css. */}
-      {expires && <div className="toast-timer" aria-hidden="true" onAnimationEnd={onDismiss} />}
+      {expires && <div ref={bar} className="toast-timer" aria-hidden="true" />}
     </div>
   );
 }
@@ -51,7 +107,10 @@ interface SessionToastProps {
   onDismiss: () => void;
 }
 
-/** Kegagalan di tab belakang dan peringatan keamanan tidak hilang sendiri, supaya tidak terlewat. */
+/**
+ * Kegagalan koneksi bertahan 30 detik, di tab mana pun: kalau lamanya bergantung pada tab yang sedang dibuka, timer-nya
+ * mulai lagi setiap pindah tab. Peringatan keamanan, misalnya host key berubah, tidak hilang sendiri.
+ */
 export function SessionToast(props: SessionToastProps) {
   const { hostName, notice, onShowTab, onShowLog, onDismiss } = props;
   const t = useMessages();
@@ -62,7 +121,8 @@ export function SessionToast(props: SessionToastProps) {
       message={notice.message}
       failed={failed}
       icon={notice.severity === "security" ? "warning" : undefined}
-      expires={!failed || (notice.severity === "error" && !onShowTab)}
+      expires={notice.severity !== "security"}
+      duration={failed ? FAILURE_MS : TOAST_MS}
       onDismiss={onDismiss}
     >
       {(failed || onShowTab) && (

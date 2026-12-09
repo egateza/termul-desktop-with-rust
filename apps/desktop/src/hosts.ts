@@ -1,4 +1,5 @@
 import type { Host, HostGroup, HostList } from "./ipc";
+import { matchesWords } from "./search";
 
 /** Yang dipilih di kolom kiri pengelola host. */
 export type View = { kind: "all" | "favorites" | "recent" } | { kind: "group"; name: string };
@@ -9,11 +10,7 @@ export function address({ username, host, port }: Host): string {
 
 /** Semua kata harus ada di nama, alamat, username, grup, atau catatan. */
 export function matches(host: Host, query: string): boolean {
-  const text = [host.name, address(host), host.group, host.notes ?? ""].join("\n").toLowerCase();
-  return query
-    .toLowerCase()
-    .split(/\s+/)
-    .every((word) => text.includes(word));
+  return matchesWords([host.name, address(host), host.group, host.notes ?? ""], query);
 }
 
 /** Hanya grup yang masih berisi host. */

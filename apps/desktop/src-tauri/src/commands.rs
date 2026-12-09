@@ -2,13 +2,14 @@
 //!
 //! Command baru didaftarkan di tiga tempat: `generate_handler!`, `build.rs`, dan `capabilities/main.json`.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::State;
 use termul_core::AppPaths;
 use termul_core::config::{ConfigStore, Settings, font_name};
-use termul_platform::fonts;
+use termul_platform::{fonts, sound};
 
 use crate::updates::RunningVersion;
 
@@ -75,4 +76,50 @@ pub fn font_list() -> Result<Vec<Font>, String> {
             monospace: font.monospace,
         })
         .collect())
+}
+
+/// Bell berasal dari output server, yang tidak tepercaya: `yes $''` bisa mengirim ribuan per detik. Bunyinya dibatasi
+/// supaya tidak membanjiri suara sistem.
+#[derive(Default)]
+pub struct BellLimit {
+    last: Mutex<Option<Instant>>,
+}
+
+impl BellLimit {
+    const GAP: Duration = Duration::from_millis(150);
+
+    /// `true` kalau bell sebelumnya sudah lewat [`Self::GAP`], lalu `now` dicatat sebagai bell terakhir.
+    fn allow(&self, now: Instant) -> bool {
+        let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
+        if last.is_some_and(|previous| now.saturating_duration_since(previous) < Self::GAP) {
+            return false;
+        }
+        *last = Some(now);
+        true
+    }
+}
+
+/// Bunyi sistem untuk bell terminal. UI hanya memanggilnya kalau "Suara bell" aktif.
+#[tauri::command]
+pub fn terminal_bell(limit: State<'_, BellLimit>) {
+    if limit.allow(Instant::now()) {
+        sound::beep();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bell_yang_beruntun_hanya_berbunyi_sekali_per_jeda() {
+        let limit = BellLimit::default();
+        let start = Instant::now();
+
+        assert!(limit.allow(start));
+        assert!(!limit.allow(start + Duration::from_millis(10)));
+        assert!(!limit.allow(start + Duration::from_millis(149)));
+        assert!(limit.allow(start + Duration::from_millis(150)));
+        assert!(!limit.allow(start + Duration::from_millis(200)));
+    }
 }

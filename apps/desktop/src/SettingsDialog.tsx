@@ -27,9 +27,10 @@ import {
 } from "./ipc";
 import { KnownHostsDialog } from "./KnownHostsDialog";
 import { NumberField } from "./NumberField";
+import { matchesWords } from "./search";
 import { ShortcutRecorder } from "./ShortcutRecorder";
 import { useShortcut } from "./ShortcutsContext";
-import { GLOBAL_ACTIONS, resolveShortcuts, TERMINAL_ACTIONS } from "./shortcuts";
+import { GLOBAL_ACTIONS, resolveShortcuts, TERMINAL_ACTIONS, withDisabled } from "./shortcuts";
 import { cssFont, terminalFontFamily, themeFont } from "./theme";
 import type { Updates } from "./useUpdates";
 
@@ -67,12 +68,12 @@ interface Props {
   onSettings: (change: Partial<Settings>) => void;
   vault: VaultStatus | null;
   onRemember: (remember: boolean) => void;
+  onLock: () => void;
+  onUnlock: () => void;
   updates: Updates;
   onShowUpdate: () => void;
   onWhatsNew: () => void;
   onError: (reason: unknown) => void;
-  /** Digambar di dalam dialog, karena semua yang di luar dialog modal tertutup dan tidak bisa diklik. */
-  toasts: ReactNode;
   onClose: () => void;
 }
 
@@ -110,6 +111,7 @@ export function SettingsDialog(props: Props) {
   const heading = useId();
   const settingsKey = useShortcut("openSettings");
   const [section, setSection] = useState<SectionId>("appearance");
+  const [shortcutQuery, setShortcutQuery] = useState("");
   const [knownHostsOpen, setKnownHostsOpen] = useState(false);
   const [fonts, setFonts] = useState<Font[] | null>(null);
   const [editors, setEditors] = useState<EditorList | null>(null);
@@ -363,11 +365,49 @@ export function SettingsDialog(props: Props) {
           onChange={(scrollback) => onSettings({ scrollback })}
         />
       </Row>
+      <Row title={t.settings.bellSound} hint={t.settings.bellSoundHint}>
+        <input
+          id="bell-sound"
+          type="checkbox"
+          checked={settings.bellSound}
+          onChange={(event) => onSettings({ bellSound: event.target.checked })}
+        />
+      </Row>
+      <Row title={t.settings.bellShake} hint={t.settings.bellShakeHint}>
+        <input
+          id="bell-shake"
+          type="checkbox"
+          checked={settings.bellShake}
+          onChange={(event) => onSettings({ bellShake: event.target.checked })}
+        />
+      </Row>
+      <Row title={t.settings.snippetButton} hint={t.settings.snippetButtonHint}>
+        <input
+          id="snippet-button"
+          type="checkbox"
+          checked={settings.snippetButton}
+          onChange={(event) => onSettings({ snippetButton: event.target.checked })}
+        />
+      </Row>
     </>
   );
 
+  // Dengan "Ingat di PC ini", vault yang terkunci otomatis terbuka lagi sendiri, jadi yang berguna tetap tombol kunci.
+  const opensItself = vault?.remembered && !vault.lockedByUser;
+  const lockable = vault?.unlocked || opensItself;
+  const vaultState = vault?.unlocked ? "unlocked" : opensItself ? "opensItself" : "locked";
+
   const security = (
     <>
+      {vault?.exists && (
+        <Row title={t.settings.vault} hint={t.settings.vaultStates[vaultState]}>
+          <button type="button" id="vault" className="button" onClick={lockable ? props.onLock : props.onUnlock}>
+            {/* Ikon menunjukkan keadaannya sekarang; label menyebut aksinya. */}
+            <Icon name={lockable ? "unlock" : "lock"} />
+            {lockable ? t.settings.lockVault : t.settings.unlockVault}
+          </button>
+        </Row>
+      )}
       {vault?.canRemember && (
         <Row title={t.settings.remember} hint={vault.exists ? t.settings.rememberHint : t.settings.noVault}>
           <input
@@ -520,14 +560,34 @@ export function SettingsDialog(props: Props) {
     </>
   );
 
+  // Termasuk yang dinonaktifkan: kombinasinya tetap ditampilkan, dan tidak boleh dipakai aksi lain supaya tidak bentrok
+  // saat diaktifkan lagi.
   const bindings = resolveShortcuts(settings.shortcuts);
+  // Cari di nama aksi dan kombinasinya, jadi "ctrl k" juga menemukan shortcut yang memakai Ctrl+K.
   const shortcutGroups = [
     { title: t.shortcuts.global, actions: GLOBAL_ACTIONS },
     { title: t.shortcuts.terminal, actions: TERMINAL_ACTIONS },
-  ];
+  ]
+    .map(({ title, actions }) => ({
+      title,
+      actions: actions.filter((action) =>
+        matchesWords([t.shortcuts.actions[action], bindings[action]], shortcutQuery.trim()),
+      ),
+    }))
+    .filter(({ actions }) => actions.length > 0);
   const shortcuts = (
     <>
       <p className="muted settings-intro">{t.shortcuts.hint}</p>
+      <input
+        className="field shortcut-search"
+        type="search"
+        placeholder={t.shortcuts.search}
+        aria-label={t.shortcuts.search}
+        spellCheck={false}
+        value={shortcutQuery}
+        onChange={(event) => setShortcutQuery(event.target.value)}
+      />
+      {shortcutGroups.length === 0 && <p className="muted">{t.shortcuts.noMatch}</p>}
       {shortcutGroups.map(({ title, actions }) => (
         <div key={title} className="settings-group">
           <h3>{title}</h3>
@@ -538,7 +598,11 @@ export function SettingsDialog(props: Props) {
                 label={t.shortcuts.actions[action]}
                 bindings={bindings}
                 custom={settings.shortcuts}
+                disabled={settings.disabledShortcuts.includes(action)}
                 onChange={(shortcuts) => onSettings({ shortcuts })}
+                onDisabled={(off) =>
+                  onSettings({ disabledShortcuts: withDisabled(settings.disabledShortcuts, action, off) })
+                }
               />
             </Row>
           ))}
@@ -593,7 +657,6 @@ export function SettingsDialog(props: Props) {
           <p className="muted settings-saved">{t.settings.saved}</p>
         </section>
       </div>
-      <div className="toasts">{props.toasts}</div>
       {knownHostsOpen && <KnownHostsDialog host={null} onClose={() => setKnownHostsOpen(false)} />}
       {editorsOpen && <EditorsDialog onSaved={setEditors} onClose={() => setEditorsOpen(false)} />}
     </dialog>

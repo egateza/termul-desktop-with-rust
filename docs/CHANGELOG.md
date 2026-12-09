@@ -4,6 +4,69 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
 ## 2026-12-09
 
+- **Konfirmasi sebelum menutup tab atau TermUL, seperti versi Java** (permintaan user). Tab hanya ditanyakan kalau
+  sesinya masih tersambung, masih ada transfer file, atau ini tab terakhir host yang file-nya sedang diedit; pesannya
+  menyebut transfer yang dibatalkan dan edit yang ikut ditutup. TermUL selalu ditanyakan, dengan daftar sesi, transfer,
+  dan edit yang masih aktif kalau ada. Tombol tutup, Alt+F4, dan taskbar semuanya ditahan Rust (`CloseRequested`) lalu
+  ditanyakan UI, yang menutup lewat aksi window baru `quit`. Kalau UI belum siap, window langsung tertutup supaya tidak
+  tertahan. Update yang dipasang dari aplikasi tidak ikut ditanyakan, karena sudah dikonfirmasi di dialog update.
+  `EditRow` kini membawa id host-nya, supaya UI tahu edit mana yang ikut ditutup bersama tab.
+- **Bell terminal seperti versi Java** (permintaan user). Saat server mengirim bell (BEL), misalnya Tab tanpa hasil di
+  shell, TermUL membunyikan suara sistem Windows (`MessageBeep(MB_OK)`, sama dengan `Toolkit.beep()` di Java) dan
+  menggetarkan isi window. Getarannya memakai rumus `ShakeEffect` versi Java (26 langkah × 16 ms, 14 px, sinus yang
+  meredam), dan bell yang datang selagi masih bergetar memulai getarannya dari awal. Keduanya bisa dimatikan di
+  Pengaturan > Terminal (`bellSound`, `bellShake`; aktif di config lama, seperti versi Java). Bell berasal dari output
+  server yang tidak tepercaya, jadi bunyinya dibatasi paling sering sekali per 150 ms. Batas ini dipegang Rust
+  (`BellLimit`), dan UI juga tidak memanggilnya lebih sering supaya IPC tidak kebanjiran. Di OS selain Windows, bell
+  belum berbunyi.
+- **Pencarian di Pengaturan > Shortcut** (permintaan user). Mencari di nama aksi dan kombinasi tombolnya, jadi
+  "ctrl k" juga menemukan shortcut yang memakai Ctrl+K. Kelompok yang kosong disembunyikan. Pencocokan per kata dari
+  pencarian host dan host key kini satu fungsi bersama, `matchesWords` di `search.ts`, yang juga dipakai di sini.
+- **Sakelar aktif/nonaktif di setiap shortcut** (permintaan user). Shortcut yang dinonaktifkan tidak dijalankan, tetapi
+  kombinasinya tetap tersimpan dan tampil dicoret, sehingga saat diaktifkan lagi kembali seperti semula. Ini berbeda
+  dengan Backspace saat merekam, yang menghapus kombinasinya. Daftarnya disimpan di pengaturan baru `disabledShortcuts`
+  (dirapikan Rust: hanya nama aksi yang sah, urut, tanpa duplikat). Selama nonaktif, kombinasinya tetap tidak bisa
+  dipakai aksi lain, supaya tidak bentrok saat diaktifkan lagi. Ikonnya `enable` dan `disable`, disalin dari prototyper
+  `termul-icon-pack` ke Termul Line dan Termul Flat.
+- **Pengaturan yang dimuat dilengkapi nilai bawaan** (ditemukan saat menambah `disabledShortcuts`). Selama `tauri dev`
+  memakai binary Rust lama, field baru tidak dikirim, dan Pengaturan gagal dibuka karena membaca field itu. Sekarang
+  field yang hilang diisi bawaan (`withDefaults` di `useSettings.ts`).
+- **Warna teks redup menjadi variabel `--muted-text`.** Nilai `color-mix(...)` yang sama sebelumnya ditulis di tujuh
+  tempat di `styles.css`.
+- **Notifikasi koneksi gagal hilang sendiri setelah 30 detik** (permintaan user). Sebelumnya kegagalan di tab belakang
+  tidak pernah hilang sendiri, sehingga banyak tab ke host yang sama memenuhi layar. Lamanya sama di tab mana pun, supaya
+  timer tidak mulai lagi setiap pindah tab. Notifikasi lain tetap 8 detik, dan peringatan keamanan (misalnya host key
+  berubah) tetap tidak hilang sendiri.
+- **Ikon SFTP dan FTP disalin ulang dari prototyper `termul-icon-pack`.** SFTP kini folder dengan gembok; FTP adalah
+  folder tanpa gembok (bentuk SFTP yang lama). FTP belum didaftarkan di `ICON_NAMES`, karena FTP masih di Backlog.
+- **Notifikasi selalu di depan dan di tempat yang sama** (permintaan user). Dulu setiap dialog (Kelola host, Pengaturan,
+  Kelola snippet) punya wadah notifikasinya sendiri, di posisi berbeda. Notifikasi dibuat ulang setiap pindah antara
+  dialog dan workspace, sehingga timer-nya mulai lagi dari awal; dengan Kelola snippet terbuka, notifikasi bahkan tampil
+  dua kali. Sekarang ada satu wadah (`ToastHost`) di pojok kanan bawah area terminal. Selama ada dialog terbuka,
+  wadahnya dipindah ke dialog paling atas, karena yang di luar dialog modal tidak bisa diklik, termasuk popover (sudah
+  dicoba). Isinya dirender lewat portal, jadi tidak dibuat ulang. Timer-nya kini memakai Web Animations, karena animasi
+  CSS mulai dari awal setiap elemennya dipindah. Timer tetap berhenti selagi notifikasi ditunjuk mouse atau difokus.
+  Akibatnya, di dalam dialog notifikasi bisa menutupi tombol di pojok kanan bawah sampai hilang atau ditutup.
+  Aturan warna pesan error di dialog (`.modal [role="alert"]`) kini tidak mengenai notifikasi, yang juga
+  `role="alert"`; sebelumnya seluruh teks notifikasi gagal ikut merah selama berada di dalam dialog.
+- **Tombol kunci vault pindah ke Pengaturan > Keamanan** (permintaan user). Di panel kiri tombol itu jarang dipakai dan
+  menyesakkan baris tombol bawah, yang kini juga memuat Snippet. Di Pengaturan, barisnya juga menyebut keadaan vault
+  sekarang: terbuka, terbuka sendiri karena diingat di PC ini, atau terkunci.
+- **Dialog pilihan impor tidak lagi menutup dialog yang membukanya** (ditemukan saat membuat snippet). React meneruskan
+  event `close` dari dialog pilihan sumber impor ke dialog induknya, sehingga memilih sumber di Kelola host ikut menutup
+  Kelola host. Sekarang event-nya dihentikan, seperti di dialog editor dan host key.
+- **Komponen impor, ekspor, dan kelola grup dipakai ulang untuk snippet.** `ImportButton` dan `ExportDialog` menerima
+  teks dan fungsi IPC-nya dari pemanggil, dan isi `GroupDialog` dipindah ke `NameListDialog`, yang juga dipakai Kelola
+  kategori snippet. `ConfirmDialog` bisa menampilkan perintah di bawah isinya. Font mono yang ditulis ulang di 13
+  tempat di CSS menjadi variabel `--mono`.
+- **Seleksi teks terminal seperti TermUL Java** (permintaan user), ditiru dari `ZoomableTermWidget` dan
+  `ShiftClickSelectionTest` di versi Java:
+  - Klik dengan mouse yang bergeser sedikit tidak lagi memblok satu karakter. Gerakan yang belum keluar dari sel tempat
+    klik dimulai diabaikan; begitu pindah sel, seleksi dibuat dari titik klik seperti biasa. Tidak berlaku saat program
+    di server memakai mouse (htop, mc).
+  - Double-click memilih satu kata: huruf, angka, dan `_`. Pada `dashboard.pelangi.co.id-le-ssl.conf` hanya kata yang
+    diklik yang terpilih, bukan seluruh nama file. Drag sesudahnya memperluas per kata. Shift+klik memperluas seleksi;
+    xterm.js sudah melakukannya.
 - **Folder terlarang di panel PC juga dikenali untuk path yang belum ada** (ditemukan CI). Path file baru, misalnya
   tujuan unduhan, tidak di-resolve kalau belum ada. Akibatnya path yang ditulis lewat nama pendek Windows (`RUNNER~1`)
   atau symlink tidak dikenali sebagai bagian folder terlarang. Sekarang bagian path yang sudah ada di-resolve dulu, lalu

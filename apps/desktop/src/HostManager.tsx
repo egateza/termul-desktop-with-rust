@@ -1,7 +1,6 @@
 import {
   type KeyboardEvent,
   type MouseEvent,
-  type ReactNode,
   useCallback,
   useEffect,
   useRef,
@@ -28,7 +27,16 @@ import { Icon, type IconName } from "./icons";
 import { ExportDialog } from "./ExportDialog";
 import { ImportButton, type ImportSource } from "./ImportButton";
 import { useShortcut } from "./ShortcutsContext";
-import type { Host, HostChange, HostInput, HostList, SaveResult } from "./ipc";
+import {
+  exportHosts,
+  exportPreview,
+  type Host,
+  type HostChange,
+  type HostInput,
+  type HostList,
+  javaFound,
+  type SaveResult,
+} from "./ipc";
 
 /** `host` null = host baru, dengan `group` sebagai grup awalnya. */
 export interface FormTarget {
@@ -48,7 +56,6 @@ interface Props {
   onImport: (source: ImportSource) => Promise<string | null>;
   onNotify: (text: string, options?: { failed?: boolean }) => void;
   /** Digambar di dalam dialog, karena semua yang di luar dialog modal tertutup dan tidak bisa diklik. */
-  toasts: ReactNode;
   onClose: () => void;
 }
 
@@ -405,6 +412,8 @@ export function HostManager(props: Props) {
           />
           <span className="muted">{t.manager.count(shown.length, all.length)}</span>
           <ImportButton
+            texts={t.import}
+            javaFound={javaFound}
             onError={fail}
             onImport={(source) => {
               props.onImport(source).then((text) => text && onNotify(text), fail);
@@ -533,7 +542,6 @@ export function HostManager(props: Props) {
         <footer>
           <span className="muted">{t.manager.hint}</span>
         </footer>
-        <div className="toasts">{props.toasts}</div>
       </dialog>
 
       {managingGroups && (
@@ -564,6 +572,9 @@ export function HostManager(props: Props) {
       )}
       {exporting && (
         <ExportDialog
+          texts={t.export}
+          preview={exportPreview}
+          save={(ids) => exportHosts(ids).then((result) => result?.path ?? null)}
           all={all}
           shown={shown}
           picked={selected}

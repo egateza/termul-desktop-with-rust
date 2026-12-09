@@ -11,12 +11,13 @@ export const GLOBAL_ACTIONS = [
   "openSettings",
   "toggleFiles",
   "openEdits",
+  "openSnippets",
   "fontBigger",
   "fontSmaller",
   "fontReset",
 ] as const;
 /** Berlaku saat terminal difokus. */
-export const TERMINAL_ACTIONS = ["injectSudo", "injectRoot", "terminalSearch", "copy"] as const;
+export const TERMINAL_ACTIONS = ["injectSudo", "injectRoot", "terminalSearch", "snippetMenu", "copy"] as const;
 export const ACTIONS = [...GLOBAL_ACTIONS, ...TERMINAL_ACTIONS] as const;
 
 export type GlobalAction = (typeof GLOBAL_ACTIONS)[number];
@@ -28,12 +29,14 @@ export const DEFAULT_SHORTCUTS: Record<Action, string> = {
   openSettings: "Ctrl+,",
   toggleFiles: "Ctrl+Shift+F",
   openEdits: "Ctrl+Shift+E",
+  openSnippets: "Ctrl+Shift+S",
   fontBigger: "Ctrl+=",
   fontSmaller: "Ctrl+-",
   fontReset: "Ctrl+0",
   injectSudo: "Ctrl+Shift+P",
   injectRoot: "Ctrl+Shift+R",
   terminalSearch: "Ctrl+F",
+  snippetMenu: "Ctrl+Shift+Space",
   copy: "Ctrl+Shift+C",
 };
 
@@ -99,16 +102,28 @@ export function comboOf(event: KeyLike): string | null {
   return parts.filter(Boolean).join("+");
 }
 
-/** Shortcut yang berlaku: bawaan, ditimpa pilihan user. String kosong berarti dimatikan. */
-export function resolveShortcuts(custom: Readonly<Record<string, string>>): Record<Action, string> {
+/**
+ * Shortcut tiap aksi: bawaan, ditimpa pilihan user. String kosong berarti tidak ada. Aksi di `disabled` ikut kosong,
+ * jadi berikan `disabled` untuk shortcut yang dijalankan, dan jangan berikan untuk menampilkan kombinasinya.
+ */
+export function resolveShortcuts(
+  custom: Readonly<Record<string, string>>,
+  disabled: readonly string[] = [],
+): Record<Action, string> {
   const resolved = { ...DEFAULT_SHORTCUTS };
   for (const action of ACTIONS) {
-    const chosen = custom[action];
+    const chosen = disabled.includes(action) ? "" : custom[action];
     if (chosen !== undefined) {
       resolved[action] = chosen;
     }
   }
   return resolved;
+}
+
+/** Daftar aksi yang dinonaktifkan setelah `action` diaktifkan atau dinonaktifkan. Kombinasinya tidak berubah. */
+export function withDisabled(disabled: readonly string[], action: Action, off: boolean): string[] {
+  const others = disabled.filter((name) => name !== action);
+  return off ? [...others, action] : others;
 }
 
 /** Aksi untuk kombinasi ini, kalau ada. */

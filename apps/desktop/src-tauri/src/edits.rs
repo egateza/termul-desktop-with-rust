@@ -75,6 +75,8 @@ enum Status {
 #[serde(rename_all = "camelCase")]
 pub struct EditRow {
     id: u32,
+    /// Profil host-nya, supaya UI tahu edit mana yang ikut ditutup bersama tab terakhir host itu.
+    host: Uuid,
     address: String,
     path: String,
     status: Status,
@@ -130,6 +132,7 @@ impl Edit {
             id,
             row: StdMutex::new(EditRow {
                 id,
+                host: record.host,
                 address: record.address.clone(),
                 path: record.remote.clone(),
                 status: if message.is_some() {

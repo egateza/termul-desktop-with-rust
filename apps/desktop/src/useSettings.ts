@@ -18,6 +18,11 @@ const DEFAULTS: Settings = {
   icons: "line",
   collapsedGroups: [],
   shortcuts: {},
+  disabledShortcuts: [],
+  snippetButton: true,
+  snippetCorner: "top-right",
+  bellSound: true,
+  bellShake: true,
   terminalImage: "none",
   terminalImagePath: "",
   terminalImageVisibility: 40,
@@ -30,6 +35,14 @@ const DEFAULTS: Settings = {
   tabStyle: "theme",
 };
 
+/**
+ * Field yang tidak dikirim Rust diisi bawaan. Ini terjadi kalau frontend lebih baru dari binary-nya, misalnya selama
+ * `tauri dev` sebelum Rust di-build ulang. Tanpa ini, komponen yang membaca field baru langsung gagal.
+ */
+export function withDefaults(loaded: Partial<Settings>): Settings {
+  return { ...DEFAULTS, ...loaded };
+}
+
 export function useSettings(report: (reason: unknown) => void) {
   const [settings, setSettings] = useState(DEFAULTS);
   /** Yang sudah ada di disk. Rust membaca beberapa pengaturan dari sana, misalnya lokasi gambar latar. */
@@ -40,8 +53,9 @@ export function useSettings(report: (reason: unknown) => void) {
   useEffect(() => {
     loadSettings()
       .then((loaded) => {
-        setSettings(loaded);
-        setSaved(loaded);
+        const complete = withDefaults(loaded);
+        setSettings(complete);
+        setSaved(complete);
       }, report)
       .finally(() => setReady(true));
   }, [report]);
@@ -64,7 +78,7 @@ export function useSettings(report: (reason: unknown) => void) {
       const next = { ...settings, ...update };
       setSettings(next);
       clearTimeout(timer.current);
-      timer.current = setTimeout(() => saveSettings(next).then(setSaved, report), SAVE_DELAY);
+      timer.current = setTimeout(() => saveSettings(next).then((stored) => setSaved(withDefaults(stored)), report), SAVE_DELAY);
     },
     [settings, report],
   );

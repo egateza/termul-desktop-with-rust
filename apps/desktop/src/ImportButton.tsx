@@ -1,13 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { closeOnEscape } from "./dialogs";
-import { useMessages } from "./i18n";
+import { type Messages, useMessages } from "./i18n";
 import { Icon, type IconName } from "./icons";
-import { javaFound } from "./ipc";
 
-/** `java` = semua data versi Java, `file` = hanya daftar host dari file profil. */
+/** `java` = data versi Java di PC ini, `file` = file yang dipilih user. */
 export type ImportSource = "file" | "java";
 
+/** Teks tombol dan pilihan sumbernya; untuk host `t.import`, untuk snippet `t.snippets.import`. */
+export type ImportTexts = Pick<Messages["import"], "button" | "tip" | "title" | "javaFound" | "options">;
+
 interface Props {
+  texts: ImportTexts;
+  /** Data versi Java yang bisa diimpor ada di PC ini. */
+  javaFound: () => Promise<boolean>;
   onImport: (source: ImportSource) => void;
   onError: (reason: unknown) => void;
 }
@@ -16,8 +21,7 @@ interface Props {
  * Satu tombol Impor. Data versi Java dicari saat tombol diklik, supaya hasilnya selalu sesuai isi PC saat itu. Kalau
  * ada, user memilih sumbernya; kalau tidak, pemilih file profil langsung dibuka.
  */
-export function ImportButton({ onImport, onError }: Props) {
-  const t = useMessages().import;
+export function ImportButton({ texts: t, javaFound, onImport, onError }: Props) {
   const [choosing, setChoosing] = useState(false);
   const [checking, setChecking] = useState(false);
 
@@ -42,6 +46,7 @@ export function ImportButton({ onImport, onError }: Props) {
       </button>
       {choosing && (
         <ImportChoice
+          texts={t}
           onAnswer={(source) => {
             setChoosing(false);
             if (source) {
@@ -59,7 +64,13 @@ const OPTIONS: { source: ImportSource; icon: IconName }[] = [
   { source: "file", icon: "file-text" },
 ];
 
-function ImportChoice({ onAnswer }: { onAnswer: (source: ImportSource | null) => void }) {
+function ImportChoice({
+  texts,
+  onAnswer,
+}: {
+  texts: ImportTexts;
+  onAnswer: (source: ImportSource | null) => void;
+}) {
   const t = useMessages();
   const dialog = useRef<HTMLDialogElement>(null);
   const chosen = useRef<ImportSource | null>(null);
@@ -78,10 +89,14 @@ function ImportChoice({ onAnswer }: { onAnswer: (source: ImportSource | null) =>
       className="modal import-choice"
       aria-labelledby="import-choice-title"
       {...closeOnEscape(() => dialog.current?.close())}
-      onClose={() => onAnswer(chosen.current)}
+      onClose={(event) => {
+        // React meneruskan close ke dialog induknya, misalnya Kelola host, yang lalu ikut tertutup.
+        event.stopPropagation();
+        onAnswer(chosen.current);
+      }}
     >
-      <h1 id="import-choice-title">{t.import.title}</h1>
-      <p className="muted">{t.import.javaFound}</p>
+      <h1 id="import-choice-title">{texts.title}</h1>
+      <p className="muted">{texts.javaFound}</p>
       <div className="import-options">
         {OPTIONS.map(({ source, icon }, index) => (
           <button
@@ -94,8 +109,8 @@ function ImportChoice({ onAnswer }: { onAnswer: (source: ImportSource | null) =>
           >
             <Icon name={icon} size={24} />
             <span>
-              <strong>{t.import.options[source].title}</strong>
-              <small>{t.import.options[source].detail}</small>
+              <strong>{texts.options[source].title}</strong>
+              <small>{texts.options[source].detail}</small>
             </span>
           </button>
         ))}

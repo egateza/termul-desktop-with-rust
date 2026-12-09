@@ -10,14 +10,18 @@ interface Props {
   bindings: Readonly<Record<Action, string>>;
   /** Pilihan user yang tersimpan. */
   custom: Readonly<Record<string, string>>;
+  /** Dinonaktifkan: kombinasinya tetap tampil dan tersimpan, tetapi tidak dijalankan. */
+  disabled: boolean;
   onChange: (custom: Record<string, string>) => void;
+  onDisabled: (disabled: boolean) => void;
 }
 
 /**
  * Tombol yang merekam kombinasi baru: klik, lalu tekan kombinasinya. Esc membatalkan, dan Backspace atau Delete
- * mematikan shortcut ini. Kombinasi yang bentrok ditolak dengan alasannya.
+ * menghapus kombinasinya. Kombinasi yang bentrok ditolak dengan alasannya. Sakelar di ujung menonaktifkan shortcut
+ * tanpa menghapus kombinasinya.
  */
-export function ShortcutRecorder({ action, label, bindings, custom, onChange }: Props) {
+export function ShortcutRecorder({ action, label, bindings, custom, disabled, onChange, onDisabled }: Props) {
   const t = useMessages().shortcuts;
   const [recording, setRecording] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -75,6 +79,7 @@ export function ShortcutRecorder({ action, label, bindings, custom, onChange }: 
         className="button shortcut-key"
         data-action={action}
         data-recording={recording || undefined}
+        data-disabled={disabled || undefined}
         aria-label={t.change(label)}
         onClick={(event) => {
           // Klik pada judul baris diteruskan <label> ke tombol ini tanpa memindahkan fokus, padahal tombolnya harus
@@ -102,6 +107,18 @@ export function ShortcutRecorder({ action, label, bindings, custom, onChange }: 
         }}
       >
         <Icon name="refresh" />
+      </button>
+      {/* Ikon menunjukkan keadaannya sekarang, seperti sakelar. */}
+      <button
+        type="button"
+        role="switch"
+        className="button icon-only shortcut-enabled"
+        aria-label={t.enable(label)}
+        aria-checked={!disabled}
+        data-tip={disabled ? t.disabled : t.enabled}
+        onClick={() => onDisabled(!disabled)}
+      >
+        <Icon name={disabled ? "disable" : "enable"} />
       </button>
     </span>
   );

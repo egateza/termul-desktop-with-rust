@@ -314,7 +314,20 @@ Diurutkan dari yang paling mungkin menghalangi pindah. Urutannya ditinjau ulang 
 - [ ] Kunci profil sensitif saat kembali ke tab
 - [ ] Terminal lokal: PowerShell, cmd, Git Bash, WSL
 - [ ] Port forwarding local, remote, dynamic
-- [ ] Split tab dan snippet
+- [ ] Split tab
+- [~] Snippet seperti versi Java (ADR 0016): menu di terminal per favorit dan kategori, dengan pencarian, dibuka dan
+  ditutup dengan `Ctrl+Shift+Space` atau tombol Snippet mengambang. Tombolnya transparan sampai ditunjuk, bisa diseret
+  ke sudut lain, punya menu klik kanan, dan bisa disembunyikan lewat Pengaturan > Terminal. Variabel `${nama}` diingat
+  per host. Kelola snippet (`Ctrl+Shift+S`, juga tombol Snippet di panel kiri) dengan kategori, urutan, cakupan host,
+  impor dari versi Java atau file, dan ekspor. Snippet berbahaya, beberapa baris di shell tanpa bracketed paste, dan
+  yang langsung berjalan di host sensitif dikonfirmasi dulu; teksnya dibuat dan dikirim Rust. Diuji 2026-12-09 lewat
+  aplikasi ke container OpenSSH: impor dari `snippets.json` versi Java palsu, ubah dan simpan, kategori, pratinjau
+  ekspor, variabel terisi dan diingat, `rm -rf` baru terkirim setelah disetujui, dua baris menunggu Enter, snippet host
+  lain tidak tampil. Impor dari salinan `snippets.json` versi Java milik user juga berhasil (5 snippet, 3 kategori),
+  setelah `null` yang ditulis versi Java di `appliesTo` diterima. Tombol mengambang juga diuji ke container: menu dibuka
+  di dekat tombol tanpa menutupinya, seret tersimpan sebagai `snippetCorner`, geseran kecil tetap dianggap klik, klik
+  kedua atau shortcut yang sama menutup menu, dan tombol yang disembunyikan tampil lagi lewat Pengaturan. Menunggu
+  dicoba user
 - [~] Update aplikasi bertanda tangan (ADR 0015). Tombol Perbarui di dialog update mengunduh installer dari rilis,
   memeriksa tanda tangan yang terikat ke nomor versinya, lalu memasangnya dalam mode passive dan membuka TermUL lagi.
   `release.ps1` menandatangani dan mengunggah `.sig` serta `latest.json`. Diuji 2026-12-09 dengan build uji dan server
@@ -348,7 +361,8 @@ Kelola host yang bisa diganti, gambar latar yang ikut berganti saat wallpaper de
 (Otomatis / Hemat daya / Performa tinggi) kalau uji `--force_low_power_gpu` membuktikan bedanya.
 
 Shortcut yang bisa diganti dan gambar latar terminal sudah dikerjakan lebih awal atas permintaan user (lihat
-`CHANGELOG.md`).
+`CHANGELOG.md`). Begitu juga pencarian dan sakelar aktif/nonaktif di daftar shortcut, bell terminal (suara dan layar
+bergetar), serta konfirmasi sebelum menutup tab atau TermUL, yang meniru versi Java.
 
 Catatan agent SSH: pilihan `AGENT` di versi Java saat ini mencoba key default di `~/.ssh` lalu password, bukan agent
 sungguhan. MVP meniru perilaku itu supaya profil lama tetap jalan.

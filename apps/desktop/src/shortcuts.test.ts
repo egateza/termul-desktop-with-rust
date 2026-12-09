@@ -5,6 +5,7 @@ import {
   comboProblem,
   DEFAULT_SHORTCUTS,
   resolveShortcuts,
+  withDisabled,
   withShortcut,
   zoomed,
 } from "./shortcuts";
@@ -33,6 +34,22 @@ test("pilihan user menimpa bawaan, dan string kosong mematikannya", () => {
   expect(actionFor(bindings, "Ctrl+Shift+P")).toBeNull();
   expect(actionFor(bindings, "")).toBeNull();
   expect(actionFor(bindings, "Ctrl+Q")).toBeNull();
+});
+
+test("shortcut yang dinonaktifkan tidak berlaku, tetapi kombinasinya tetap tersimpan", () => {
+  const custom = { copy: "Ctrl+Alt+C" };
+  const disabled = withDisabled([], "copy", true);
+  expect(disabled).toEqual(["copy"]);
+  expect(withDisabled(disabled, "copy", true)).toEqual(["copy"]);
+
+  const active = resolveShortcuts(custom, disabled);
+  expect(active.copy).toBe("");
+  expect(actionFor(active, "Ctrl+Alt+C")).toBeNull();
+  expect(resolveShortcuts(custom).copy).toBe("Ctrl+Alt+C");
+
+  const enabled = withDisabled(disabled, "copy", false);
+  expect(enabled).toEqual([]);
+  expect(actionFor(resolveShortcuts(custom, enabled), "Ctrl+Alt+C")).toBe("copy");
 });
 
 test("kombinasi yang bentrok, dipakai browser, atau tanpa Ctrl/Alt ditolak", () => {

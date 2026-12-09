@@ -48,13 +48,16 @@ export type MaxButtonLook = "normal" | "hover" | "pressed";
 export type WindowUiEvent =
   | { kind: "maximized"; value: boolean }
   | { kind: "maxButton"; value: MaxButtonLook }
-  | { kind: "fileDrag"; value: FileDrag };
+  | { kind: "fileDrag"; value: FileDrag }
+  /** Tombol tutup, Alt+F4, atau taskbar: tanyakan dulu, lalu tutup dengan `windowAction("quit")`. */
+  | { kind: "closeRequested" };
 /** File dari aplikasi lain di atas window, dalam piksel fisik. Path-nya tetap di Rust; `token` mewakilinya. */
 export type FileDrag =
   | { kind: "over"; x: number; y: number }
   | { kind: "dropped"; x: number; y: number; token: number }
   | { kind: "left" };
-export type WindowAction = "minimize" | "toggleMaximize" | "close";
+/** `close` sama dengan tombol tutup dan ditanyakan dulu; `quit` dipakai setelah user setuju. */
+export type WindowAction = "minimize" | "toggleMaximize" | "close" | "quit";
 export type Backdrop = "none" | "blur" | "acrylic" | "mica";
 
 /** Menampilkan window. Hasilnya milidetik sejak proses mulai. */
@@ -622,6 +625,8 @@ export function removeProgramDefault(extension: string): Promise<ProgramDefault[
 
 export interface EditRow {
   id: number;
+  /** Profil host-nya. */
+  host: string;
   address: string;
   path: string;
   status: "editing" | "uploading" | "failed";
@@ -735,6 +740,16 @@ export interface Settings {
   collapsedGroups: string[];
   /** Shortcut yang diganti user, per aksi di `shortcuts.ts`. Kosong = dimatikan. */
   shortcuts: Record<string, string>;
+  /** Aksi yang shortcut-nya dinonaktifkan; kombinasinya tetap di `shortcuts` atau bawaan. */
+  disabledShortcuts: string[];
+  /** Tombol snippet mengambang di atas terminal. */
+  snippetButton: boolean;
+  /** Sudut tombol snippet, sama untuk semua tab. */
+  snippetCorner: SnippetCorner;
+  /** Bunyi sistem saat server mengirim bell. */
+  bellSound: boolean;
+  /** Window bergetar saat server mengirim bell. */
+  bellShake: boolean;
   /** Gambar di belakang teks terminal. */
   terminalImage: TerminalImageKind;
   /** Path file untuk `terminalImage` "file". */
@@ -756,6 +771,9 @@ export interface Settings {
   /** `theme`: gaya dari tema. Lainnya sama dengan gaya tab di versi Java. */
   tabStyle: TabStyle;
 }
+
+export const SNIPPET_CORNERS = ["top-left", "top-right", "bottom-left", "bottom-right"] as const;
+export type SnippetCorner = (typeof SNIPPET_CORNERS)[number];
 
 export const TAB_STYLES = [
   "theme",
@@ -780,6 +798,11 @@ export function loadTerminalImage(): Promise<ArrayBuffer> {
 /** Dialog "Buka file" untuk memilih gambar latar. `null` kalau dibatalkan. */
 export function pickTerminalImage(): Promise<string | null> {
   return invoke("terminal_image_pick");
+}
+
+/** Bunyi sistem untuk bell terminal. Rust membatasi seberapa sering bunyinya. */
+export function terminalBell(): Promise<void> {
+  return invoke("terminal_bell");
 }
 
 export function loadSettings(): Promise<Settings> {
@@ -833,6 +856,8 @@ export interface SessionNotice {
 }
 
 export interface TerminalSession {
+  /** Id tab di Rust. */
+  readonly id: number;
   /** Dipanggil lagi untuk menyambung ulang setelah `ended`. */
   open(
     size: TerminalSize,
@@ -850,6 +875,7 @@ export interface TerminalSession {
 
 export function sshSession(id: number, host: string): TerminalSession {
   return {
+    id,
     open: (size, onOutput, onState) =>
       invoke("ssh_open", {
         id,
@@ -864,4 +890,156 @@ export function sshSession(id: number, host: string): TerminalSession {
     ack: (bytes) => invoke("ssh_ack", { id, bytes }),
     close: () => invoke("ssh_close", { id }),
   };
+}
+
+// --- snippet (src-tauri/src/snippets.rs) ---
+
+export type SnippetScope =
+  | { kind: "all" }
+  | { kind: "group"; path: string }
+  | { kind: "host"; name: string };
+
+/** `marked` = ditandai user, `pattern` = perintahnya cocok dengan pola berbahaya. */
+export type SnippetDanger = { kind: "marked" } | { kind: "pattern"; pattern: string };
+
+export interface SnippetInput {
+  id: string;
+  title: string;
+  /** Baris dipisah `\n`. */
+  command: string;
+  /** Kirim Enter di akhir, jadi snippet langsung berjalan. */
+  enter: boolean;
+  /** Id kategori; kosong berarti tanpa kategori. */
+  category: string;
+  favorite: boolean;
+  dangerous: boolean;
+  scope: SnippetScope;
+  /** Nilai bawaan variabel `${nama}`. */
+  variables: Record<string, string>;
+}
+
+export interface Snippet extends SnippetInput {
+  danger: SnippetDanger | null;
+  variableNames: string[];
+}
+
+export interface SnippetCategory {
+  id: string;
+  name: string;
+}
+
+export interface SnippetList {
+  snippets: Snippet[];
+  categories: SnippetCategory[];
+}
+
+export interface TabSnippet extends Snippet {
+  /** Nilai awal variabel: yang terakhir dipakai di host ini, atau nilai bawaan snippet. */
+  values: Record<string, string>;
+}
+
+export interface TabSnippets {
+  hostName: string;
+  snippets: TabSnippet[];
+  categories: SnippetCategory[];
+}
+
+export type SnippetChange =
+  | { kind: "delete"; id: string }
+  | { kind: "favorite"; id: string; favorite: boolean }
+  | { kind: "move"; id: string; to: number }
+  | { kind: "addCategory"; name: string }
+  | { kind: "renameCategory"; id: string; name: string }
+  | { kind: "moveCategory"; id: string; delta: number }
+  | { kind: "deleteCategory"; id: string };
+
+export interface SnippetConfirm {
+  danger: SnippetDanger | null;
+  /** Baris awal langsung berjalan, karena shell tidak memakai bracketed paste. */
+  runsEarly: boolean;
+  /** Host sensitif, dan snippet ini langsung berjalan. */
+  guarded: boolean;
+  /** Perintah dengan variabel yang sudah diisi. */
+  command: string;
+}
+
+export type SnippetUsed =
+  | ({ kind: "confirm" } & SnippetConfirm)
+  | { kind: "sent" }
+  | { kind: "copied"; text: string };
+
+export interface SnippetImportReport {
+  added: number;
+  existing: number;
+  categoriesAdded: number;
+}
+
+export interface SnippetImported {
+  list: SnippetList;
+  report: SnippetImportReport;
+}
+
+export interface SnippetExportOptions {
+  ids: string[];
+  /** Cakupan host, tanda berbahaya, dan nilai bawaan variabel. */
+  extras: boolean;
+  allCategories: boolean;
+}
+
+export function listSnippets(): Promise<SnippetList> {
+  return invoke("snippet_list");
+}
+
+export function saveSnippet(snippet: SnippetInput): Promise<SnippetList> {
+  return invoke("snippet_save", { snippet });
+}
+
+export function changeSnippets(change: SnippetChange): Promise<SnippetList> {
+  return invoke("snippet_change", { change });
+}
+
+/** Snippet yang berlaku untuk host tab SSH ini. */
+export function snippetsForTab(tab: number): Promise<TabSnippets> {
+  return invoke("snippet_for_tab", { tab });
+}
+
+/** Rust yang membuat dan memeriksa teksnya, lalu mengirimnya langsung ke shell. */
+export function sendSnippet(
+  tab: number,
+  id: string,
+  values: Record<string, string>,
+  bracketedPaste: boolean,
+  confirmed: boolean,
+): Promise<SnippetUsed> {
+  return invoke("snippet_send", { tab, id, values, bracketedPaste, confirmed });
+}
+
+export function copySnippet(
+  id: string,
+  values: Record<string, string>,
+  confirmed: boolean,
+): Promise<SnippetUsed> {
+  return invoke("snippet_copy", { id, values, confirmed });
+}
+
+export function snippetJavaFound(): Promise<boolean> {
+  return invoke("snippet_java_found");
+}
+
+export function importJavaSnippets(): Promise<SnippetImported> {
+  return invoke("snippet_import_java");
+}
+
+/** `null` kalau dialog file dibatalkan. */
+export function importSnippetFile(): Promise<SnippetImported | null> {
+  return invoke("snippet_import_file");
+}
+
+export function snippetExportPreview(options: SnippetExportOptions): Promise<string> {
+  return invoke("snippet_export_preview", { options });
+}
+
+/** Path file yang ditulis, atau `null` kalau dibatalkan. */
+export function exportSnippets(options: SnippetExportOptions): Promise<string | null> {
+  return invoke("snippet_export", { options });
 }

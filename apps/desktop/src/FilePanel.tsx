@@ -114,6 +114,8 @@ interface Props {
   onWidth: (width: number) => void;
   onClose: () => void;
   onNotify: (text: string, options?: { failed?: boolean; keep?: boolean }) => void;
+  /** Jumlah transfer yang masih berjalan, untuk konfirmasi menutup tab atau TermUL. */
+  onTransfers: (tab: number, count: number) => void;
 }
 
 const clampWidth = (value: number) => Math.round(Math.min(WIDTH.max, Math.max(WIDTH.min, value)));
@@ -140,6 +142,8 @@ export function FilePanel(props: Props) {
   /** Id-nya nama file. */
   const [selection, setSelection] = useState(NO_SELECTION);
   const [transfers, setTransfers] = useState<Transfer[]>([]);
+  const { onTransfers } = props;
+  useEffect(() => onTransfers(tab, transfers.length), [tab, transfers.length, onTransfers]);
   const [menu, setMenu] = useState<{
     x: number;
     y: number;

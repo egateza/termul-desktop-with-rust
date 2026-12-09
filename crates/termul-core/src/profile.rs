@@ -8,11 +8,12 @@ use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
 use serde::de::IgnoredAny;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use crate::files::write_atomic;
+use crate::json::or_default;
 
 const VERSION: u32 = 1;
 /// Versi file Ekspor, sama dengan `ProfileTransfer.VERSION` versi Java.
@@ -71,15 +72,6 @@ pub struct HostProfile {
     /// Field yang belum dipakai versi ini, misalnya `autoSudo`; dipertahankan saat disimpan.
     #[serde(flatten)]
     other: Map<String, Value>,
-}
-
-/// Versi Java menulis `null` untuk nilai kosong.
-fn or_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
-where
-    D: Deserializer<'de>,
-    T: Default + Deserialize<'de>,
-{
-    Ok(Option::deserialize(deserializer)?.unwrap_or_default())
 }
 
 #[derive(Debug, thiserror::Error)]

@@ -6,7 +6,9 @@ import { FilePanel } from "./FilePanel";
 import { type FormTarget, HostManager } from "./HostManager";
 import { HostPanel } from "./HostPanel";
 import type { ImportSource } from "./ImportButton";
-import { hostsIn } from "./hosts";
+import { activeWork, editsClosedBy, type OpenTab, tabNeedsConfirm } from "./closing";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { address, hostsIn } from "./hosts";
 import { Icon, IconPackContext } from "./icons";
 import { MessagesContext, messagesFor } from "./i18n";
 import {
@@ -32,6 +34,7 @@ import {
   unlockVault,
   type VaultStatus,
   vaultState,
+  windowAction,
   windowReady,
 } from "./ipc";
 import { LogPanel } from "./LogPanel";
@@ -43,7 +46,9 @@ import { SettingsDialog } from "./SettingsDialog";
 import { useTerminalImage } from "./terminalImage";
 import { ShortcutsContext, withKey } from "./ShortcutsContext";
 import { actionFor, comboOf, isGlobal, resolveShortcuts, zoomed } from "./shortcuts";
+import { SnippetManager } from "./SnippetManager";
 import { SessionToast, Toast } from "./Toast";
+import { ToastHost } from "./ToastHost";
 import { TooltipLayer } from "./TooltipLayer";
 import { useSettings } from "./useSettings";
 import { useThemes } from "./useThemes";
@@ -66,6 +71,7 @@ export function App() {
   const [logOpen, setLogOpen] = useState(false);
   const [edits, setEdits] = useState<EditRow[]>([]);
   const [editsOpen, setEditsOpen] = useState(false);
+  const [snippetsOpen, setSnippetsOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
   const [connected, setConnected] = useState<ReadonlySet<TerminalSession>>(new Set());
   const [vault, setVault] = useState<VaultStatus | null>(null);
@@ -93,6 +99,13 @@ export function App() {
       return notice ? next.set(session, notice) : next;
     });
   }, []);
+  /** Transfer yang masih berjalan per tab. */
+  const [transfers, setTransfers] = useState<ReadonlyMap<number, number>>(new Map());
+  const reportTransfers = useCallback((tab: number, count: number) => {
+    setTransfers((existing) => (existing.get(tab) === count ? existing : new Map(existing).set(tab, count)));
+  }, []);
+  /** Yang sedang ditanyakan sebelum ditutup. */
+  const [closing, setClosing] = useState<{ kind: "tab"; id: number } | { kind: "app" } | null>(null);
   const markConnected = useCallback((session: TerminalSession, online: boolean) => {
     setConnected((existing) => {
       const next = new Set(existing);
@@ -153,7 +166,10 @@ export function App() {
     },
     [report],
   );
-  const bindings = useMemo(() => resolveShortcuts(settings.shortcuts), [settings.shortcuts]);
+  const bindings = useMemo(
+    () => resolveShortcuts(settings.shortcuts, settings.disabledShortcuts),
+    [settings.shortcuts, settings.disabledShortcuts],
+  );
   const { fontSize } = settings;
   const hasTabs = tabs.length > 0;
   // Shortcut terminal ditangani TerminalView; yang di sini berlaku di mana saja selama tidak ada dialog terbuka.
@@ -179,6 +195,8 @@ export function App() {
         }
       } else if (action === "openEdits") {
         setEditsOpen(true);
+      } else if (action === "openSnippets") {
+        setSnippetsOpen(true);
       } else {
         changeSettings({ fontSize: zoomed(fontSize, action) });
       }
@@ -197,6 +215,8 @@ export function App() {
         setMaximized(event.value);
       } else if (event.kind === "maxButton") {
         setMaxLook(event.value);
+      } else if (event.kind === "closeRequested") {
+        setClosing({ kind: "app" });
       } else {
         emitFileDrag(event.value);
       }
@@ -216,6 +236,11 @@ export function App() {
       markConnected(closing.session, false);
     }
     setTabs((existing) => existing.filter((tab) => tab.id !== id));
+    setTransfers((existing) => {
+      const next = new Map(existing);
+      next.delete(id);
+      return next;
+    });
     if (id === active) {
       const rest = tabs.filter((tab) => tab.id !== id);
       setActive(rest[rest.length - 1]?.id ?? 0);
@@ -224,6 +249,56 @@ export function App() {
   // Perubahan host langsung berlaku untuk tab yang sudah terbuka.
   const hosts = new Map(hostsIn(list, { kind: "all" }).map((host) => [host.id, host]));
   const current = tabs.map((tab) => ({ ...tab, host: hosts.get(tab.host.id) ?? tab.host }));
+  const openTabs: OpenTab[] = current.map(({ id, host, session }) => ({
+    id,
+    hostId: host.id,
+    name: host.name,
+    address: address(host),
+    connected: connected.has(session),
+    transfers: transfers.get(id) ?? 0,
+  }));
+  // Seperti versi Java: tab hanya ditanyakan kalau masih ada yang aktif.
+  const askCloseTab = (id: number) => {
+    const tab = openTabs.find((open) => open.id === id);
+    if (tab && tabNeedsConfirm(tab, editsClosedBy(openTabs, tab, edits))) {
+      setClosing({ kind: "tab", id });
+    } else {
+      closeTab(id);
+    }
+  };
+  const closeQuestion = () => {
+    if (closing?.kind === "app") {
+      const work = activeWork(openTabs, edits);
+      const lines = work.map((item) =>
+        item.kind === "session"
+          ? t.app.activeSession(item.name, item.address)
+          : item.kind === "transfers"
+            ? t.app.activeTransfers(item.name, item.count)
+            : t.app.activeEdit(item.path, item.address, item.unsynced),
+      );
+      return {
+        title: t.app.quitTitle,
+        body: work.length > 0 ? t.app.quitActive : t.app.quitBody,
+        detail: work.length > 0 ? lines.map((line) => `• ${line}`).join("\n") : undefined,
+        accept: t.app.quit,
+      };
+    }
+    const tab = openTabs.find((open) => open.id === closing?.id);
+    if (!tab) {
+      return null;
+    }
+    const closedEdits = editsClosedBy(openTabs, tab, edits).length;
+    const notes = [
+      tab.transfers > 0 ? t.app.closeTabTransfers(tab.transfers) : "",
+      closedEdits > 0 ? t.app.closeTabEdits(closedEdits) : "",
+    ];
+    return {
+      title: t.app.closeTabTitle,
+      body: [t.app.closeTabBody(tab.name, tab.address), ...notes].filter(Boolean).join(" "),
+      accept: t.app.closeTabTitle,
+    };
+  };
+  const question = closing && closeQuestion();
   const importFrom = async (source: ImportSource) => {
     if (source === "file") {
       const imported = await importHostFile();
@@ -322,7 +397,6 @@ export function App() {
           <div className="workspace">
             <HostPanel
               groups={list.groups}
-              vault={vault}
               onConnect={connect}
               onEdit={(host) => openManager({ host, group: "" })}
               onManage={() => openManager(null)}
@@ -335,8 +409,7 @@ export function App() {
               onSettings={() => setSettingsOpen(true)}
               logOpen={logOpen}
               onLog={() => setLogOpen(!logOpen)}
-              onLock={() => void lockVault().catch(report)}
-              onUnlock={() => void unlockVault().catch(report)}
+              onSnippets={() => setSnippetsOpen(true)}
             />
             <div
               className="content"
@@ -356,7 +429,7 @@ export function App() {
                         <span className="environment" data-environment={host.environment} />
                         {host.name}
                       </button>
-                      <button type="button" aria-label={t.app.closeTab(host.name)} onClick={() => closeTab(id)}>
+                      <button type="button" aria-label={t.app.closeTab(host.name)} onClick={() => askCloseTab(id)}>
                         <Icon name="close" size={14} />
                       </button>
                     </span>
@@ -385,11 +458,14 @@ export function App() {
                       hostName={host.name}
                       guarded={host.guarded}
                       onError={report}
+                      onNotify={notify}
+                      onSettings={changeSettings}
+                      onOpenSnippets={() => setSnippetsOpen(true)}
                       onEnded={setSessionNotice}
                       onConnected={markConnected}
                     />
                   ))}
-                  <div className="toasts">
+                  <ToastHost>
                     {current.map(({ id, host, session }) => {
                       const notice = ended.get(session);
                       return (
@@ -405,8 +481,8 @@ export function App() {
                         )
                       );
                     })}
-                    {!manager && !settingsOpen && appToasts}
-                  </div>
+                    {appToasts}
+                  </ToastHost>
                 </main>
                 {current.map(({ id, host, session }) => (
                   <FilePanel
@@ -425,6 +501,7 @@ export function App() {
                     onWidth={(filePanelWidth) => changeSettings({ filePanelWidth })}
                     onClose={() => setFilesOpen(false)}
                     onNotify={notify}
+                    onTransfers={reportTransfers}
                   />
                 ))}
               </div>
@@ -449,7 +526,6 @@ export function App() {
               }}
               onImport={importFrom}
               onNotify={notify}
-              toasts={appToasts}
               onClose={() => setManager(null)}
             />
           )}
@@ -470,16 +546,43 @@ export function App() {
               onSettings={changeSettings}
               vault={vault}
               onRemember={(remember) => void rememberVault(remember).catch(report)}
+              onLock={() => void lockVault().catch(report)}
+              onUnlock={() => void unlockVault().catch(report)}
               updates={updates}
               onShowUpdate={() => setReleaseDialog("update")}
               onWhatsNew={() => setReleaseDialog("whatsNew")}
               onError={report}
-              toasts={appToasts}
               onClose={() => setSettingsOpen(false)}
             />
           )}
 
+          {question && (
+            <ConfirmDialog
+              {...question}
+              onAnswer={(accepted) => {
+                const answered = closing;
+                setClosing(null);
+                if (!accepted || !answered) {
+                  // Seperti versi Java: batal kembali ke terminal.
+                  document.querySelector<HTMLElement>(".terminal-pane:not([hidden]) textarea")?.focus();
+                  return;
+                }
+                if (answered.kind === "app") {
+                  windowAction("quit").catch(report);
+                } else {
+                  closeTab(answered.id);
+                }
+              }}
+            />
+          )}
           {editsOpen && <EditsDialog edits={edits} onError={report} onClose={() => setEditsOpen(false)} />}
+          {snippetsOpen && (
+            <SnippetManager
+              groups={list.groups}
+              onNotify={notify}
+              onClose={() => setSnippetsOpen(false)}
+            />
+          )}
 
           {releaseDialog && (
             <ReleaseDialog

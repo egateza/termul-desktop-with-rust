@@ -3,12 +3,16 @@ import { SearchAddon } from "@xterm/addon-search";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { type ITheme, Terminal } from "@xterm/xterm";
 import { useEffect, useRef, useState } from "react";
+import { ringBell } from "./bell";
 import { useMessages } from "./i18n";
 import { Icon } from "./icons";
 import type { SessionNotice, Settings, TabState, TerminalSession } from "./ipc";
 import { PasteDialog } from "./PasteDialog";
 import { runsImmediately } from "./paste";
 import { SearchBar } from "./SearchBar";
+import { SnippetButton } from "./SnippetButton";
+import { SnippetMenu } from "./SnippetMenu";
+import { ignoreClickJitter, WORD_SEPARATOR } from "./selection";
 import { actionFor, type Action, comboOf } from "./shortcuts";
 import { terminalFontFamily } from "./theme";
 
@@ -28,6 +32,9 @@ interface Props {
   /** Host sensitif: berbingkai merah, dan paste yang bisa langsung berjalan dikonfirmasi dulu. */
   guarded: boolean;
   onError: (reason: unknown) => void;
+  onNotify: (text: string) => void;
+  onSettings: (change: Partial<Settings>) => void;
+  onOpenSnippets: () => void;
   /** `null` = mulai menyambung lagi. */
   onEnded: (session: TerminalSession, notice: SessionNotice | null) => void;
   onConnected: (session: TerminalSession, connected: boolean) => void;
@@ -45,7 +52,11 @@ export function TerminalView(props: Props) {
   // Dibaca handler tombol xterm.js, yang dipasang sekali per sesi.
   const shortcuts = useRef(props.shortcuts);
   shortcuts.current = props.shortcuts;
+  // Dibaca saat bell datang; pilihannya boleh berubah selama tab hidup.
+  const bell = useRef(settings);
+  bell.current = settings;
   const [searching, setSearching] = useState(false);
+  const [snippets, setSnippets] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
   const [state, setState] = useState<TabState["kind"] | "connecting">("connecting");
 
@@ -63,6 +74,7 @@ export function TerminalView(props: Props) {
       allowTransparency: true,
       // Bawaannya membuka link OSC 8 dari server. Link belum didukung, jadi tidak melakukan apa pun.
       linkHandler: { activate: () => undefined },
+      wordSeparator: WORD_SEPARATOR,
     });
     const fit = new FitAddon();
     const finder = new SearchAddon();
@@ -83,6 +95,7 @@ export function TerminalView(props: Props) {
       }
     };
     element.addEventListener("paste", onPaste, { capture: true });
+    const stopJitter = ignoreClickJitter(term, element);
 
     const observer = new ResizeObserver(() => {
       // Tab tersembunyi berukuran 0; ukuran lamanya dipertahankan.
@@ -104,6 +117,7 @@ export function TerminalView(props: Props) {
         connect();
       }
     });
+    const bellEvents = term.onBell(() => ringBell(bell.current, onError));
     // `false` = xterm.js tidak meneruskan tombol ini ke server.
     term.attachCustomKeyEventHandler((event) => {
       const combo = comboOf(event);
@@ -134,6 +148,11 @@ export function TerminalView(props: Props) {
       } else if (action === "terminalSearch") {
         if (down) {
           setSearching(true);
+        }
+      } else if (action === "snippetMenu") {
+        // Kalau menunya terbuka tetapi fokus ada di terminal, shortcut yang sama menutupnya.
+        if (down && !event.repeat) {
+          setSnippets((open) => !open);
         }
       }
       // Shortcut global, misalnya membuka Kelola host atau memperbesar font, ditangani App.tsx.
@@ -185,8 +204,10 @@ export function TerminalView(props: Props) {
       disposed = true;
       observer.disconnect();
       element.removeEventListener("paste", onPaste, { capture: true });
+      stopJitter();
       input.dispose();
       resize.dispose();
+      bellEvents.dispose();
       void session.close();
       terminal.current = null;
       term.dispose();
@@ -247,6 +268,13 @@ export function TerminalView(props: Props) {
     return dispose;
   }, [active, transparent]);
 
+  const closeSnippets = () => {
+    setSnippets(false);
+    terminal.current?.focus();
+  };
+  // Snippet hanya bisa dikirim ke sesi yang tersambung.
+  const showSnippetButton = settings.snippetButton && state === "connected";
+
   return (
     <div className="terminal-pane" data-guarded={guarded || undefined} hidden={!active}>
       <div className="terminal-host" ref={host} />
@@ -262,6 +290,33 @@ export function TerminalView(props: Props) {
             terminal.current?.clearSelection();
             terminal.current?.focus();
           }}
+        />
+      )}
+      {showSnippetButton && (
+        <SnippetButton
+          corner={settings.snippetCorner}
+          open={snippets}
+          onToggle={() => (snippets ? closeSnippets() : setSnippets(true))}
+          onManage={props.onOpenSnippets}
+          onCorner={(snippetCorner) => props.onSettings({ snippetCorner })}
+          onHide={() => {
+            props.onSettings({ snippetButton: false });
+            props.onNotify(t.snippets.fabHidden(props.shortcuts.snippetMenu));
+          }}
+        />
+      )}
+      {snippets && (
+        <SnippetMenu
+          tab={session.id}
+          corner={showSnippetButton ? settings.snippetCorner : undefined}
+          bracketedPaste={() => terminal.current?.modes.bracketedPasteMode ?? false}
+          onNotify={props.onNotify}
+          onError={onError}
+          onManage={() => {
+            setSnippets(false);
+            props.onOpenSnippets();
+          }}
+          onClose={closeSnippets}
         />
       )}
       {pending !== null && (

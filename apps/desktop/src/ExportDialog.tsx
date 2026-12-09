@@ -1,44 +1,61 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { closeOnEscape } from "./dialogs";
-import { useMessages } from "./i18n";
+import { type Messages, useMessages } from "./i18n";
 import { Icon } from "./icons";
-import { exportHosts, exportPreview, type Host } from "./ipc";
 
 type Scope = "all" | "shown" | "picked";
 
+/** Teks dialognya; untuk host `t.export`, untuk snippet `t.snippets.export`. */
+export type ExportTexts = Omit<Messages["export"], "button" | "tip">;
+
+export interface ExportItem {
+  id: string;
+  name: string;
+}
+
 interface Props {
-  all: Host[];
-  /** Host yang sedang tampil di daftar, setelah dicari atau dipilih grupnya. */
-  shown: Host[];
-  /** Host yang dipilih di daftar. */
-  picked: Host[];
+  texts: ExportTexts;
+  all: ExportItem[];
+  /** Yang sedang tampil di daftar, setelah dicari atau dipilih grupnya. */
+  shown: ExportItem[];
+  /** Yang dipilih di daftar. */
+  picked: ExportItem[];
+  /** Isi file untuk `ids`. */
+  preview: (ids: string[]) => Promise<string>;
+  /** Menyimpan lewat dialog "Simpan sebagai" OS; path-nya, atau `null` kalau dibatalkan. */
+  save: (ids: string[]) => Promise<string | null>;
+  /** Pilihan tambahan di bawah cakupan. */
+  options?: ReactNode;
+  /** Berubah setiap pilihan tambahan berubah, supaya isi file dibuat ulang. */
+  optionsKey?: string;
   onNotify: (text: string) => void;
   onError: (reason: unknown) => void;
   onClose: () => void;
 }
 
 /**
- * Ekspor profil seperti versi Java: pilih cakupan, lihat isinya, lalu salin atau simpan. Isinya tidak berisi secret, jadi
- * boleh lewat webview. Teksnya hanya ditampilkan sebagai teks, tidak pernah sebagai HTML.
+ * Ekspor seperti versi Java: pilih cakupan, lihat isinya, lalu salin atau simpan. Isinya tidak berisi secret, jadi boleh
+ * lewat webview. Teksnya hanya ditampilkan sebagai teks, tidak pernah sebagai HTML.
  */
-export function ExportDialog({ all, shown, picked, onNotify, onError, onClose }: Props) {
+export function ExportDialog(props: Props) {
+  const { texts, all, shown, picked, preview, save, onNotify, onError } = props;
   const t = useMessages();
   const dialog = useRef<HTMLDialogElement>(null);
-  const choices: { scope: Scope; label: string; hosts: Host[] }[] = [
-    { scope: "all", label: t.export.all, hosts: all },
-    { scope: "shown", label: t.export.shown, hosts: shown },
+  const choices: { scope: Scope; label: string; items: ExportItem[] }[] = [
+    { scope: "all", label: texts.all, items: all },
+    { scope: "shown", label: texts.shown, items: shown },
   ];
   const [first] = picked;
   if (picked.length > 1) {
-    choices.push({ scope: "picked", label: t.export.picked, hosts: picked });
+    choices.push({ scope: "picked", label: texts.picked, items: picked });
   } else if (first) {
-    choices.push({ scope: "picked", label: first.name, hosts: picked });
+    choices.push({ scope: "picked", label: first.name, items: picked });
   }
   const [scope, setScope] = useState<Scope>(picked.length > 1 ? "picked" : "all");
   const chosen = choices.find((choice) => choice.scope === scope) ?? choices[0];
-  const ids = (chosen?.hosts ?? []).map(({ id }) => id);
-  const key = ids.join();
-  const [preview, setPreview] = useState<{ key: string; text: string } | null>(null);
+  const ids = (chosen?.items ?? []).map(({ id }) => id);
+  const key = `${ids.join()}|${props.optionsKey ?? ""}`;
+  const [content, setContent] = useState<{ key: string; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => dialog.current?.showModal(), []);
@@ -47,14 +64,14 @@ export function ExportDialog({ all, shown, picked, onNotify, onError, onClose }:
       return;
     }
     let current = true;
-    exportPreview(ids).then((text) => current && setPreview({ key, text }), onError);
+    preview(ids).then((text) => current && setContent({ key, text }), onError);
     return () => {
       current = false;
     };
-    // `key` mewakili isi `ids`, yang dibuat ulang setiap render.
+    // `key` mewakili isi `ids` dan pilihan tambahan, yang dibuat ulang setiap render.
   }, [key, onError]);
 
-  const text = preview?.key === key ? preview.text : null;
+  const text = content?.key === key ? content.text : null;
   const count = ids.length;
   const close = () => dialog.current?.close();
 
@@ -63,16 +80,16 @@ export function ExportDialog({ all, shown, picked, onNotify, onError, onClose }:
       return;
     }
     navigator.clipboard.writeText(text).then(() => {
-      onNotify(t.export.copied(count));
+      onNotify(texts.copied(count));
       close();
     }, onError);
   };
-  const save = () => {
+  const saveFile = () => {
     setSaving(true);
-    exportHosts(ids)
-      .then((result) => {
-        if (result) {
-          onNotify(t.export.saved(result.count, result.path));
+    save(ids)
+      .then((path) => {
+        if (path) {
+          onNotify(texts.saved(count, path));
           close();
         }
       }, onError)
@@ -85,10 +102,10 @@ export function ExportDialog({ all, shown, picked, onNotify, onError, onClose }:
       className="modal export"
       aria-labelledby="export-title"
       {...closeOnEscape(close)}
-      onClose={onClose}
+      onClose={props.onClose}
     >
-      <h1 id="export-title">{t.export.title}</h1>
-      <div className="export-scopes" role="radiogroup" aria-label={t.export.scope}>
+      <h1 id="export-title">{texts.title}</h1>
+      <div className="export-scopes" role="radiogroup" aria-label={texts.scope}>
         {choices.map((choice) => (
           <label key={choice.scope} className="export-scope">
             <input
@@ -96,19 +113,20 @@ export function ExportDialog({ all, shown, picked, onNotify, onError, onClose }:
               name="export-scope"
               value={choice.scope}
               checked={choice.scope === chosen?.scope}
-              disabled={choice.hosts.length === 0}
+              disabled={choice.items.length === 0}
               onChange={() => setScope(choice.scope)}
             />
             <span>{choice.label}</span>
-            <span className="muted">{t.export.count(choice.hosts.length)}</span>
+            <span className="muted">{texts.count(choice.items.length)}</span>
           </label>
         ))}
       </div>
+      {props.options}
       <div className="export-preview-head">
-        <strong>{t.export.preview}</strong>
-        <span className="muted">{t.export.hint}</span>
+        <strong>{texts.preview}</strong>
+        <span className="muted">{texts.hint}</span>
       </div>
-      <pre className="export-preview" aria-label={t.export.preview} tabIndex={0}>
+      <pre className="export-preview" aria-label={texts.preview} tabIndex={0}>
         {text ?? ""}
       </pre>
       <div className="form-actions">
@@ -117,16 +135,16 @@ export function ExportDialog({ all, shown, picked, onNotify, onError, onClose }:
         </button>
         <button type="button" className="button" disabled={text === null} onClick={copy}>
           <Icon name="copy" />
-          {t.export.copy}
+          {texts.copy}
         </button>
         <button
           type="button"
           className="button primary"
           disabled={count === 0 || saving}
-          onClick={save}
+          onClick={saveFile}
         >
           <Icon name="export" />
-          {t.export.save}
+          {texts.save}
         </button>
       </div>
     </dialog>

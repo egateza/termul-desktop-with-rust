@@ -25,6 +25,8 @@ pub enum WindowUiEvent {
     Maximized(bool),
     MaxButton(MaxButtonLook),
     FileDrag(FileDrag),
+    /// Tombol tutup, Alt+F4, atau taskbar. UI menanyakannya dulu, lalu menutup lewat [`WindowAction::Quit`].
+    CloseRequested,
 }
 
 /// File dari aplikasi lain yang ditarik ke atas window. Posisinya dalam piksel fisik. Path-nya tetap di Rust.
@@ -49,7 +51,10 @@ pub enum MaxButtonLook {
 pub enum WindowAction {
     Minimize,
     ToggleMaximize,
+    /// Sama dengan tombol tutup: UI menanyakannya dulu.
     Close,
+    /// Sudah dikonfirmasi user.
+    Quit,
 }
 
 type UiChannel = Arc<Mutex<Option<Channel<WindowUiEvent>>>>;
@@ -58,6 +63,13 @@ pub struct WindowUi {
     started: Instant,
     channel: UiChannel,
     snap: Option<SnapButton>,
+}
+
+fn has_ui(channel: &UiChannel) -> bool {
+    channel
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .is_some()
 }
 
 fn send(channel: &UiChannel, event: WindowUiEvent) {
@@ -93,6 +105,14 @@ pub fn setup(
                 Some(drag) => WindowUiEvent::FileDrag(drag),
                 None => return,
             },
+            // Tanpa UI yang siap menjawab, window boleh langsung ditutup supaya aplikasi tidak tertahan.
+            WindowEvent::CloseRequested { api, .. } => {
+                if !has_ui(&events) {
+                    return;
+                }
+                api.prevent_close();
+                WindowUiEvent::CloseRequested
+            }
             _ => return,
         };
         send(&events, event);
@@ -191,6 +211,7 @@ pub fn window_action(window: WebviewWindow, action: WindowAction) -> Result<(), 
         WindowAction::Minimize => window.minimize(),
         WindowAction::ToggleMaximize => toggle_maximize(&window),
         WindowAction::Close => window.close(),
+        WindowAction::Quit => window.destroy(),
     }
     .map_err(|_| "Aksi window gagal".to_owned())
 }

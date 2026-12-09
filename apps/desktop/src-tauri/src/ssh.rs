@@ -254,6 +254,19 @@ impl Sessions {
         online.map(|tab| Arc::clone(&tab.files))
     }
 
+    /// Teks yang diketik untuk user, misalnya snippet. Tidak dikirim kalau tab belum tersambung.
+    pub fn type_text(&self, id: u32, text: String) -> Result<(), String> {
+        let connected = {
+            let tabs = self.lock();
+            let tab = tabs.get(&id).ok_or("Tab tidak ditemukan")?;
+            tab.connected.load(Ordering::Relaxed)
+        };
+        if !connected {
+            return Err("Tidak dikirim karena tab belum tersambung".to_owned());
+        }
+        self.send(id, Input::Data(text.into_bytes()))
+    }
+
     fn send(&self, id: u32, input: Input) -> Result<(), String> {
         let tabs = self.lock();
         let tab = tabs.get(&id).ok_or("Tab tidak ditemukan")?;

@@ -4,11 +4,10 @@ import { useMessages } from "./i18n";
 import { Icon } from "./icons";
 import { ImportButton, type ImportSource } from "./ImportButton";
 import { useShortcut, withKey } from "./ShortcutsContext";
-import type { Host, HostGroup, VaultStatus } from "./ipc";
+import { type Host, type HostGroup, javaFound } from "./ipc";
 
 interface Props {
   groups: HostGroup[];
-  vault: VaultStatus | null;
   onConnect: (host: Host) => void;
   onEdit: (host: Host | null) => void;
   onManage: () => void;
@@ -17,18 +16,18 @@ interface Props {
   onSettings: () => void;
   logOpen: boolean;
   onLog: () => void;
-  onLock: () => void;
-  onUnlock: () => void;
+  onSnippets: () => void;
   /** Grup yang ditutup; disimpan di pengaturan. */
   collapsed: readonly string[];
   onCollapsed: (collapsed: string[]) => void;
 }
 
 export function HostPanel(props: Props) {
-  const { groups, vault, onConnect, onEdit, onSettings } = props;
+  const { groups, onConnect, onEdit, onSettings } = props;
   const t = useMessages();
   const managerKey = useShortcut("openManager");
   const settingsKey = useShortcut("openSettings");
+  const snippetsKey = useShortcut("openSnippets");
   const [query, setQuery] = useState("");
   const found = searchGroups(groups, query);
   // Selama mencari, semua grup dibuka tanpa mengubah yang tersimpan, seperti versi Java.
@@ -36,9 +35,6 @@ export function HostPanel(props: Props) {
   const isOpen = (name: string) => searching || !name || !props.collapsed.includes(foldKey(name));
   const hasHosts = groups.some(({ hosts }) => hosts.length > 0);
   const first = found[0]?.hosts[0];
-  // Dengan "Ingat di PC ini", vault yang terkunci otomatis terbuka lagi sendiri, jadi yang berguna tetap tombol kunci.
-  const opensItself = vault?.remembered && !vault.lockedByUser;
-  const lockable = vault?.unlocked || opensItself;
 
   return (
     <aside className="hosts">
@@ -141,7 +137,14 @@ export function HostPanel(props: Props) {
           </button>
         </div>
         <div className="hosts-actions-row">
-          {!hasHosts && <ImportButton onImport={props.onImport} onError={props.onError} />}
+          {!hasHosts && (
+            <ImportButton
+              texts={t.import}
+              javaFound={javaFound}
+              onImport={props.onImport}
+              onError={props.onError}
+            />
+          )}
           <button
             type="button"
             className="button"
@@ -153,19 +156,16 @@ export function HostPanel(props: Props) {
             <Icon name="file-text" />
             {t.panel.log}
           </button>
-          {vault?.exists && (
-            <button
-              type="button"
-              className="button"
-              id="vault"
-              data-tip={lockable ? t.panel.lockVault : t.panel.unlockVault}
-              onClick={lockable ? props.onLock : props.onUnlock}
-            >
-              {/* Ikon menunjukkan keadaannya sekarang; label menyebut aksinya. */}
-              <Icon name={lockable ? "unlock" : "lock"} />
-              {lockable ? t.panel.lockVault : t.panel.unlockVault}
-            </button>
-          )}
+          <button
+            type="button"
+            className="button"
+            id="snippets"
+            data-tip={withKey(t.snippets.manage, snippetsKey)}
+            onClick={props.onSnippets}
+          >
+            <Icon name="snippet" />
+            {t.panel.snippets}
+          </button>
         </div>
       </div>
     </aside>

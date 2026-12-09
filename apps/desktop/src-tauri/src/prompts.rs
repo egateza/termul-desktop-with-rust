@@ -65,6 +65,24 @@ impl NativePrompter {
             .await
     }
 
+    pub async fn pick_snippet_file(&self) -> Option<PathBuf> {
+        let json = FileType {
+            label: "File snippet TermUL (*.json)",
+            pattern: "*.json",
+        };
+        self.show(move |owner| open_file::pick(owner, "Impor snippet", json))
+            .await
+    }
+
+    pub async fn save_snippet_file(&self, name: String) -> Option<PathBuf> {
+        let json = FileType {
+            label: "File snippet TermUL (*.json)",
+            pattern: "*.json",
+        };
+        self.show(move |owner| open_file::save(owner, "Ekspor snippet", &name, json))
+            .await
+    }
+
     pub async fn pick_image_file(&self) -> Option<PathBuf> {
         let images = FileType {
             label: "Gambar (*.png, *.jpg, *.webp, *.gif, *.bmp)",

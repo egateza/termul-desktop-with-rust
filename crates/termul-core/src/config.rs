@@ -80,6 +80,19 @@ pub enum TabStyle {
     Theme,
 }
 
+/// Sudut tombol snippet di atas terminal. Sama dengan `snippetCorner` di versi Java.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SnippetCorner {
+    TopLeft,
+    BottomLeft,
+    BottomRight,
+    /// Juga untuk nilai yang tidak dikenal.
+    #[default]
+    #[serde(other)]
+    TopRight,
+}
+
 /// Tampilan terminal dan window. Nilai di luar batas dirapikan [`Settings::normalized`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -107,6 +120,10 @@ pub struct Settings {
     /// ada di sini memakai bawaan, yang daftarnya ada di UI.
     #[serde(deserialize_with = "string_map")]
     pub shortcuts: BTreeMap<String, String>,
+    /// Aksi yang shortcut-nya dinonaktifkan. Kombinasinya tetap tersimpan di [`Settings::shortcuts`] atau bawaan, jadi
+    /// kembali seperti semula saat diaktifkan lagi.
+    #[serde(deserialize_with = "only_strings")]
+    pub disabled_shortcuts: Vec<String>,
     pub terminal_image: TerminalImage,
     /// Path file gambar untuk [`TerminalImage::File`]. Hanya path-nya yang disimpan.
     pub terminal_image_path: String,
@@ -125,6 +142,14 @@ pub struct Settings {
     /// Panel PC di samping panel server.
     pub file_local_panel: bool,
     pub tab_style: TabStyle,
+    /// Tombol snippet mengambang di atas terminal.
+    pub snippet_button: bool,
+    /// Sudutnya, dipindah dengan menyeret tombol. Berlaku untuk semua tab.
+    pub snippet_corner: SnippetCorner,
+    /// Bunyi sistem saat server mengirim bell (BEL), misalnya Tab tanpa hasil di shell. Sama dengan versi Java.
+    pub bell_sound: bool,
+    /// Window bergetar sebentar saat server mengirim bell.
+    pub bell_shake: bool,
 }
 
 /// Kolom panel file yang dikenal, sesuai urutan tampilnya. Sama dengan daftar di UI.
@@ -144,6 +169,7 @@ impl Default for Settings {
             icons: IconPack::Line,
             collapsed_groups: Vec::new(),
             shortcuts: BTreeMap::new(),
+            disabled_shortcuts: Vec::new(),
             terminal_image: TerminalImage::None,
             terminal_image_path: String::new(),
             terminal_image_visibility: 40,
@@ -154,6 +180,10 @@ impl Default for Settings {
             file_columns: ["size", "modified", "mode"].map(str::to_owned).into(),
             file_local_panel: false,
             tab_style: TabStyle::Theme,
+            snippet_button: true,
+            snippet_corner: SnippetCorner::TopRight,
+            bell_sound: true,
+            bell_shake: true,
         }
     }
 }
@@ -178,6 +208,7 @@ impl Settings {
             icons: self.icons,
             collapsed_groups: fold_keys(self.collapsed_groups),
             shortcuts: shortcuts(self.shortcuts),
+            disabled_shortcuts: disabled_shortcuts(self.disabled_shortcuts),
             terminal_image: self.terminal_image,
             terminal_image_path: image_path(&self.terminal_image_path),
             terminal_image_visibility: self.terminal_image_visibility.min(100),
@@ -192,6 +223,10 @@ impl Settings {
                 .collect(),
             file_local_panel: self.file_local_panel,
             tab_style: self.tab_style,
+            snippet_button: self.snippet_button,
+            snippet_corner: self.snippet_corner,
+            bell_sound: self.bell_sound,
+            bell_shake: self.bell_shake,
         }
     }
 }
@@ -230,24 +265,38 @@ fn string_map<'de, D: serde::Deserializer<'de>>(
         .collect())
 }
 
+const MAX_SHORTCUTS: usize = 64;
+const MAX_SHORTCUT_LENGTH: usize = 40;
+
+/// Nama aksi shortcut hanya huruf.
+fn shortcut_action(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= MAX_SHORTCUT_LENGTH
+        && name.chars().all(|c| c.is_ascii_alphabetic())
+}
+
 /// Nama aksi hanya huruf, dan kombinasinya hanya karakter yang mungkin muncul di nama tombol.
 fn shortcuts(entries: BTreeMap<String, String>) -> BTreeMap<String, String> {
-    const MAX_ENTRIES: usize = 64;
-    const MAX_LENGTH: usize = 40;
-    let action = |key: &str| {
-        !key.is_empty() && key.len() <= MAX_LENGTH && key.chars().all(|c| c.is_ascii_alphabetic())
-    };
     let combo = |value: &str| {
-        value.len() <= MAX_LENGTH
+        value.len() <= MAX_SHORTCUT_LENGTH
             && value
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || r"+,.=-/;'[]\`".contains(c))
     };
     entries
         .into_iter()
-        .filter(|(key, value)| action(key) && combo(value))
-        .take(MAX_ENTRIES)
+        .filter(|(key, value)| shortcut_action(key) && combo(value))
+        .take(MAX_SHORTCUTS)
         .collect()
+}
+
+/// Nama aksi yang sah, urut dan tanpa duplikat.
+fn disabled_shortcuts(actions: Vec<String>) -> Vec<String> {
+    let actions: BTreeSet<String> = actions
+        .into_iter()
+        .filter(|name| shortcut_action(name))
+        .collect();
+    actions.into_iter().take(MAX_SHORTCUTS).collect()
 }
 
 /// Path yang terlalu panjang atau berisi karakter kontrol dikosongkan, seperti batas di versi Java.
@@ -403,9 +452,11 @@ mod tests {
                 "language":"en\" x","uiFont":"Inter\\","uiFontSize":99,"icons":"dari-versi-baru",
                 "collapsedGroups":["group:B"," group:A ","group:B","",null],
                 "shortcuts":{"injectSudo":"Ctrl+Alt+S","copy":"","bad name":"Ctrl+X","fontBigger":"Ctrl+<b>","x":1},
+                "disabledShortcuts":["openManager","bad name","copy","openManager",3],
                 "terminalImage":"hologram","terminalImagePath":" C:\\a.png ","terminalImageVisibility":250,
                 "terminalImageBlur":101,"filePanelWidth":1,"openWith":"browser",
-                "fileColumns":["group","x","size","size",1],"tabStyle":"miring"}"#;
+                "fileColumns":["group","x","size","size",1],"tabStyle":"miring",
+                "snippetButton":false,"snippetCorner":"tengah"}"#;
         let settings: Settings = serde_json::from_str(json).unwrap();
 
         let expected = Settings {
@@ -422,6 +473,7 @@ mod tests {
             shortcuts: [("copy", ""), ("injectSudo", "Ctrl+Alt+S")]
                 .map(|(action, combo)| (action.to_owned(), combo.to_owned()))
                 .into(),
+            disabled_shortcuts: vec!["copy".into(), "openManager".into()],
             terminal_image: TerminalImage::None,
             terminal_image_path: "C:\\a.png".into(),
             terminal_image_visibility: 100,
@@ -432,9 +484,36 @@ mod tests {
             file_columns: vec!["size".into(), "group".into()],
             file_local_panel: false,
             tab_style: TabStyle::Theme,
+            snippet_button: false,
+            snippet_corner: SnippetCorner::TopRight,
+            bell_sound: true,
+            bell_shake: true,
         };
         assert_eq!(settings.normalized(), expected);
         assert_eq!(Settings::default().normalized(), Settings::default());
+    }
+
+    #[test]
+    fn sudut_tombol_snippet_memakai_nama_versi_java() {
+        let settings: Settings =
+            serde_json::from_str(r#"{"snippetCorner":"bottom-left"}"#).unwrap();
+        assert_eq!(settings.snippet_corner, SnippetCorner::BottomLeft);
+        assert!(
+            settings.snippet_button,
+            "config lama tanpa snippetButton tetap menampilkan tombol"
+        );
+        let json = serde_json::to_value(Settings::default()).unwrap();
+        assert_eq!(json["snippetCorner"], "top-right");
+    }
+
+    #[test]
+    fn config_lama_tanpa_field_bell_tetap_aktif_dan_keduanya_terpisah() {
+        let settings: Settings = serde_json::from_str(r#"{"fontSize":16}"#).unwrap();
+        assert!(settings.bell_sound && settings.bell_shake);
+
+        let settings: Settings = serde_json::from_str(r#"{"bellSound":false}"#).unwrap();
+        assert!(!settings.bell_sound);
+        assert!(settings.bell_shake);
     }
 
     #[test]

@@ -123,6 +123,10 @@ impl AppPaths {
         self.config_dir.join("bookmarks.json")
     }
 
+    pub fn snippets_file(&self) -> PathBuf {
+        self.config_dir.join("snippets.json")
+    }
+
     pub fn known_hosts_file(&self) -> PathBuf {
         self.config_dir.join("known_hosts")
     }
