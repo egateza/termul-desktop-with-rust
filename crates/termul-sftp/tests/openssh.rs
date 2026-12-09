@@ -241,6 +241,8 @@ async fn file_besar_dan_file_tanpa_ukuran_utuh() {
         copy.to_str().unwrap(),
         &format!("{}:/tmp/salinan", server.container),
     ]);
+    // `docker cp` di Linux membawa pemilik dan mode file lokal (hanya pemilik), jadi `dev` belum bisa membacanya.
+    server.root("chmod 644 /tmp/salinan");
     server.exec("cmp besar.bin /tmp/salinan");
     assert_eq!(names(&local), ["besar.bin", "kosong", "satu"]);
 
