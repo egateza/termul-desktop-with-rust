@@ -4,6 +4,9 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
 ## 2026-12-09
 
+- **Host di panel kiri dibuka dengan klik dua kali** (permintaan user). Klik sekali kini hanya memilih host, yang
+  ditandai warna pilihan seperti baris terpilih di Kelola host, supaya klik yang tidak disengaja tidak langsung membuka
+  koneksi. Enter pada host yang difokus tetap membuka terminal, begitu juga Enter di kolom cari untuk hasil pertama.
 - **Konfirmasi sebelum menutup tab atau TermUL, seperti versi Java** (permintaan user). Tab hanya ditanyakan kalau
   sesinya masih tersambung, masih ada transfer file, atau ini tab terakhir host yang file-nya sedang diedit; pesannya
   menyebut transfer yang dibatalkan dan edit yang ikut ditutup. TermUL selalu ditanyakan, dengan daftar sesi, transfer,

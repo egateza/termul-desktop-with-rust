@@ -29,6 +29,8 @@ export function HostPanel(props: Props) {
   const settingsKey = useShortcut("openSettings");
   const snippetsKey = useShortcut("openSnippets");
   const [query, setQuery] = useState("");
+  /** Klik sekali memilih host; klik dua kali atau Enter membuka terminal. */
+  const [selected, setSelected] = useState<string | null>(null);
   const found = searchGroups(groups, query);
   // Selama mencari, semua grup dibuka tanpa mengubah yang tersimpan, seperti versi Java.
   const searching = query.trim() !== "";
@@ -86,8 +88,18 @@ export function HostPanel(props: Props) {
                   <button
                     type="button"
                     className="host"
+                    aria-current={host.id === selected || undefined}
                     data-tip={host.notes ?? undefined}
-                    onClick={() => onConnect(host)}
+                    onClick={() => setSelected(host.id)}
+                    onDoubleClick={() => onConnect(host)}
+                    onKeyDown={(event) => {
+                      // Enter pada tombol dihitung klik, yang sekarang hanya memilih.
+                      if (event.key === "Enter" && !event.repeat) {
+                        event.preventDefault();
+                        setSelected(host.id);
+                        onConnect(host);
+                      }
+                    }}
                   >
                     <span className="environment" data-environment={host.environment} />
                     <span className="host-name">{host.name}</span>

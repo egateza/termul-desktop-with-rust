@@ -987,7 +987,8 @@ li:hover .host-edit,
 }
 
 :is(.manager, .settings, .releases) nav button[aria-current],
-.rows .host-row[aria-selected="true"] {
+.rows .host-row[aria-selected="true"],
+.host-list li:has(> .host[aria-current]) {
   color: var(--on-selection);
   background: var(--selection);
 }
