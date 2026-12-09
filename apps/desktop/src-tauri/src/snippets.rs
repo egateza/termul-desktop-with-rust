@@ -192,7 +192,12 @@ pub struct TabSnippets {
 
 /// Host di balik sebuah tab.
 struct TabHost {
-    id: Uuid,
+    /// Kunci nilai variabel yang diingat: id profil, atau `local` untuk terminal lokal.
+    key: String,
+    /// Untuk judul menu snippet.
+    label: String,
+    /// Nama dan grup untuk lingkup snippet. Kosong di terminal lokal, jadi di sana hanya snippet untuk semua host yang
+    /// berlaku.
     name: String,
     group: String,
     /// Host sensitif: yang langsung berjalan dikonfirmasi dulu, sama seperti paste.
@@ -200,11 +205,20 @@ struct TabHost {
 }
 
 fn tab_host(sessions: &Sessions, profiles: &ProfileStore, tab: u32) -> Result<TabHost, String> {
-    let (id, _) = sessions.tab(tab)?;
+    let Some(id) = sessions.host_of(tab)? else {
+        return Ok(TabHost {
+            key: "local".to_owned(),
+            label: "Terminal lokal".to_owned(),
+            name: String::new(),
+            group: String::new(),
+            guarded: false,
+        });
+    };
     let profiles = profiles.load().map_err(|error| error.to_string())?;
     let profile = profiles.find(id).ok_or("Host tab ini sudah tidak ada")?;
     Ok(TabHost {
-        id,
+        key: id.to_string(),
+        label: profile.name.clone(),
         name: profile.name.clone(),
         group: profile.group.clone(),
         guarded: profile.needs_guard(),
@@ -221,7 +235,7 @@ pub fn snippet_for_tab(
 ) -> Result<TabSnippets, String> {
     let host = tab_host(&sessions, &profiles, tab)?;
     let snippets = files.load()?;
-    let key = host.id.to_string();
+    let key = host.key;
     let for_host = snippets.for_host(&host.name, &host.group).map(|snippet| {
         let mut values = snippet.variables.clone();
         values.extend(snippets.remembered(&key, snippet.id));
@@ -233,7 +247,7 @@ pub fn snippet_for_tab(
     Ok(TabSnippets {
         snippets: for_host.collect(),
         categories: snippets.categories.clone(),
-        host_name: host.name,
+        host_name: host.label,
     })
 }
 
@@ -303,9 +317,7 @@ pub fn snippet_send(
     sessions.type_text(tab, payload)?;
     log::info!("Snippet ditempel: {}", snippet.title);
     // Snippet sudah terkirim; gagal mengingat nilainya cukup dicatat.
-    if let Err(error) =
-        files.update(|snippets| Ok(snippets.remember(&host.id.to_string(), id, &values)))
-    {
+    if let Err(error) = files.update(|snippets| Ok(snippets.remember(&host.key, id, &values))) {
         log::warn!("Nilai variabel snippet tidak tersimpan: {error}");
     }
     Ok(Used::Sent)

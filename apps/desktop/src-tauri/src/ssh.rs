@@ -1,4 +1,5 @@
-//! Tab SSH. Satu task per tab memegang koneksi dan shell-nya; tab yang ditutup menghentikan task itu.
+//! Tab SSH. Satu task per tab memegang koneksi dan shell-nya; tab yang ditutup menghentikan task itu. Tab terminal lokal
+//! (`local_term.rs`) memakai daftar tab dan command input, ukuran, konfirmasi output, dan tutup yang sama.
 //!
 //! Akhir sesi ditampilkan UI sebagai notifikasi singkat dan detailnya masuk log. Di terminal hanya ada output server.
 
@@ -67,6 +68,22 @@ pub struct Notice {
     severity: Severity,
 }
 
+impl Notice {
+    pub(crate) fn info(message: String) -> Self {
+        Self {
+            message,
+            severity: Severity::Info,
+        }
+    }
+
+    pub(crate) fn error(message: String) -> Self {
+        Self {
+            message,
+            severity: Severity::Error,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Severity {
@@ -111,10 +128,7 @@ impl Ending {
     fn failed(message: String) -> Self {
         Self {
             detail: message.clone(),
-            notice: Notice {
-                message,
-                severity: Severity::Error,
-            },
+            notice: Notice::error(message),
         }
     }
 
@@ -175,27 +189,27 @@ fn change_directory(path: &str) -> Vec<u8> {
     format!("cd '{}'\r", path.replace('\'', r"'\''")).into_bytes()
 }
 
-enum Input {
+pub(crate) enum Input {
     Data(Vec<u8>),
     Secret(Secret),
     Resize(PtySize),
 }
 
 /// Output ke satu terminal, dengan backpressure: pengirim menunggu saat UI tertinggal.
-struct Screen {
+pub(crate) struct Screen {
     output: Channel<InvokeResponseBody>,
     credit: Semaphore,
 }
 
 impl Screen {
-    fn new(output: Channel<InvokeResponseBody>) -> Self {
+    pub(crate) fn new(output: Channel<InvokeResponseBody>) -> Self {
         Self {
             output,
             credit: Semaphore::new(MAX_IN_FLIGHT),
         }
     }
 
-    async fn print(&self, bytes: Vec<u8>) {
+    pub(crate) async fn print(&self, bytes: Vec<u8>) {
         let size = u32::try_from(bytes.len().min(MAX_IN_FLIGHT)).unwrap_or(u32::MAX);
         if let Ok(credit) = self.credit.acquire_many(size).await {
             credit.forget(); // Dikembalikan oleh ack.
@@ -211,7 +225,8 @@ impl Screen {
 }
 
 struct Tab {
-    host: Uuid,
+    /// Profil host tab SSH; `None` untuk terminal lokal.
+    host: Option<Uuid>,
     /// Shell sedang terbuka.
     connected: Arc<AtomicBool>,
     input: mpsc::Sender<Input>,
@@ -251,10 +266,53 @@ impl Sessions {
         Ok(self.tab(id)?.1)
     }
 
+    /// Profil host tab ini, atau `None` untuk terminal lokal.
+    pub fn host_of(&self, id: u32) -> Result<Option<Uuid>, String> {
+        let tabs = self.lock();
+        Ok(tabs.get(&id).ok_or("Tab tidak ditemukan")?.host)
+    }
+
     pub fn tab(&self, id: u32) -> Result<(Uuid, Arc<Files>), String> {
         let tabs = self.lock();
         let tab = tabs.get(&id).ok_or("Tab tidak ditemukan")?;
-        Ok((tab.host, Arc::clone(&tab.files)))
+        let host = tab.host.ok_or("Panel file hanya untuk tab SSH")?;
+        Ok((host, Arc::clone(&tab.files)))
+    }
+
+    /// Memasang tab baru, atau mengganti tab dengan id yang sama (sambung ulang). Task tab membaca `Opened`.
+    pub(crate) fn open_tab(
+        &self,
+        id: u32,
+        host: Option<Uuid>,
+        output: Channel<InvokeResponseBody>,
+    ) -> Result<Opened, String> {
+        let (sender, input) = mpsc::channel(MAX_QUEUED_INPUT);
+        let (open, closed) = oneshot::channel();
+        let connected = Arc::new(AtomicBool::new(false));
+        let screen = Arc::new(Screen::new(output));
+        let files = Arc::new(Files::default());
+        let mut tabs = self.lock();
+        if tabs.len() >= MAX_TABS && !tabs.contains_key(&id) {
+            return Err(format!("Paling banyak {MAX_TABS} tab"));
+        }
+        let tab = Tab {
+            host,
+            connected: Arc::clone(&connected),
+            input: sender,
+            _open: open,
+            screen: Arc::clone(&screen),
+            files: Arc::clone(&files),
+        };
+        if let Some(previous) = tabs.insert(id, tab) {
+            previous.screen.credit.close();
+        }
+        Ok(Opened {
+            input,
+            closed,
+            connected,
+            screen,
+            files,
+        })
     }
 
     /// Tab mana pun yang sedang tersambung ke `address` lewat profil `host`.
@@ -262,7 +320,7 @@ impl Sessions {
         let tabs = self.lock();
         let online = tabs
             .values()
-            .find(|tab| tab.host == host && tab.files.is_online(address));
+            .find(|tab| tab.host == Some(host) && tab.files.is_online(address));
         online.map(|tab| Arc::clone(&tab.files))
     }
 
@@ -292,7 +350,33 @@ impl Sessions {
     }
 }
 
-fn pty_size(columns: u32, rows: u32) -> PtySize {
+/// Bagian tab yang dipegang task-nya.
+pub(crate) struct Opened {
+    pub(crate) input: mpsc::Receiver<Input>,
+    /// Selesai saat tab ditutup atau diganti.
+    pub(crate) closed: oneshot::Receiver<()>,
+    /// Shell sedang terbuka.
+    pub(crate) connected: Arc<AtomicBool>,
+    pub(crate) screen: Arc<Screen>,
+    files: Arc<Files>,
+}
+
+/// Akhir task tab: mode terminal yang mungkin ditinggalkan program dikembalikan, lalu UI diberi tahu.
+pub(crate) async fn end_tab(
+    connected: &AtomicBool,
+    screen: &Screen,
+    state: &Channel<TabState>,
+    notice: Notice,
+    lost: bool,
+) {
+    if connected.swap(false, Ordering::Relaxed) {
+        screen.print(RESET_MODES.to_vec()).await;
+    }
+    // Gagal hanya kalau webview sudah ditutup.
+    let _ = state.send(TabState::Ended { notice, lost });
+}
+
+pub(crate) fn pty_size(columns: u32, rows: u32) -> PtySize {
     PtySize {
         columns: columns.clamp(1, MAX_PTY_SIDE),
         rows: rows.clamp(1, MAX_PTY_SIDE),
@@ -313,28 +397,13 @@ pub fn ssh_open(
     on_output: Channel<InvokeResponseBody>,
     on_state: Channel<TabState>,
 ) -> Result<(), String> {
-    let (sender, receiver) = mpsc::channel(MAX_QUEUED_INPUT);
-    let (open, closed) = oneshot::channel();
-    let connected = Arc::new(AtomicBool::new(false));
-    let screen = Arc::new(Screen::new(on_output));
-    let files = Arc::new(Files::default());
-    {
-        let mut tabs = sessions.lock();
-        if tabs.len() >= MAX_TABS && !tabs.contains_key(&id) {
-            return Err(format!("Paling banyak {MAX_TABS} tab SSH"));
-        }
-        let tab = Tab {
-            host,
-            connected: Arc::clone(&connected),
-            input: sender,
-            _open: open,
-            screen: Arc::clone(&screen),
-            files: Arc::clone(&files),
-        };
-        if let Some(previous) = tabs.insert(id, tab) {
-            previous.screen.credit.close();
-        }
-    }
+    let Opened {
+        input: receiver,
+        closed,
+        connected,
+        screen,
+        files,
+    } = sessions.open_tab(id, Some(host), on_output)?;
     let profiles = Arc::clone(&sessions.profiles);
     let used = Arc::clone(&sessions.profiles);
     let known_hosts = Arc::clone(&sessions.known_hosts);
@@ -366,14 +435,7 @@ pub fn ssh_open(
             Err(_) => Ending::failed("Daftar host gagal dibaca".to_owned()),
         };
         log::log!(ending.level(), "{}", ending.detail);
-        if connected.swap(false, Ordering::Relaxed) {
-            screen.print(RESET_MODES.to_vec()).await;
-        }
-        // Gagal hanya kalau webview sudah ditutup.
-        let _ = on_state.send(TabState::Ended {
-            notice: ending.notice,
-            lost,
-        });
+        end_tab(&connected, &screen, &on_state, ending.notice, lost).await;
     });
     Ok(())
 }
@@ -406,7 +468,11 @@ pub async fn ssh_inject(
     let (host, connected, input) = {
         let tabs = sessions.lock();
         let tab = tabs.get(&id).ok_or("Tab tidak ditemukan")?;
-        (tab.host, Arc::clone(&tab.connected), tab.input.downgrade())
+        // Secret dari vault tidak pernah dikirim ke proses lokal.
+        let host = tab
+            .host
+            .ok_or("Password tersimpan hanya dikirim ke tab SSH")?;
+        (host, Arc::clone(&tab.connected), tab.input.downgrade())
     };
     if !connected.load(Ordering::Relaxed) {
         return Err(NOT_CONNECTED.to_owned());
@@ -463,8 +529,10 @@ pub fn ssh_close(sessions: State<'_, Sessions>, edits: State<'_, Edits>, id: u32
     };
     // Task yang sedang menunggu UI harus ikut berhenti.
     tab.screen.credit.close();
-    let host = tab.host;
-    if !tabs.values().any(|other| other.host == host) {
+    let Some(host) = tab.host else {
+        return;
+    };
+    if !tabs.values().any(|other| other.host == Some(host)) {
         let edits = edits.inner().clone();
         tauri::async_runtime::spawn(async move { edits.host_closed(host).await });
     }

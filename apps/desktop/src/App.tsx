@@ -23,11 +23,14 @@ import {
   importVault,
   listEdits,
   listHosts,
+  localSession,
   lockVault,
   type MaxButtonLook,
   rememberVault,
   type SessionNotice,
   saveHost,
+  type ShellChoice,
+  shellList,
   sshSession,
   type TerminalSession,
   type ThemeProblem,
@@ -57,14 +60,22 @@ import { useSettings } from "./useSettings";
 import { useThemes } from "./useThemes";
 import { useUpdates } from "./useUpdates";
 
-interface Tab {
+/** Tab SSH ke sebuah host, atau terminal lokal. */
+type Tab = {
   id: number;
-  /** Saat tab dibuka. Dipakai kalau host-nya sudah dihapus. */
-  host: Host;
   session: TerminalSession;
-  /** Berapa kali user meminta sambung ulang tab ini. */
+  /** Berapa kali user meminta sambung ulang (atau menjalankan ulang) tab ini. */
   reconnects: number;
-}
+} & (
+  | {
+      kind: "ssh";
+      /** Saat tab dibuka. Dipakai kalau host-nya sudah dihapus. */
+      host: Host;
+    }
+  | { kind: "local"; shell: ShellChoice }
+);
+
+const tabName = (tab: Tab) => (tab.kind === "ssh" ? tab.host.name : tab.shell.name);
 
 /** Shortcut yang bekerja pada tab: aksinya, atau nomor tab untuk Ctrl+1..9. */
 type TabKey = "closeTab" | "nextTab" | "previousTab" | "duplicateTab" | "reconnect" | number;
@@ -87,6 +98,8 @@ export function App() {
   /** `null` = pengelola host tertutup. */
   const [manager, setManager] = useState<{ start: FormTarget | null } | null>(null);
   const [tabs, setTabs] = useState<Tab[]>([]);
+  /** Shell yang terpasang, dideteksi sekali saat aplikasi dibuka. */
+  const [shells, setShells] = useState<ShellChoice[]>([]);
   const [active, setActive] = useState(0);
   // Diisi setiap render, supaya handler tombol di bawah selalu melihat tab terbaru.
   const tabKey = useRef<(key: TabKey, repeat: boolean) => void>(null);
@@ -143,6 +156,7 @@ export function App() {
   useEffect(() => {
     listHosts().then(setList, report);
     vaultState(setVault).then(setVault, report);
+    shellList().then(setShells, report);
   }, [report]);
 
   useEffect(() => {
@@ -221,7 +235,7 @@ export function App() {
       } else if (action === "openSettings") {
         setSettingsOpen(true);
       } else if (action === "toggleFiles") {
-        if (!event.repeat && hasTabs) {
+        if (!event.repeat && tabs.some((tab) => tab.id === active && tab.kind === "ssh")) {
           setFilesOpen((open) => !open);
         }
       } else if (action === "openEdits") {
@@ -265,9 +279,16 @@ export function App() {
   const connect = (host: Host) => {
     const id = nextTab.current++;
     const session = sshSession(id, host.id);
-    setTabs((existing) => [...existing, { id, host, session, reconnects: 0 }]);
+    setTabs((existing) => [...existing, { id, kind: "ssh", host, session, reconnects: 0 }]);
     setActive(id);
   };
+  const openShell = (shell: ShellChoice) => {
+    const id = nextTab.current++;
+    const session = localSession(id, shell.key);
+    setTabs((existing) => [...existing, { id, kind: "local", shell, session, reconnects: 0 }]);
+    setActive(id);
+  };
+  const duplicateTab = (tab: Tab) => (tab.kind === "ssh" ? connect(tab.host) : openShell(tab.shell));
   const closeTabs = (ids: readonly number[]) => {
     const closing = new Set(ids);
     for (const tab of tabs) {
@@ -291,14 +312,17 @@ export function App() {
   };
   // Perubahan host langsung berlaku untuk tab yang sudah terbuka.
   const hosts = new Map(hostsIn(list, { kind: "all" }).map((host) => [host.id, host]));
-  const current = tabs.map((tab) => ({ ...tab, host: hosts.get(tab.host.id) ?? tab.host }));
-  const openTabs: OpenTab[] = current.map(({ id, host, session }) => ({
-    id,
-    hostId: host.id,
-    name: host.name,
-    address: address(host),
-    connected: connected.has(session),
-    transfers: transfers.get(id) ?? 0,
+  const current = tabs.map((tab): Tab =>
+    tab.kind === "ssh" ? { ...tab, host: hosts.get(tab.host.id) ?? tab.host } : tab,
+  );
+  // Terminal lokal tidak ditanyakan saat ditutup: tidak ada koneksi, transfer, atau edit yang ikut hilang.
+  const openTabs: OpenTab[] = current.map((tab) => ({
+    id: tab.id,
+    hostId: tab.kind === "ssh" ? tab.host.id : "",
+    name: tabName(tab),
+    address: tab.kind === "ssh" ? address(tab.host) : tab.shell.program,
+    connected: tab.kind === "ssh" && connected.has(tab.session),
+    transfers: transfers.get(tab.id) ?? 0,
   }));
   // Seperti versi Java: tab hanya ditanyakan kalau masih ada yang aktif, dan beberapa tab cukup sekali.
   const askCloseTabs = (ids: readonly number[], title: string = t.app.closeTabTitle) => {
@@ -340,7 +364,7 @@ export function App() {
     if (key === "closeTab") {
       askCloseTab(tab.id);
     } else if (key === "duplicateTab") {
-      connect(tab.host);
+      duplicateTab(tab);
     } else {
       reconnectTab(tab.id);
     }
@@ -493,6 +517,8 @@ export function App() {
             <HostPanel
               groups={list.groups}
               onConnect={connect}
+              shells={shells}
+              onOpenShell={openShell}
               onEdit={(host) => openManager({ host, group: "" })}
               onManage={() => openManager(null)}
               onImport={(source) => {
@@ -518,24 +544,32 @@ export function App() {
             >
               {current.length > 0 && (
                 <nav className="tabs tab-strip" aria-label={t.app.tabs}>
-                  {current.map(({ id, host }) => (
+                  {current.map((tab) => (
                     <span
-                      key={id}
-                      className={id === active ? "tab active" : "tab"}
+                      key={tab.id}
+                      className={tab.id === active ? "tab active" : "tab"}
                       onContextMenu={(event) => {
                         event.preventDefault();
                         // Seperti versi Java: tab-nya dipilih dulu, jadi jelas tab mana yang dimaksud menu. Menunya dibuka
                         // sesudah terminal tab itu mengambil fokus, supaya Esc dan tombol panah sampai ke menu.
-                        setActive(id);
-                        const at = { id, x: event.clientX, y: event.clientY };
+                        setActive(tab.id);
+                        const at = { id: tab.id, x: event.clientX, y: event.clientY };
                         requestAnimationFrame(() => setTabMenu(at));
                       }}
                     >
-                      <button type="button" onClick={() => setActive(id)}>
-                        <span className="environment" data-environment={host.environment} />
-                        {host.name}
+                      <button type="button" onClick={() => setActive(tab.id)}>
+                        {tab.kind === "ssh" ? (
+                          <span className="environment" data-environment={tab.host.environment} />
+                        ) : (
+                          <Icon name="terminal" size={14} className="shell-icon" />
+                        )}
+                        {tabName(tab)}
                       </button>
-                      <button type="button" aria-label={t.app.closeTab(host.name)} onClick={() => askCloseTab(id)}>
+                      <button
+                        type="button"
+                        aria-label={t.app.closeTab(tabName(tab))}
+                        onClick={() => askCloseTab(tab.id)}
+                      >
                         <Icon name="close" size={14} />
                       </button>
                     </span>
@@ -544,7 +578,7 @@ export function App() {
               )}
               {tabMenu && menuTab && (
                 <Menu
-                  label={t.app.tabMenu(menuTab.host.name)}
+                  label={t.app.tabMenu(tabName(menuTab))}
                   at={tabMenu}
                   groups={[
                     [
@@ -552,7 +586,7 @@ export function App() {
                         icon: "copy",
                         label: t.shortcuts.actions.duplicateTab,
                         keys: bindings.duplicateTab,
-                        run: () => connect(menuTab.host),
+                        run: () => duplicateTab(menuTab),
                       },
                       {
                         icon: "reconnect",
@@ -605,17 +639,17 @@ export function App() {
                     </div>
                   )}
                   {tabs.length === 0 && <p className="empty">{t.app.pickHost}</p>}
-                  {current.map(({ id, host, session, reconnects }) => (
+                  {current.map((tab) => (
                     <TerminalView
-                      key={id}
-                      session={session}
-                      reconnects={reconnects}
-                      active={id === active}
+                      key={tab.id}
+                      session={tab.session}
+                      reconnects={tab.reconnects}
+                      active={tab.id === active}
                       theme={terminal}
                       settings={settings}
                       shortcuts={bindings}
-                      hostName={host.name}
-                      guarded={host.guarded}
+                      hostName={tabName(tab)}
+                      guarded={tab.kind === "ssh" && tab.host.guarded}
                       onError={report}
                       onNotify={notify}
                       onSettings={changeSettings}
@@ -625,17 +659,17 @@ export function App() {
                     />
                   ))}
                   <ToastHost>
-                    {current.map(({ id, host, session }) => {
-                      const notice = ended.get(session);
+                    {current.map((tab) => {
+                      const notice = ended.get(tab.session);
                       return (
                         notice && (
                           <SessionToast
-                            key={id}
-                            hostName={host.name}
+                            key={tab.id}
+                            hostName={tabName(tab)}
                             notice={notice}
-                            onShowTab={id === active ? undefined : () => setActive(id)}
+                            onShowTab={tab.id === active ? undefined : () => setActive(tab.id)}
                             onShowLog={() => setLogOpen(true)}
-                            onDismiss={() => setSessionNotice(session, null)}
+                            onDismiss={() => setSessionNotice(tab.session, null)}
                           />
                         )
                       );
@@ -643,26 +677,28 @@ export function App() {
                     {appToasts}
                   </ToastHost>
                 </main>
-                {current.map(({ id, host, session }) => (
+                {current.map((tab) =>
+                  tab.kind === "ssh" && (
                   <FilePanel
-                    key={id}
-                    tab={id}
-                    hostId={host.id}
+                    key={tab.id}
+                    tab={tab.id}
+                    hostId={tab.host.id}
                     openWith={settings.openWith}
                     columns={settings.fileColumns}
                     onColumns={(fileColumns) => changeSettings({ fileColumns })}
                     localPanel={settings.fileLocalPanel}
                     onLocalPanel={(fileLocalPanel) => changeSettings({ fileLocalPanel })}
-                    hostName={host.name}
-                    connected={connected.has(session)}
-                    visible={filesOpen && id === active}
+                    hostName={tab.host.name}
+                    connected={connected.has(tab.session)}
+                    visible={filesOpen && tab.id === active}
                     width={settings.filePanelWidth}
                     onWidth={(filePanelWidth) => changeSettings({ filePanelWidth })}
                     onClose={() => setFilesOpen(false)}
                     onNotify={notify}
                     onTransfers={reportTransfers}
                   />
-                ))}
+                  ),
+                )}
               </div>
               {logOpen && <LogPanel onClose={() => setLogOpen(false)} onError={report} />}
             </div>

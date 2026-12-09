@@ -10,6 +10,7 @@ mod hosts;
 mod instance;
 mod known_hosts;
 mod local;
+mod local_term;
 mod logging;
 mod network;
 mod prompts;
@@ -86,6 +87,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ))
         .manage(vault)
         .manage(prompts::NativePrompter::default())
+        .manage(local_term::LocalShells::default())
         .manage(sftp::Dropped::default())
         .manage(paths)
         .setup(move |app| {
@@ -150,6 +152,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ssh::ssh_resize,
             ssh::ssh_ack,
             ssh::ssh_close,
+            local_term::shell_list,
+            local_term::shell_open,
             sftp::sftp_list,
             sftp::sftp_download,
             sftp::sftp_upload,

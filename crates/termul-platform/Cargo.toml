@@ -6,6 +6,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+portable-pty.workspace = true
 thiserror.workspace = true
 zeroize.workspace = true
 

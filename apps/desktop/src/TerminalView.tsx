@@ -227,9 +227,10 @@ export function TerminalView(props: Props) {
       if (combo === "Ctrl+Shift+V" || combo === CLOSE_WINDOW || tabNumberOf(combo) !== null) {
         return false;
       }
-      // Seperti versi Java: `exit` atau `logout` lalu Enter, dan Ctrl+D di prompt kosong, ditanyakan dulu.
+      // Seperti versi Java: `exit` atau `logout` lalu Enter, dan Ctrl+D di prompt kosong, ditanyakan dulu. Terminal lokal
+      // tidak ditanya, karena menjalankannya ulang semudah menekan Enter.
       const exitKey = combo === "Enter" || combo === "NumpadEnter" ? "enter" : combo === "Ctrl+D" ? "ctrlD" : null;
-      if (exitKey && live && event.type === "keydown" && term.buffer.active.type === "normal") {
+      if (exitKey && live && session.kind === "ssh" && event.type === "keydown" && term.buffer.active.type === "normal") {
         const buffer = term.buffer.active;
         const line = buffer.getLine(buffer.baseY + buffer.cursorY)?.translateToString(true);
         if (exitKey === "enter" ? isExitCommand(line) : isEmptyPrompt(line)) {
@@ -248,6 +249,11 @@ export function TerminalView(props: Props) {
       if (action === "terminalSearch" && term.buffer.active.type === "alternate") {
         return true;
       }
+      const inject = session.inject;
+      // Terminal lokal tidak punya password tersimpan, jadi tombolnya sampai ke shell seperti biasa.
+      if ((action === "injectSudo" || action === "injectRoot") && !inject) {
+        return true;
+      }
       const down = event.type === "keydown";
       if (action === "copy") {
         event.preventDefault();
@@ -256,8 +262,8 @@ export function TerminalView(props: Props) {
         }
       } else if (action === "injectSudo" || action === "injectRoot") {
         // Tombol yang ditahan tidak boleh mengirim password berkali-kali.
-        if (down && !event.repeat) {
-          session.inject(action === "injectSudo" ? "sudo" : "root").catch(onError);
+        if (down && !event.repeat && inject) {
+          inject(action === "injectSudo" ? "sudo" : "root").catch(onError);
         }
       } else if (action === "terminalSearch") {
         if (down) {
@@ -557,7 +563,7 @@ export function TerminalView(props: Props) {
       ) : (
         state === "connecting" && (
           <p className="connecting" role="status">
-            {t.terminal.connecting(hostName)}
+            {session.kind === "local" ? t.terminal.starting(hostName) : t.terminal.connecting(hostName)}
           </p>
         )
       )}
@@ -596,7 +602,7 @@ export function TerminalView(props: Props) {
           }}
         >
           <Icon name="reconnect" />
-          {t.terminal.reconnect}
+          {session.kind === "local" ? t.terminal.restart : t.terminal.reconnect}
         </button>
       )}
     </div>

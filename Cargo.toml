@@ -23,6 +23,8 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 # hmac dan sha1 hanya untuk nama host ter-hash di known_hosts; versinya sama dengan yang dibawa russh.
 hmac = "0.13"
 log = { version = "0.4", features = ["std"] }
+# Terminal lokal (ConPTY di Windows). Rilis terakhirnya Feb 2025, jadi dibungkus `termul_platform::pty`.
+portable-pty = "0.9"
 # Dikunci: masih 0.x dan memegang auth. Naikkan hanya setelah integration test lolos.
 russh = { version = "=0.66.1", default-features = false, features = [
     "ring",

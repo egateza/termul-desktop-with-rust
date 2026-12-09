@@ -68,6 +68,8 @@
     "allow-ssh-resize",
     "allow-ssh-ack",
     "allow-ssh-close",
+    "allow-shell-list",
+    "allow-shell-open",
     "allow-sftp-list",
     "allow-sftp-download",
     "allow-sftp-upload",

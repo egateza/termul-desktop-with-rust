@@ -18,14 +18,14 @@ pub enum PathsError {
 }
 
 #[derive(Debug, Clone, Copy)]
-enum Os {
+pub(crate) enum Os {
     Windows,
     Mac,
     Other,
 }
 
 impl Os {
-    const fn current() -> Self {
+    pub(crate) const fn current() -> Self {
         if cfg!(windows) {
             Self::Windows
         } else if cfg!(target_os = "macos") {

@@ -7,6 +7,7 @@ pub mod files;
 pub mod hooks;
 pub mod image;
 mod json;
+pub mod local_shell;
 pub mod paths;
 pub mod profile;
 pub mod secret;

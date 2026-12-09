@@ -350,7 +350,16 @@ Fitur Fase 3 lainnya:
   menghitung dialog yang sedang tampil (`native_dialog_open`). Diuji 2026-12-09 lewat aplikasi ke container OpenSSH:
   ketikan saat terkunci tidak sampai ke server, pindah tab 0,3 detik dan klik sidebar tidak mengunci, blur window
   mengunci, Ctrl+Tab tetap jalan. Menunggu user mencoba pindah aplikasi sungguhan (Alt+Tab) dan dialog password
-- [ ] Terminal lokal: PowerShell, cmd, Git Bash, WSL
+- [~] Terminal lokal: PowerShell, cmd, Git Bash, WSL (ADR 0017). Shell terdeteksi otomatis seperti `LocalShells` versi
+  Java (PowerShell 7, Windows PowerShell, Command Prompt, Git Bash, distro WSL tanpa Docker Desktop; `$SHELL` dan
+  `/etc/shells` di macOS/Linux), tampil di bagian "Terminal lokal" di bawah daftar host, tanpa profil buatan user.
+  PTY lewat `portable-pty` (ConPTY) di `termul-platform`. Tab lokal memakai daftar tab, input, backpressure, dan
+  snippet (hanya lingkup semua host) yang sama dengan SSH; password dari vault, panel file, dan konfirmasi `exit` tidak
+  ada di tab lokal, dan Rust menolak inject ke tab lokal. Diuji 2026-12-10 lewat aplikasi: kelima shell di PC ini
+  menjalankan perintah dengan `COLORTERM=truecolor` (WSL lewat `WSLENV`, mulai di `/home`), `exit` menampilkan
+  Jalankan ulang lalu Enter menjalankannya lagi, dan menutup tab yang sedang menjalankan `ping -t` menghentikan cmd,
+  ping, dan conhost tanpa sisa. Menunggu dicoba user. Konfirmasi tutup saat ada perintah yang masih berjalan (versi
+  Java) belum dibawa
 - [ ] Port forwarding local, remote, dynamic
 - [ ] Split tab
 - [x] Snippet seperti versi Java (ADR 0016): menu di terminal per favorit dan kategori, dengan pencarian, dibuka dan
@@ -436,7 +445,7 @@ sungguhan. MVP meniru perilaku itu supaya profil lama tetap jalan.
 ## Langkah berikutnya
 
 Pekerjaan kode (disepakati user 2026-12-09): lima task paritas versi Java di Fase 3 sesuai urutannya, lalu kunci profil
-sensitif (selesai), terminal lokal, port forwarding, split tab, dan terakhir auto-sudo.
+sensitif (selesai), terminal lokal (selesai), port forwarding, split tab, dan terakhir auto-sudo.
 
 Uji oleh user:
 

@@ -366,6 +366,8 @@ button:not(.button):active:not(:disabled) {
 }
 
 .tab button {
+  display: inline-flex;
+  align-items: center;
   height: 100%;
   padding: 0 8px;
   color: inherit;
@@ -859,6 +861,11 @@ li:hover .host-edit,
 
 .environment[data-environment="DEV"] {
   background: #30a46c;
+}
+
+/* Pengganti titik environment untuk terminal lokal, di daftar host dan di tab. */
+.shell-icon {
+  margin-right: 6px;
 }
 
 .tab .environment[data-environment="NONE"] {

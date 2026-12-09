@@ -55,6 +55,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "ssh_resize",
         "ssh_ack",
         "ssh_close",
+        "shell_list",
+        "shell_open",
         "sftp_list",
         "sftp_download",
         "sftp_upload",

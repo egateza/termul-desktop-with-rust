@@ -20,6 +20,8 @@ pub mod open_copy;
 pub mod open_file;
 pub mod open_with;
 pub mod private_dir;
+pub mod pty;
 pub mod snap;
 pub mod sound;
 pub mod wallpaper;
+pub mod wsl;

@@ -157,6 +157,7 @@ export const en: Messages = {
 
   panel: {
     search: "Search hosts",
+    localTerminals: "Local terminals",
     editHost: (name) => `Edit ${name}`,
     noMatch: "No matching hosts.",
     empty: "No hosts yet.",
@@ -369,6 +370,8 @@ export const en: Messages = {
 
   terminal: {
     connecting: (host) => `Connecting to ${host}…`,
+    starting: (shell) => `Starting ${shell}…`,
+    restart: "Run again (Enter)",
     exitTitle: "Leave the session",
     exitBody: (host) => `You are about to leave the session to ${host}. Continue?`,
     exitAccept: "Leave",

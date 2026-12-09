@@ -187,6 +187,7 @@ export const id = {
 
   panel: {
     search: "Cari host",
+    localTerminals: "Terminal lokal",
     editHost: (name: string) => `Edit ${name}`,
     noMatch: "Tidak ada host yang cocok.",
     empty: "Belum ada host.",
@@ -386,6 +387,8 @@ export const id = {
 
   terminal: {
     connecting: (host: string) => `Menyambung ke ${host}…`,
+    starting: (shell: string) => `Menjalankan ${shell}…`,
+    restart: "Jalankan ulang (Enter)",
     exitTitle: "Keluar dari sesi",
     exitBody: (host: string) => `Anda akan keluar dari sesi ke ${host}. Lanjutkan?`,
     exitAccept: "Keluar",

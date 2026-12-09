@@ -1,14 +1,20 @@
-import { useState } from "react";
+import { type KeyboardEvent, useState } from "react";
 import { foldKey, searchGroups, toggleFold } from "./hosts";
 import { useMessages } from "./i18n";
 import { Icon } from "./icons";
 import { ImportButton, type ImportSource } from "./ImportButton";
 import { useShortcut, withKey } from "./ShortcutsContext";
-import { type Host, type HostGroup, javaFound } from "./ipc";
+import { type Host, type HostGroup, javaFound, type ShellChoice } from "./ipc";
+
+/** Kunci lipatan bagian terminal lokal; grup host memakai awalan `group:` (lihat `foldKey`). */
+const LOCAL_FOLD = "local";
 
 interface Props {
   groups: HostGroup[];
   onConnect: (host: Host) => void;
+  /** Shell yang terpasang, untuk bagian Terminal lokal. */
+  shells: readonly ShellChoice[];
+  onOpenShell: (shell: ShellChoice) => void;
   onEdit: (host: Host | null) => void;
   onManage: () => void;
   onImport: (source: ImportSource) => void;
@@ -23,20 +29,33 @@ interface Props {
 }
 
 export function HostPanel(props: Props) {
-  const { groups, onConnect, onEdit, onSettings } = props;
+  const { groups, onConnect, onOpenShell, onEdit, onSettings } = props;
   const t = useMessages();
   const managerKey = useShortcut("openManager");
   const settingsKey = useShortcut("openSettings");
   const snippetsKey = useShortcut("openSnippets");
   const [query, setQuery] = useState("");
-  /** Klik sekali memilih host; klik dua kali atau Enter membuka terminal. */
+  /** Klik sekali memilih host atau shell; klik dua kali atau Enter membuka terminal. */
   const [selected, setSelected] = useState<string | null>(null);
   const found = searchGroups(groups, query);
+  const needle = query.trim().toLowerCase();
+  const shells = props.shells.filter(
+    (shell) => !needle || shell.name.toLowerCase().includes(needle) || shell.program.toLowerCase().includes(needle),
+  );
   // Selama mencari, semua grup dibuka tanpa mengubah yang tersimpan, seperti versi Java.
   const searching = query.trim() !== "";
+  const shellsOpen = searching || !props.collapsed.includes(LOCAL_FOLD);
   const isOpen = (name: string) => searching || !name || !props.collapsed.includes(foldKey(name));
   const hasHosts = groups.some(({ hosts }) => hosts.length > 0);
   const first = found[0]?.hosts[0];
+  /** Enter pada tombol dihitung klik, yang hanya memilih; Enter di sini yang membuka terminal. */
+  const openOnEnter = (key: string, open: () => void) => (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (event.key === "Enter" && !event.repeat) {
+      event.preventDefault();
+      setSelected(key);
+      open();
+    }
+  };
 
   return (
     <aside className="hosts">
@@ -45,6 +64,9 @@ export function HostPanel(props: Props) {
           event.preventDefault();
           if (query && first) {
             onConnect(first);
+            setQuery("");
+          } else if (query && shells[0]) {
+            onOpenShell(shells[0]);
             setQuery("");
           }
         }}
@@ -92,14 +114,7 @@ export function HostPanel(props: Props) {
                     data-tip={host.notes ?? undefined}
                     onClick={() => setSelected(host.id)}
                     onDoubleClick={() => onConnect(host)}
-                    onKeyDown={(event) => {
-                      // Enter pada tombol dihitung klik, yang sekarang hanya memilih.
-                      if (event.key === "Enter" && !event.repeat) {
-                        event.preventDefault();
-                        setSelected(host.id);
-                        onConnect(host);
-                      }
-                    }}
+                    onKeyDown={openOnEnter(host.id, () => onConnect(host))}
                   >
                     <span className="environment" data-environment={host.environment} />
                     <span className="host-name">{host.name}</span>
@@ -122,6 +137,44 @@ export function HostPanel(props: Props) {
           </section>
         ))}
         {found.length === 0 && <p>{hasHosts ? t.panel.noMatch : t.panel.empty}</p>}
+        {shells.length > 0 && (
+          <section>
+            <h2>
+              <button
+                type="button"
+                className="group-toggle"
+                aria-expanded={shellsOpen}
+                disabled={searching}
+                onClick={() => props.onCollapsed(toggleFold(props.collapsed, LOCAL_FOLD))}
+              >
+                <Icon name="chevron-down" size={14} className={shellsOpen ? undefined : "folded"} />
+                <span>{t.panel.localTerminals}</span>
+                {!shellsOpen && <span className="group-count">{shells.length}</span>}
+              </button>
+            </h2>
+            <ul hidden={!shellsOpen}>
+              {shells.map((shell) => {
+                const key = `shell:${shell.key}`;
+                return (
+                  <li key={key}>
+                    <button
+                      type="button"
+                      className="host"
+                      aria-current={key === selected || undefined}
+                      onClick={() => setSelected(key)}
+                      onDoubleClick={() => onOpenShell(shell)}
+                      onKeyDown={openOnEnter(key, () => onOpenShell(shell))}
+                    >
+                      <Icon name="terminal" size={14} className="shell-icon" />
+                      <span className="host-name">{shell.name}</span>
+                      <span className="host-address">{shell.program}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
       </div>
 
       <div className="hosts-actions">

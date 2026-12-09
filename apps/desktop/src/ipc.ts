@@ -884,6 +884,8 @@ export interface SessionNotice {
 export interface TerminalSession {
   /** Id tab di Rust. */
   readonly id: number;
+  /** Terminal lokal tidak punya panel file, password tersimpan, atau sambung ulang sendiri. */
+  readonly kind: "ssh" | "local";
   /** Dipanggil lagi untuk menyambung ulang setelah `ended`. */
   open(
     size: TerminalSize,
@@ -891,8 +893,11 @@ export interface TerminalSession {
     onState: (state: TabState) => void,
   ): Promise<void>;
   input(data: string): Promise<void>;
-  /** Mengirim password tersimpan beserta Enter. Hanya untuk tombol yang ditekan user. */
-  inject(kind: "sudo" | "root"): Promise<void>;
+  /**
+   * Mengirim password tersimpan beserta Enter. Hanya untuk tombol yang ditekan user, dan tidak ada di terminal lokal:
+   * secret tidak pernah dikirim ke proses lokal (Rust juga menolaknya).
+   */
+  inject?(kind: "sudo" | "root"): Promise<void>;
   resize(size: TerminalSize): Promise<void>;
   /** Memberi tahu Rust bahwa output sebanyak ini sudah diproses. */
   ack(bytes: number): Promise<void>;
@@ -902,6 +907,7 @@ export interface TerminalSession {
 export function sshSession(id: number, host: string): TerminalSession {
   return {
     id,
+    kind: "ssh",
     open: (size, onOutput, onState) =>
       invoke("ssh_open", {
         id,
@@ -910,11 +916,49 @@ export function sshSession(id: number, host: string): TerminalSession {
         onOutput: new Channel<ArrayBuffer>(onOutput),
         onState: new Channel<TabState>(onState),
       }),
-    input: (data) => invoke("ssh_input", { id, data }),
     inject: (kind) => invoke("ssh_inject", { id, kind }),
-    resize: (size) => invoke("ssh_resize", { id, ...size }),
-    ack: (bytes) => invoke("ssh_ack", { id, bytes }),
-    close: () => invoke("ssh_close", { id }),
+    ...tabCommands(id),
+  };
+}
+
+/** Tab SSH dan terminal lokal memakai command yang sama setelah dibuka (lihat `local_term.rs`). */
+function tabCommands(id: number) {
+  return {
+    input: (data: string): Promise<void> => invoke("ssh_input", { id, data }),
+    resize: (size: TerminalSize): Promise<void> => invoke("ssh_resize", { id, ...size }),
+    ack: (bytes: number): Promise<void> => invoke("ssh_ack", { id, bytes }),
+    close: (): Promise<void> => invoke("ssh_close", { id }),
+  };
+}
+
+// --- terminal lokal (src-tauri/src/local_term.rs) ---
+
+/** Shell yang terpasang. `program` = nama file programnya, sebagai keterangan. */
+export interface ShellChoice {
+  key: string;
+  name: string;
+  program: string;
+}
+
+/** Mendeteksi ulang shell yang terpasang; yang pertama adalah pilihan utama. */
+export function shellList(): Promise<ShellChoice[]> {
+  return invoke("shell_list");
+}
+
+/** Shell dipilih lewat key dari `shellList`, bukan lewat perintahnya. */
+export function localSession(id: number, shell: string): TerminalSession {
+  return {
+    id,
+    kind: "local",
+    open: (size, onOutput, onState) =>
+      invoke("shell_open", {
+        id,
+        shell,
+        ...size,
+        onOutput: new Channel<ArrayBuffer>(onOutput),
+        onState: new Channel<TabState>(onState),
+      }),
+    ...tabCommands(id),
   };
 }
 
