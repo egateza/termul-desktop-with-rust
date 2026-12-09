@@ -31,6 +31,10 @@ export const en: Messages = {
     closeTab: (name) => `Close ${name}`,
     closeTabTitle: "Close tab",
     closeTabBody: (name, address) => `End the session to ${name} (${address})?`,
+    closeTabsBody: (count) => `Close ${count} tabs and end what is still active?`,
+    tabMenu: (name) => `Tab menu for ${name}`,
+    closeOtherTabs: "Close other tabs",
+    closeTabsRight: "Close tabs to the right",
     closeTabTransfers: (count) => `${count} file transfer${count === 1 ? "" : "s"} will be cancelled.`,
     closeTabEdits: (count) =>
       `${count} edited file${count === 1 ? "" : "s"} will be closed: later saves in the editor won't be uploaded.`,

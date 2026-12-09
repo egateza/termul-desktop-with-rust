@@ -66,6 +66,10 @@ export const id = {
     closeTab: (name: string) => `Tutup ${name}`,
     closeTabTitle: "Tutup tab",
     closeTabBody: (name: string, address: string) => `Akhiri sesi ke ${name} (${address})?`,
+    closeTabsBody: (count: number) => `Tutup ${count} tab dan akhiri yang masih aktif?`,
+    tabMenu: (name: string) => `Menu tab ${name}`,
+    closeOtherTabs: "Tutup tab lain",
+    closeTabsRight: "Tutup tab di kanan",
     closeTabTransfers: (count: number) => `${count} transfer file akan dibatalkan.`,
     closeTabEdits: (count: number) =>
       `${count} file yang sedang diedit akan ditutup: simpanan berikutnya di editor tidak diunggah lagi.`,

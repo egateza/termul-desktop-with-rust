@@ -15,14 +15,23 @@ export interface OpenTab {
   transfers: number;
 }
 
-/** Edit yang ikut ditutup bersama tab ini: hanya kalau ini tab terakhir untuk host-nya (lihat `ssh_close`). */
-export function editsClosedBy(tabs: readonly OpenTab[], closing: OpenTab, edits: readonly EditRow[]): EditRow[] {
-  const others = tabs.some((tab) => tab.id !== closing.id && tab.hostId === closing.hostId);
-  return others ? [] : edits.filter((edit) => edit.host === closing.hostId);
+/**
+ * Edit yang ikut ditutup bersama tab-tab ini: edit milik host yang tidak punya tab lain lagi sesudahnya (lihat
+ * `ssh_close`).
+ */
+export function editsClosedBy(
+  tabs: readonly OpenTab[],
+  closing: readonly OpenTab[],
+  edits: readonly EditRow[],
+): EditRow[] {
+  const closingIds = new Set(closing.map((tab) => tab.id));
+  const remaining = new Set(tabs.filter((tab) => !closingIds.has(tab.id)).map((tab) => tab.hostId));
+  const closingHosts = new Set(closing.map((tab) => tab.hostId));
+  return edits.filter((edit) => closingHosts.has(edit.host) && !remaining.has(edit.host));
 }
 
-export function tabNeedsConfirm(tab: OpenTab, closedEdits: readonly EditRow[]): boolean {
-  return tab.connected || tab.transfers > 0 || closedEdits.length > 0;
+export function tabsNeedConfirm(closing: readonly OpenTab[], closedEdits: readonly EditRow[]): boolean {
+  return closing.some((tab) => tab.connected || tab.transfers > 0) || closedEdits.length > 0;
 }
 
 export type ActiveWork =
@@ -30,7 +39,7 @@ export type ActiveWork =
   | { kind: "transfers"; name: string; count: number }
   | { kind: "edit"; path: string; address: string; unsynced: boolean };
 
-/** Yang masih berjalan dan akan berhenti kalau TermUL ditutup. */
+/** Yang masih berjalan di tab-tab ini dan di edit ini, yang akan berhenti kalau semuanya ditutup. */
 export function activeWork(tabs: readonly OpenTab[], edits: readonly EditRow[]): ActiveWork[] {
   const work: ActiveWork[] = [];
   for (const { name, address, connected, transfers } of tabs) {

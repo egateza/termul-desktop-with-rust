@@ -317,7 +317,11 @@ perilaku bawaan, tanpa pengaturan atau tampilan baru.
   shortcut tidak bertambah sembilan baris. Diuji 2026-12-09 lewat aplikasi ke container OpenSSH: semua tombol bekerja
   juga saat fokus di terminal, sambung ulang mengganti proses `sshd` lama tanpa tab dianggap berakhir, dan menutup tab
   yang tersambung menampilkan konfirmasi
-- [ ] Menu klik kanan tab: Tutup, Tutup tab lain, Tutup tab di kanan, Duplikat
+- [x] Menu klik kanan tab: Duplikat, Sambung ulang, Tutup, Tutup tab lain, Tutup tab di kanan (dua yang terakhir hanya
+  tampil kalau ada tabnya), dengan shortcut di sampingnya. Seperti versi Java, tab-nya dipilih dulu, dan beberapa tab
+  yang ditutup sekaligus cukup dikonfirmasi sekali dengan daftar sesi, transfer, dan edit yang masih aktif. Diuji
+  2026-12-09 lewat aplikasi ke container OpenSSH: tab di kanan tertutup beserta sesinya di server, konfirmasi satu dan
+  beberapa tab, Batal kembali ke terminal, serta panah dan Esc di menu
 - [ ] Klik kanan di terminal seperti versi Java: salin kalau ada teks terpilih, tempel kalau tidak
 - [ ] Konfirmasi `exit` dan Ctrl+D di prompt kosong
 - [ ] Sambung ulang otomatis saat koneksi putus, dengan hitung mundur di terminal

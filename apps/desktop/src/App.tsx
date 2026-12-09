@@ -6,7 +6,7 @@ import { FilePanel } from "./FilePanel";
 import { type FormTarget, HostManager } from "./HostManager";
 import { HostPanel } from "./HostPanel";
 import type { ImportSource } from "./ImportButton";
-import { activeWork, editsClosedBy, type OpenTab, tabNeedsConfirm } from "./closing";
+import { type ActiveWork, activeWork, editsClosedBy, type OpenTab, tabsNeedConfirm } from "./closing";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { address, hostsIn } from "./hosts";
 import { Icon, IconPackContext } from "./icons";
@@ -38,6 +38,7 @@ import {
   windowReady,
 } from "./ipc";
 import { LogPanel } from "./LogPanel";
+import { Menu } from "./Menu";
 import { addNotice, type Notice } from "./notices";
 import { ReleaseDialog } from "./ReleaseDialog";
 import { TerminalView } from "./TerminalView";
@@ -113,7 +114,12 @@ export function App() {
     setTransfers((existing) => (existing.get(tab) === count ? existing : new Map(existing).set(tab, count)));
   }, []);
   /** Yang sedang ditanyakan sebelum ditutup. */
-  const [closing, setClosing] = useState<{ kind: "tab"; id: number } | { kind: "app" } | null>(null);
+  /** `title` = judul konfirmasinya, sama dengan pilihan yang diklik. */
+  const [closing, setClosing] = useState<
+    { kind: "tabs"; ids: readonly number[]; title: string } | { kind: "app" } | null
+  >(null);
+  /** Menu klik kanan tab: tab-nya dan posisi klik. */
+  const [tabMenu, setTabMenu] = useState<{ id: number; x: number; y: number } | null>(null);
   const markConnected = useCallback((session: TerminalSession, online: boolean) => {
     setConnected((existing) => {
       const next = new Set(existing);
@@ -261,20 +267,24 @@ export function App() {
     setTabs((existing) => [...existing, { id, host, session, reconnects: 0 }]);
     setActive(id);
   };
-  const closeTab = (id: number) => {
-    const closing = tabs.find((tab) => tab.id === id);
-    if (closing) {
-      setSessionNotice(closing.session, null);
-      markConnected(closing.session, false);
+  const closeTabs = (ids: readonly number[]) => {
+    const closing = new Set(ids);
+    for (const tab of tabs) {
+      if (closing.has(tab.id)) {
+        setSessionNotice(tab.session, null);
+        markConnected(tab.session, false);
+      }
     }
-    setTabs((existing) => existing.filter((tab) => tab.id !== id));
+    setTabs((existing) => existing.filter((tab) => !closing.has(tab.id)));
     setTransfers((existing) => {
       const next = new Map(existing);
-      next.delete(id);
+      for (const id of ids) {
+        next.delete(id);
+      }
       return next;
     });
-    if (id === active) {
-      const rest = tabs.filter((tab) => tab.id !== id);
+    if (closing.has(active)) {
+      const rest = tabs.filter((tab) => !closing.has(tab.id));
       setActive(rest[rest.length - 1]?.id ?? 0);
     }
   };
@@ -289,15 +299,28 @@ export function App() {
     connected: connected.has(session),
     transfers: transfers.get(id) ?? 0,
   }));
-  // Seperti versi Java: tab hanya ditanyakan kalau masih ada yang aktif.
-  const askCloseTab = (id: number) => {
-    const tab = openTabs.find((open) => open.id === id);
-    if (tab && tabNeedsConfirm(tab, editsClosedBy(openTabs, tab, edits))) {
-      setClosing({ kind: "tab", id });
+  // Seperti versi Java: tab hanya ditanyakan kalau masih ada yang aktif, dan beberapa tab cukup sekali.
+  const askCloseTabs = (ids: readonly number[], title: string = t.app.closeTabTitle) => {
+    const closingTabs = openTabs.filter((open) => ids.includes(open.id));
+    if (closingTabs.length === 0) {
+      return;
+    }
+    if (tabsNeedConfirm(closingTabs, editsClosedBy(openTabs, closingTabs, edits))) {
+      setClosing({ kind: "tabs", ids, title });
     } else {
-      closeTab(id);
+      closeTabs(ids);
     }
   };
+  const askCloseTab = (id: number) => askCloseTabs([id]);
+  const othersOf = (id: number) => tabs.filter((tab) => tab.id !== id).map((tab) => tab.id);
+  const rightOf = (id: number) =>
+    tabs.slice(tabs.findIndex((tab) => tab.id === id) + 1).map((tab) => tab.id);
+  // Tab-nya bisa tertutup selagi menunya terbuka, misalnya saat sesinya ditutup server lalu tab ditutup.
+  const menuTab = tabMenu && current.find((tab) => tab.id === tabMenu.id);
+  const reconnectTab = (id: number) =>
+    setTabs((existing) =>
+      existing.map((open) => (open.id === id ? { ...open, reconnects: open.reconnects + 1 } : open)),
+    );
   tabKey.current = (key, repeat) => {
     const ids = tabs.map((tab) => tab.id);
     if (typeof key === "number" || key === "nextTab" || key === "previousTab") {
@@ -318,41 +341,55 @@ export function App() {
     } else if (key === "duplicateTab") {
       connect(tab.host);
     } else {
-      setTabs((existing) =>
-        existing.map((open) => (open.id === tab.id ? { ...open, reconnects: open.reconnects + 1 } : open)),
-      );
+      reconnectTab(tab.id);
     }
   };
-  const closeQuestion = () => {
-    if (closing?.kind === "app") {
-      const work = activeWork(openTabs, edits);
-      const lines = work.map((item) =>
+  const workLines = (work: readonly ActiveWork[]) =>
+    work
+      .map((item) =>
         item.kind === "session"
           ? t.app.activeSession(item.name, item.address)
           : item.kind === "transfers"
             ? t.app.activeTransfers(item.name, item.count)
             : t.app.activeEdit(item.path, item.address, item.unsynced),
-      );
+      )
+      .map((line) => `• ${line}`)
+      .join("\n");
+  const closeQuestion = () => {
+    if (closing?.kind === "app") {
+      const work = activeWork(openTabs, edits);
       return {
         title: t.app.quitTitle,
         body: work.length > 0 ? t.app.quitActive : t.app.quitBody,
-        detail: work.length > 0 ? lines.map((line) => `• ${line}`).join("\n") : undefined,
+        detail: work.length > 0 ? workLines(work) : undefined,
         accept: t.app.quit,
       };
     }
-    const tab = openTabs.find((open) => open.id === closing?.id);
+    if (closing?.kind !== "tabs") {
+      return null;
+    }
+    const closingTabs = openTabs.filter((open) => closing.ids.includes(open.id));
+    const [tab] = closingTabs;
     if (!tab) {
       return null;
     }
-    const closedEdits = editsClosedBy(openTabs, tab, edits).length;
+    const closedEdits = editsClosedBy(openTabs, closingTabs, edits);
+    if (closingTabs.length > 1) {
+      return {
+        title: closing.title,
+        body: t.app.closeTabsBody(closingTabs.length),
+        detail: workLines(activeWork(closingTabs, closedEdits)),
+        accept: closing.title,
+      };
+    }
     const notes = [
       tab.transfers > 0 ? t.app.closeTabTransfers(tab.transfers) : "",
-      closedEdits > 0 ? t.app.closeTabEdits(closedEdits) : "",
+      closedEdits.length > 0 ? t.app.closeTabEdits(closedEdits.length) : "",
     ];
     return {
-      title: t.app.closeTabTitle,
+      title: closing.title,
       body: [t.app.closeTabBody(tab.name, tab.address), ...notes].filter(Boolean).join(" "),
-      accept: t.app.closeTabTitle,
+      accept: closing.title,
     };
   };
   const question = closing && closeQuestion();
@@ -481,7 +518,18 @@ export function App() {
               {current.length > 0 && (
                 <nav className="tabs tab-strip" aria-label={t.app.tabs}>
                   {current.map(({ id, host }) => (
-                    <span key={id} className={id === active ? "tab active" : "tab"}>
+                    <span
+                      key={id}
+                      className={id === active ? "tab active" : "tab"}
+                      onContextMenu={(event) => {
+                        event.preventDefault();
+                        // Seperti versi Java: tab-nya dipilih dulu, jadi jelas tab mana yang dimaksud menu. Menunya dibuka
+                        // sesudah terminal tab itu mengambil fokus, supaya Esc dan tombol panah sampai ke menu.
+                        setActive(id);
+                        const at = { id, x: event.clientX, y: event.clientY };
+                        requestAnimationFrame(() => setTabMenu(at));
+                      }}
+                    >
                       <button type="button" onClick={() => setActive(id)}>
                         <span className="environment" data-environment={host.environment} />
                         {host.name}
@@ -492,6 +540,58 @@ export function App() {
                     </span>
                   ))}
                 </nav>
+              )}
+              {tabMenu && menuTab && (
+                <Menu
+                  label={t.app.tabMenu(menuTab.host.name)}
+                  at={tabMenu}
+                  groups={[
+                    [
+                      {
+                        icon: "copy",
+                        label: t.shortcuts.actions.duplicateTab,
+                        keys: bindings.duplicateTab,
+                        run: () => connect(menuTab.host),
+                      },
+                      {
+                        icon: "reconnect",
+                        label: t.shortcuts.actions.reconnect,
+                        keys: bindings.reconnect,
+                        run: () => reconnectTab(menuTab.id),
+                      },
+                    ],
+                    [
+                      {
+                        icon: "close",
+                        label: t.shortcuts.actions.closeTab,
+                        keys: bindings.closeTab,
+                        run: () => askCloseTab(menuTab.id),
+                      },
+                      ...(othersOf(menuTab.id).length > 0
+                        ? [
+                            {
+                              icon: "close" as const,
+                              label: t.app.closeOtherTabs,
+                              run: () => askCloseTabs(othersOf(menuTab.id), t.app.closeOtherTabs),
+                            },
+                          ]
+                        : []),
+                      ...(rightOf(menuTab.id).length > 0
+                        ? [
+                            {
+                              icon: "close" as const,
+                              label: t.app.closeTabsRight,
+                              run: () => askCloseTabs(rightOf(menuTab.id), t.app.closeTabsRight),
+                            },
+                          ]
+                        : []),
+                    ],
+                  ]}
+                  onClose={() => {
+                    setTabMenu(null);
+                    document.querySelector<HTMLElement>(".terminal-pane:not([hidden]) textarea")?.focus();
+                  }}
+                />
               )}
               <div className="panes">
                 <main
@@ -628,7 +728,7 @@ export function App() {
                 if (answered.kind === "app") {
                   windowAction("quit").catch(report);
                 } else {
-                  closeTab(answered.id);
+                  closeTabs(answered.ids);
                 }
               }}
             />
