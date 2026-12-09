@@ -95,7 +95,10 @@ fn resolve(path: &Path) -> PathBuf {
     let mut rest = Vec::new();
     loop {
         if let Ok(resolved) = fs::canonicalize(existing) {
-            return rest.iter().rev().fold(resolved, |path, part| path.join(part));
+            return rest
+                .iter()
+                .rev()
+                .fold(resolved, |path, part| path.join(part));
         }
         match (existing.parent(), existing.file_name()) {
             (Some(parent), Some(name)) => {
