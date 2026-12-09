@@ -9,6 +9,7 @@ mod host_test;
 mod hosts;
 mod instance;
 mod known_hosts;
+mod local;
 mod logging;
 mod prompts;
 mod sftp;
@@ -55,6 +56,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .manage(updates::RunningVersion::record(&config))
         .manage(edits::Edits::new(&paths, Arc::clone(&config)))
         .manage(BookmarkStore::new(paths.bookmarks_file()))
+        .manage(Arc::new(local::Local::new(&paths)))
         .manage(edits::FileIcons::default())
         .manage(themes::Themes::new(&paths, Arc::clone(&config)))
         .manage(config)
@@ -142,12 +144,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             sftp::sftp_delete,
             sftp::sftp_change,
             sftp::sftp_cancel,
+            local::local_list,
+            local::local_drives,
+            local::local_open,
+            local::local_reveal,
+            local::local_change,
+            local::local_delete,
             edits::edit_open,
             edits::edit_list,
             edits::edit_act,
             edits::editor_list,
             edits::editor_pick_program,
             edits::editor_save,
+            edits::validation_hooks,
+            commands::config_open_folder,
             bookmarks::bookmark_list,
             bookmarks::bookmark_save,
             edits::file_icon,

@@ -133,7 +133,11 @@ export function App() {
         setEdits(event.edits);
       } else if (event.kind === "uploaded") {
         const name = printable(baseName(event.path));
-        notify(event.lineEndings ? t.edits.lineEndings(name) : t.edits.uploaded(name));
+        if (event.backup) {
+          notify(t.edits.uploadedRoot(name, printable(event.backup)));
+        } else {
+          notify(event.lineEndings ? t.edits.lineEndings(name) : t.edits.uploaded(name));
+        }
       } else {
         const name = printable(baseName(event.path));
         notify(t.edits.failed(name, printable(event.message)), { failed: true, keep: true });
@@ -173,6 +177,8 @@ export function App() {
         if (!event.repeat && hasTabs) {
           setFilesOpen((open) => !open);
         }
+      } else if (action === "openEdits") {
+        setEditsOpen(true);
       } else {
         changeSettings({ fontSize: zoomed(fontSize, action) });
       }
@@ -302,42 +308,16 @@ export function App() {
                     type="button"
                     className="edits-badge"
                     data-failed={edits.some((edit) => edit.status === "failed") || undefined}
-                    data-tip={t.edits.title}
+                    data-tip={withKey(t.edits.title, bindings.openEdits)}
                     onClick={() => setEditsOpen(true)}
                   >
                     <Icon name={edits.some((edit) => edit.status === "failed") ? "warning" : "file-text"} size={14} />
                     {t.edits.button(edits.length)}
                   </button>
                 )}
-                {hasTabs && (
-                  <button
-                    type="button"
-                    className="panel-toggle"
-                    aria-label={t.files.toggle}
-                    aria-expanded={filesOpen}
-                    data-tip={withKey(t.files.toggle, bindings.toggleFiles)}
-                    onClick={() => setFilesOpen(!filesOpen)}
-                  >
-                    <Icon name="sftp" />
-                  </button>
-                )}
               </>
             }
-          >
-            <nav className="tabs">
-              {current.map(({ id, host }) => (
-                <span key={id} className={id === active ? "tab active" : "tab"}>
-                  <button type="button" onClick={() => setActive(id)}>
-                    <span className="environment" data-environment={host.environment} />
-                    {host.name}
-                  </button>
-                  <button type="button" aria-label={t.app.closeTab(host.name)} onClick={() => closeTab(id)}>
-                    <Icon name="close" size={14} />
-                  </button>
-                </span>
-              ))}
-            </nav>
-          </TitleBar>
+          />
 
           <div className="workspace">
             <HostPanel
@@ -358,19 +338,37 @@ export function App() {
               onLock={() => void lockVault().catch(report)}
               onUnlock={() => void unlockVault().catch(report)}
             />
-            <div className="content">
+            <div
+              className="content"
+              style={
+                {
+                  "--terminal-opacity": `${settings.opacity}%`,
+                  "--image-visibility": `${settings.terminalImageVisibility / 100}`,
+                  "--image-blur": `${settings.terminalImageBlur}`,
+                } as CSSProperties
+              }
+            >
+              {current.length > 0 && (
+                <nav className="tabs tab-strip" aria-label={t.app.tabs}>
+                  {current.map(({ id, host }) => (
+                    <span key={id} className={id === active ? "tab active" : "tab"}>
+                      <button type="button" onClick={() => setActive(id)}>
+                        <span className="environment" data-environment={host.environment} />
+                        {host.name}
+                      </button>
+                      <button type="button" aria-label={t.app.closeTab(host.name)} onClick={() => closeTab(id)}>
+                        <Icon name="close" size={14} />
+                      </button>
+                    </span>
+                  ))}
+                </nav>
+              )}
               <div className="panes">
                 <main
+                  data-terminal={hasTabs || undefined}
                   data-image={terminalImage ? "" : undefined}
-                  style={
-                    {
-                      "--terminal-opacity": `${settings.opacity}%`,
-                      "--image-visibility": `${settings.terminalImageVisibility / 100}`,
-                      "--image-blur": `${settings.terminalImageBlur}`,
-                    } as CSSProperties
-                  }
                 >
-                  {terminalImage && (
+                  {terminalImage && hasTabs && (
                     <div className="terminal-image" aria-hidden="true">
                       <div style={{ backgroundImage: `url("${terminalImage}")` }} />
                     </div>
@@ -418,6 +416,8 @@ export function App() {
                     openWith={settings.openWith}
                     columns={settings.fileColumns}
                     onColumns={(fileColumns) => changeSettings({ fileColumns })}
+                    localPanel={settings.fileLocalPanel}
+                    onLocalPanel={(fileLocalPanel) => changeSettings({ fileLocalPanel })}
                     hostName={host.name}
                     connected={connected.has(session)}
                     visible={filesOpen && id === active}

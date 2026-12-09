@@ -13,6 +13,7 @@ pub mod file_icon;
 pub mod folder;
 pub mod fonts;
 pub mod instance;
+pub mod local_files;
 pub mod open_copy;
 pub mod open_file;
 pub mod open_with;

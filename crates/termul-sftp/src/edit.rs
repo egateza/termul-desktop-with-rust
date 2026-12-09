@@ -9,6 +9,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
+use termul_ssh::Connection;
+
+use crate::root::Password;
 use crate::{Sftp, SftpError, Version};
 
 /// Isinya dibaca utuh ke memori, dan editor teks tidak berguna untuk file yang jauh lebih besar.
@@ -30,6 +33,12 @@ pub struct Synced {
     lf: bool,
 }
 
+struct Prepared {
+    content: Vec<u8>,
+    fingerprint: Fingerprint,
+    line_endings: bool,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Uploaded {
     /// Salinan lokal sama dengan yang terakhir disinkronkan.
@@ -38,6 +47,8 @@ pub enum Uploaded {
         bytes: u64,
         /// CRLF dari editor diganti LF.
         line_endings: bool,
+        /// Backup isi lama di server, kalau dipasang lewat sudo.
+        backup: Option<String>,
     },
 }
 
@@ -67,6 +78,26 @@ impl Synced {
         }
     }
 
+    /// Seperti [`Synced::download`], untuk file yang tidak bisa dibaca user yang login: disalin lewat sudo.
+    pub async fn download_as_root(
+        sftp: &Sftp,
+        connection: &Connection,
+        remote: &str,
+        local: &Path,
+        password: Password,
+        progress: &(dyn Fn(u64) + Sync),
+    ) -> Result<(Self, bool), SftpError> {
+        let found = sftp.version(remote).await?;
+        if found.is_some_and(|version| version.size > MAX_SIZE) {
+            return Err(SftpError::TooLargeToEdit(remote.to_owned()));
+        }
+        let version = sftp
+            .read_as_root(connection, remote, local, password, progress)
+            .await?;
+        let content = read(local).await?;
+        Ok((Self::new(Some(version), &content), is_text(&content)))
+    }
+
     /// Versi di server yang menjadi dasar salinan lokal.
     pub fn version(&self) -> Option<Version> {
         self.version
@@ -90,24 +121,69 @@ impl Synced {
         remote: &str,
         cancelled: &CancellationToken,
     ) -> Result<Uploaded, SftpError> {
+        let Some(prepared) = self.prepare(local).await? else {
+            return Ok(Uploaded::Unchanged);
+        };
+        let version = sftp
+            .upload_content(&prepared.content, local, remote, self.version, cancelled)
+            .await?;
+        self.version = Some(version);
+        self.local = prepared.fingerprint;
+        Ok(Uploaded::Done {
+            bytes: version.size,
+            line_endings: prepared.line_endings,
+            backup: None,
+        })
+    }
+
+    /// Seperti [`Synced::upload`], tetapi lewat sudo dengan backup, hook validasi, dan rollback (lihat [`crate::root`]).
+    pub async fn upload_as_root(
+        &mut self,
+        sftp: &Sftp,
+        connection: &Connection,
+        local: &Path,
+        remote: &str,
+        hook: &str,
+        password: Password,
+    ) -> Result<Uploaded, SftpError> {
+        let Some(prepared) = self.prepare(local).await? else {
+            return Ok(Uploaded::Unchanged);
+        };
+        let installed = sftp
+            .install_as_root(
+                connection,
+                &prepared.content,
+                remote,
+                self.version,
+                hook,
+                password,
+            )
+            .await?;
+        // Tanpa versi baru, pemeriksaan konflik berikutnya dilewati script; ini hanya kalau file-nya tidak bisa di-stat.
+        self.version = installed.version;
+        self.local = prepared.fingerprint;
+        Ok(Uploaded::Done {
+            bytes: prepared.content.len() as u64,
+            line_endings: prepared.line_endings,
+            backup: Some(installed.backup),
+        })
+    }
+
+    /// Isi yang akan dikirim, atau `None` kalau tidak berubah sejak sinkron terakhir.
+    async fn prepare(&self, local: &Path) -> Result<Option<Prepared>, SftpError> {
         let content = read(local).await?;
         let fingerprint = fingerprint(&content);
         if fingerprint == self.local {
-            return Ok(Uploaded::Unchanged);
+            return Ok(None);
         }
         let converted = (self.lf && has_byte_lines(&content))
             .then(|| to_lf(&content))
             .flatten();
-        let sent = converted.as_deref().unwrap_or(&content);
-        let version = sftp
-            .upload_content(sent, local, remote, self.version, cancelled)
-            .await?;
-        self.version = Some(version);
-        self.local = fingerprint;
-        Ok(Uploaded::Done {
-            bytes: version.size,
+        Ok(Some(Prepared {
             line_endings: converted.is_some(),
-        })
+            content: converted.unwrap_or(content),
+            fingerprint,
+        }))
     }
 }
 
@@ -126,6 +202,23 @@ pub async fn read(path: &Path) -> Result<Vec<u8>, SftpError> {
 
 fn fingerprint(content: &[u8]) -> Fingerprint {
     Sha256::digest(content).into()
+}
+
+/// Byte yang diperiksa dari awal file untuk [`is_text_start`].
+pub const TEXT_SNIFF: u32 = SNIFFED as u32;
+
+/// Awal sebuah file, sepanjang [`TEXT_SNIFF`], adalah teks.
+pub fn is_text_start(start: &[u8]) -> bool {
+    is_text(start)
+}
+
+/// Awal file lokal ini teks. File yang tidak bisa dibaca dianggap bukan teks.
+pub fn looks_like_text(path: &Path) -> bool {
+    use std::io::Read;
+    let mut start = Vec::with_capacity(SNIFFED);
+    let read = std::fs::File::open(path)
+        .and_then(|file| file.take(SNIFFED as u64).read_to_end(&mut start));
+    read.is_ok() && is_text(&start)
 }
 
 /// Seperti `git`: file teks tidak memuat byte nol, kecuali UTF-16 yang ditandai BOM.
@@ -164,6 +257,21 @@ mod tests {
         assert_eq!(to_lf(b"a\r\r\nb\r").as_deref(), Some(&b"a\r\nb\r"[..]));
         assert_eq!(to_lf(b"a\rb\n"), None);
         assert_eq!(to_lf(b""), None);
+    }
+
+    #[test]
+    fn file_lokal_teks_atau_biner() {
+        let dir = tempfile::tempdir().unwrap();
+        let (text, jar) = (dir.path().join("a.sh"), dir.path().join("a.jar"));
+        std::fs::write(
+            &text,
+            "echo halo
+",
+        )
+        .unwrap();
+        std::fs::write(&jar, b"PK    ").unwrap();
+        assert!(looks_like_text(&text));
+        assert!(!looks_like_text(&jar) && !looks_like_text(&dir.path().join("hilang")));
     }
 
     #[test]

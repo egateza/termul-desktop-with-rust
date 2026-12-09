@@ -3,6 +3,9 @@ import { iconExtension } from "./fileIcons";
 import {
   baseName,
   childPath,
+  crumbs,
+  localCrumbs,
+  localPath,
   copyablePaths,
   applyBits,
   commonBits,
@@ -163,5 +166,41 @@ describe("fittingColumns", () => {
     expect(fittingColumns(all, 2000, 14)).toEqual(all);
     expect(fittingColumns(all, 420, 14)).toEqual(["size", "modified"]);
     expect(fittingColumns(all, 100, 14)).toEqual([]);
+  });
+});
+
+describe("crumbs", () => {
+  it("setiap bagian membuka path sampai bagian itu", () => {
+    expect(crumbs("/etc/nginx/sites")).toEqual([
+      { name: "/", path: "/" },
+      { name: "etc", path: "/etc" },
+      { name: "nginx", path: "/etc/nginx" },
+      { name: "sites", path: "/etc/nginx/sites" },
+    ]);
+    expect(crumbs("/")).toEqual([{ name: "/", path: "/" }]);
+    expect(crumbs("/a b/c")[2]).toEqual({ name: "c", path: "/a b/c" });
+  });
+});
+
+describe("path di PC", () => {
+  it("breadcrumb dari drive dan share jaringan", () => {
+    expect(localCrumbs("C:\\Users\\ega")).toEqual([
+      { name: "C:", path: "C:\\" },
+      { name: "Users", path: "C:\\Users" },
+      { name: "ega", path: "C:\\Users\\ega" },
+    ]);
+    expect(localCrumbs("D:\\")).toEqual([{ name: "D:", path: "D:\\" }]);
+    expect(localCrumbs("\\\\srv\\data\\a")).toEqual([
+      { name: "\\\\srv\\data", path: "\\\\srv\\data\\" },
+      { name: "a", path: "\\\\srv\\data\\a" },
+    ]);
+  });
+
+  it("path yang diketik", () => {
+    expect(localPath("C:\\Users", "ega")).toBe("C:\\Users\\ega");
+    expect(localPath("C:\\", "Windows")).toBe("C:\\Windows");
+    expect(localPath("C:\\Users", "D:")).toBe("D:\\");
+    expect(localPath("C:\\Users", "E:\\data")).toBe("E:\\data");
+    expect(localPath("C:\\Users", " ")).toBe("C:\\Users");
   });
 });

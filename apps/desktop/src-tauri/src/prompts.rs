@@ -128,6 +128,23 @@ impl NativePrompter {
             .await
     }
 
+    /// File yang tidak bisa disimpan user yang login. `true` = edit lewat sudo, `false` = lihat saja.
+    pub async fn edit_as_root(&self, place: &str, path: &str) -> bool {
+        let message = format!(
+            "File ini tidak bisa disimpan {}:\n\n{}\nEdit sebagai root dengan sudo? Setiap simpan dipasang lewat sudo, dengan \
+             backup di /var/backups/termul dan validasi seperti nginx -t kalau ada. Kalau tidak, file dibuka sebagai Lihat saja.",
+            printable(place),
+            item_list(&[path.to_owned()]),
+        );
+        self.confirm("Edit sebagai root", message).await
+    }
+
+    /// Untuk satu kali memasang file lewat sudo. Tidak disimpan.
+    pub async fn sudo_password(&self, place: &str) -> Option<Secret> {
+        let message = format!("Password sudo untuk {}. Tidak disimpan.", printable(place));
+        self.ask("Password sudo", message).await
+    }
+
     /// Program dan argumen editor yang baru, sebelum disimpan.
     pub async fn confirm_editors(&self, editors: &[termul_core::editors::Editor]) -> bool {
         let mut message =
@@ -178,6 +195,15 @@ impl NativePrompter {
             printable(place),
         );
         self.confirm("Buang perubahan", message).await
+    }
+
+    pub async fn delete_local(&self, paths: &[String]) -> bool {
+        let message = format!(
+            "Pindahkan {} item ini ke Recycle Bin?\n\n{}\nFolder ikut dipindah beserta seluruh isinya.",
+            paths.len(),
+            item_list(paths)
+        );
+        self.confirm("Hapus file di PC", message).await
     }
 
     pub async fn forget_host_keys(&self, message: String) -> bool {

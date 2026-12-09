@@ -59,3 +59,10 @@ test("ukuran font tetap di dalam batas", () => {
   expect(zoomed(8, "fontSmaller")).toBe(8);
   expect(zoomed(20, "fontReset")).toBe(14);
 });
+
+test("shortcut bawaan tidak ada yang kembar dan panel file sama dengan versi Java", () => {
+  const combos = Object.values(DEFAULT_SHORTCUTS);
+  expect(new Set(combos).size).toBe(combos.length);
+  expect(DEFAULT_SHORTCUTS.toggleFiles).toBe("Ctrl+Shift+F");
+  expect(DEFAULT_SHORTCUTS.openEdits).toBe("Ctrl+Shift+E");
+});

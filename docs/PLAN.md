@@ -244,7 +244,7 @@ Dibuat di Fase 0 bagian B dan sudah diuji ke container. Server staging tetap men
 - [x] Pengaturan font, tema, scrollback, transparansi.
   Tema gelap dan terang sudah ada, dikerjakan lebih awal atas permintaan user (tambahannya di luar plan ada di
   `CHANGELOG.md`)
-- [x] Cari di terminal (`Ctrl+Shift+F`)
+- [x] Cari di terminal (`Ctrl+F`)
 - [x] Single instance
 - [~] Installer Windows. Dibuat dan diterbitkan dengan `tools/release.ps1` (`docs/RELEASE.md`); pemasangannya belum
   dicoba, dan belum bertanda tangan
@@ -284,7 +284,7 @@ Potong dengan urutan ini: tema terang, pencarian di terminal, pengaturan transpa
 
 - [~] Panel SFTP: jelajah, upload/download, drag & drop, progress, batal, rename, mkdir, hapus, chmod.
   Dimulai 2026-12-08 atas permintaan user, sebelum pemakaian 5 hari di Fase 1 selesai. Dibagi dua tahap:
-  - [x] Jelajah dan unduh: panel di samping terminal (`Ctrl+Shift+E`), saring, urutkan, unduh file dan folder dengan
+  - [x] Jelajah dan unduh: panel di samping terminal (`Ctrl+Shift+F`), saring, urutkan, unduh file dan folder dengan
     progress, batal, dan konfirmasi menimpa. Diuji otomatis dan lewat aplikasi ke container OpenSSH; user memutuskan
     2026-12-08 bahwa itu cukup, tanpa uji khusus di staging. Lihat ADR 0011
   - [x] Upload dan kelola: upload, rename, mkdir, hapus, chmod, menu klik kanan, salin path. Upload-nya atomic dan menolak
@@ -308,7 +308,8 @@ hasilnya sama. Konflik diuji otomatis dan lewat aplikasi (ADR 0012).
 
 Diurutkan dari yang paling mungkin menghalangi pindah. Urutannya ditinjau ulang setelah MVP dipakai.
 
-- [ ] Edit file root: backup, hook validasi, rollback
+- [~] Edit file root: backup, hook validasi, rollback. Lewat sudo seperti versi Java (ADR 0013). Diuji otomatis dan lewat
+  aplikasi ke container OpenSSH; menunggu dicoba user di server sungguhan
 - [ ] Auto-sudo dengan semua guard di `SECURITY.md`, termasuk test spoofing
 - [ ] Kunci profil sensitif saat kembali ke tab
 - [ ] Terminal lokal: PowerShell, cmd, Git Bash, WSL

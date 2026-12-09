@@ -296,6 +296,20 @@ impl Sftp {
         Ok(done)
     }
 
+    /// Paling banyak `length` byte pertama `remote`, misalnya untuk mengetahui teks atau bukan sebelum mengunduh.
+    pub async fn peek(&self, remote: &str, length: u32) -> Result<Vec<u8>, SftpError> {
+        let opened = self
+            .0
+            .open(remote, OpenFlags::READ, FileAttributes::empty())
+            .await;
+        let handle = opened
+            .map_err(|error| SftpError::new(error, remote))?
+            .handle;
+        let read = self.read_chunk(handle.as_ref(), 0, length, remote).await;
+        let _ = self.0.close(handle).await;
+        read
+    }
+
     /// Server boleh mengirim lebih sedikit dari yang diminta. Hasil yang lebih pendek dari `length` berarti akhir file.
     async fn read_chunk(
         &self,

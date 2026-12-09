@@ -56,6 +56,30 @@ pub enum OpenWith {
     System,
 }
 
+/// Gaya tab terminal. Selain [`TabStyle::Theme`], namanya sama dengan `tabStyle` di versi Java.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TabStyle {
+    /// Kotak per tab, seperti VS Code.
+    Card,
+    Underlined,
+    /// Garis aksen di atas tab aktif.
+    Topline,
+    Pill,
+    /// Garis pendek membulat di bawah teks tab aktif.
+    Indicator,
+    /// Tab aktif diisi warna aksen.
+    Solid,
+    /// Tab aktif menyatu dengan terminal di bawahnya, seperti browser.
+    Browser,
+    /// Tab berbentuk panah yang bersambung.
+    Powerline,
+    /// Gaya dari tema yang dipakai. Juga untuk nilai yang tidak dikenal.
+    #[default]
+    #[serde(other)]
+    Theme,
+}
+
 /// Tampilan terminal dan window. Nilai di luar batas dirapikan [`Settings::normalized`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -98,6 +122,9 @@ pub struct Settings {
     /// Kolom panel file selain nama, misalnya `size` atau `owner`. Daftarnya ada di [`FILE_COLUMNS`].
     #[serde(deserialize_with = "only_strings")]
     pub file_columns: Vec<String>,
+    /// Panel PC di samping panel server.
+    pub file_local_panel: bool,
+    pub tab_style: TabStyle,
 }
 
 /// Kolom panel file yang dikenal, sesuai urutan tampilnya. Sama dengan daftar di UI.
@@ -125,6 +152,8 @@ impl Default for Settings {
             file_panel_width: 420,
             open_with: OpenWith::System,
             file_columns: ["size", "modified", "mode"].map(str::to_owned).into(),
+            file_local_panel: false,
+            tab_style: TabStyle::Theme,
         }
     }
 }
@@ -161,6 +190,8 @@ impl Settings {
                 .filter(|column| self.file_columns.iter().any(|chosen| chosen == column))
                 .map(str::to_owned)
                 .collect(),
+            file_local_panel: self.file_local_panel,
+            tab_style: self.tab_style,
         }
     }
 }
@@ -268,6 +299,13 @@ pub struct Config {
     /// Daftar editor pilihan user, berurutan. Juga di luar [`Settings`]. Kosong = memakai `editor`, atau dicari sendiri.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub editors: Vec<crate::editors::Editor>,
+    /// Hook validasi untuk edit file root. `None` = bawaan; lihat [`crate::hooks`]. Hanya diubah lewat file ini.
+    #[serde(
+        default,
+        rename = "validationHooks",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub validation_hooks: Option<Vec<crate::hooks::Hook>>,
     /// Program yang dipilih user lewat "Buka dengan" untuk sebuah ekstensi (huruf kecil, tanpa titik). Juga di luar
     /// [`Settings`], dengan alasan yang sama.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -367,7 +405,7 @@ mod tests {
                 "shortcuts":{"injectSudo":"Ctrl+Alt+S","copy":"","bad name":"Ctrl+X","fontBigger":"Ctrl+<b>","x":1},
                 "terminalImage":"hologram","terminalImagePath":" C:\\a.png ","terminalImageVisibility":250,
                 "terminalImageBlur":101,"filePanelWidth":1,"openWith":"browser",
-                "fileColumns":["group","x","size","size",1]}"#;
+                "fileColumns":["group","x","size","size",1],"tabStyle":"miring"}"#;
         let settings: Settings = serde_json::from_str(json).unwrap();
 
         let expected = Settings {
@@ -392,6 +430,8 @@ mod tests {
             file_panel_width: 260,
             open_with: OpenWith::System,
             file_columns: vec!["size".into(), "group".into()],
+            file_local_panel: false,
+            tab_style: TabStyle::Theme,
         };
         assert_eq!(settings.normalized(), expected);
         assert_eq!(Settings::default().normalized(), Settings::default());

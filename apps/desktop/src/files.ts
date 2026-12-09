@@ -13,6 +13,41 @@ export function baseName(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1) || path;
 }
 
+/** Bagian-bagian path absolut untuk breadcrumb, dari `/` sampai folder itu sendiri. */
+export function crumbs(path: string): { name: string; path: string }[] {
+  const parts = path.split("/").filter(Boolean);
+  return [
+    { name: "/", path: "/" },
+    ...parts.map((name, index) => ({ name, path: `/${parts.slice(0, index + 1).join("/")}` })),
+  ];
+}
+
+/** Seperti `crumbs`, untuk path di PC: `C:\Users\ega` atau `\\server\share\a`. */
+export function localCrumbs(path: string): { name: string; path: string }[] {
+  const root = /^\\\\[^\\]+\\[^\\]+/.exec(path)?.[0] ?? /^[A-Za-z]:/.exec(path)?.[0];
+  if (root === undefined) {
+    return crumbs(path);
+  }
+  const base = `${root}\\`;
+  const parts = path.slice(root.length).split(/[\\/]/).filter(Boolean);
+  return [
+    { name: root, path: base },
+    ...parts.map((name, index) => ({ name, path: base + parts.slice(0, index + 1).join("\\") })),
+  ];
+}
+
+/** Path di PC dari folder `current` dan `typed`, yang boleh absolut atau relatif. */
+export function localPath(current: string, typed: string): string {
+  const path = typed.trim();
+  if (/^[A-Za-z]:$/.test(path)) {
+    return `${path}\\`;
+  }
+  if (/^[A-Za-z]:[\\/]/.test(path) || path.startsWith("\\\\") || path.startsWith("/")) {
+    return path;
+  }
+  return path ? `${current.replace(/[\\/]+$/, "")}\\${path}` : current;
+}
+
 /** Path yang diketik user. Tanpa `/` atau `~` di depan, dihitung dari folder yang sedang tampil. */
 export function typedPath(current: string, typed: string): string {
   const path = typed.trim();

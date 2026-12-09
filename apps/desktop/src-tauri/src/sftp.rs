@@ -15,12 +15,14 @@ use tauri::ipc::Channel;
 use tauri::{State, WebviewWindow};
 use termul_sftp::edit::{Synced, Uploaded};
 use termul_sftp::paths::is_entry;
+use termul_sftp::root::Password;
 use termul_sftp::{Entry, Kind, Listing, Sftp, SftpError, Summary, UploadPlan, Version};
 use termul_ssh::{Connection, SshError};
 use tokio::sync::{Mutex, RwLock};
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
+use crate::local::Local;
 use crate::prompts::{NativePrompter, printable};
 use crate::ssh::Sessions;
 
@@ -42,6 +44,9 @@ pub enum FilesError {
     Ssh(#[from] SshError),
     #[error(transparent)]
     Sftp(#[from] SftpError),
+    /// Pesan untuk user, misalnya dari vault.
+    #[error("{0}")]
+    Message(String),
 }
 
 struct Online {
@@ -115,6 +120,28 @@ impl Files {
             Err(SftpError::Cancelled) => Err(SshError::Disconnected.into()),
             result => Ok(result?),
         }
+    }
+
+    /// Koneksi tab ini, untuk menjalankan perintah seperti sudo.
+    pub fn connection(&self) -> Result<Arc<Connection>, FilesError> {
+        let connection = self.online()?.connection.upgrade();
+        connection.ok_or(FilesError::NotConnected)
+    }
+
+    /// Mengirim perubahan file root lewat sudo, dengan backup, hook validasi, dan rollback.
+    pub async fn upload_edit_as_root(
+        &self,
+        synced: &mut Synced,
+        local: &Path,
+        remote: &str,
+        hook: &str,
+        password: Password,
+    ) -> Result<Uploaded, FilesError> {
+        let _saving = self.saving.read().await;
+        let connection = self.connection()?;
+        let sftp = self.until_closed(self.worker()).await?;
+        let uploaded = synced.upload_as_root(&sftp, &connection, local, remote, hook, password);
+        self.until_closed(async { Ok(uploaded.await?) }).await
     }
 
     pub async fn version(&self, path: &str) -> Result<Option<Version>, FilesError> {
@@ -442,13 +469,16 @@ impl Copied {
 /// Mengunduh `paths` ke folder yang dipilih user. `None` kalau dibatalkan. `transfer` adalah nomor dari UI untuk
 /// [`sftp_cancel`].
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // Nama argumennya bagian dari IPC.
 pub async fn sftp_download(
     window: WebviewWindow,
     sessions: State<'_, Sessions>,
     prompter: State<'_, NativePrompter>,
+    local: State<'_, Arc<Local>>,
     id: u32,
     transfer: u32,
     paths: Vec<String>,
+    target: Option<String>,
     on_progress: Channel<Progress>,
 ) -> Result<Option<Copied>, String> {
     if paths.is_empty() || paths.iter().any(|path| !path.starts_with('/')) {
@@ -457,8 +487,19 @@ pub async fn sftp_download(
     let files = sessions.files(id)?;
     let transfer = files.begin(transfer)?;
     let prompter = prompter.for_window(&window);
-    let Some(folder) = prompter.pick_download_folder().await else {
-        return Ok(None);
+    // Ke folder yang sedang dibuka di panel PC, atau yang dipilih lewat dialog.
+    let folder = match target {
+        Some(target) => local.folder(&target)?,
+        None => match prompter.pick_download_folder().await {
+            Some(folder) if local.is_protected(&folder) => {
+                return Err(format!(
+                    "Dilindungi TermUL, jadi tidak dipakai: {}",
+                    folder.display()
+                ));
+            }
+            Some(folder) => folder,
+            None => return Ok(None),
+        },
     };
     let reporter = Reporter::new(on_progress);
 
@@ -499,6 +540,10 @@ pub enum UploadSource {
     Dropped {
         token: u32,
     },
+    /// Dari panel PC. Path-nya dari webview, jadi folder yang dilindungi ditolak (ADR 0014).
+    Local {
+        paths: Vec<String>,
+    },
 }
 
 /// File yang terakhir dijatuhkan user ke window. Webview hanya menerima nomornya, jadi tidak bisa menyebut file lokal
@@ -532,6 +577,7 @@ pub async fn sftp_upload(
     sessions: State<'_, Sessions>,
     prompter: State<'_, NativePrompter>,
     dropped: State<'_, Dropped>,
+    local: State<'_, Arc<Local>>,
     id: u32,
     transfer: u32,
     directory: String,
@@ -548,6 +594,13 @@ pub async fn sftp_upload(
         UploadSource::Files => prompter.pick_upload_files().await,
         UploadSource::Folder => prompter.pick_upload_folder().await.into_iter().collect(),
         UploadSource::Dropped { token } => dropped.take(token),
+        UploadSource::Local { paths } => {
+            let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+            if paths.iter().any(|path| !path.is_absolute()) {
+                return Err("Path di PC tidak valid".to_owned());
+            }
+            paths
+        }
     };
     if sources.is_empty() {
         return Ok(None);
@@ -560,7 +613,7 @@ pub async fn sftp_upload(
         let turn = files.turn.lock().await;
         reporter.now(Progress::Preparing);
         let started = Instant::now();
-        let plan = UploadPlan::read(sources, directory.clone()).await?;
+        let plan = UploadPlan::read(sources, directory.clone(), local.protected()).await?;
         let sftp = files.worker().await?;
         let existing = sftp.existing(&plan).await?;
         if !existing.is_empty() && !prompter.overwrite(files.address(), &existing).await {

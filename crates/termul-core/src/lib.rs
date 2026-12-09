@@ -4,6 +4,7 @@ pub mod bookmarks;
 pub mod config;
 pub mod editors;
 pub mod files;
+pub mod hooks;
 pub mod image;
 pub mod paths;
 pub mod profile;

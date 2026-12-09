@@ -14,11 +14,16 @@ import {
   programDefaults,
   removeProgramDefault,
   type TerminalImageKind,
+  TAB_STYLES,
+  type TabStyle,
   type Font,
   listFonts,
   type Settings,
   type Theme,
+  type ValidationHook,
   type VaultStatus,
+  openConfigFolder,
+  validationHooks,
 } from "./ipc";
 import { KnownHostsDialog } from "./KnownHostsDialog";
 import { NumberField } from "./NumberField";
@@ -110,6 +115,10 @@ export function SettingsDialog(props: Props) {
   const [editors, setEditors] = useState<EditorList | null>(null);
   const [editorsOpen, setEditorsOpen] = useState(false);
   const [programs, setPrograms] = useState<ProgramDefault[]>([]);
+  const [hooks, setHooks] = useState<ValidationHook[] | null>(null);
+  useEffect(() => {
+    validationHooks().then(setHooks, onError);
+  }, [onError]);
   useEffect(() => {
     programDefaults().then(setPrograms, onError);
   }, [onError]);
@@ -169,6 +178,20 @@ export function SettingsDialog(props: Props) {
           {ICON_PACKS.map(({ id, name }) => (
             <option key={id} value={id}>
               {name}
+            </option>
+          ))}
+        </select>
+      </Row>
+      <Row title={t.settings.tabStyle} hint={t.settings.tabStyleHint}>
+        <select
+          id="tab-style"
+          className="field"
+          value={settings.tabStyle}
+          onChange={(event) => onSettings({ tabStyle: event.target.value as TabStyle })}
+        >
+          {TAB_STYLES.map((style) => (
+            <option key={style} value={style}>
+              {t.settings.tabStyles[style]}
             </option>
           ))}
         </select>
@@ -356,6 +379,20 @@ export function SettingsDialog(props: Props) {
           />
         </Row>
       )}
+      <Row title={t.settings.hooks} hint={t.settings.hooksHint}>
+        <span className="validation-hooks">
+          {hooks && hooks.length === 0 && <span className="muted">{t.settings.hooksEmpty}</span>}
+          {hooks?.map(({ pattern, command }) => (
+            <code key={pattern}>
+              {pattern} → {command}
+            </code>
+          ))}
+          <button type="button" className="button" onClick={() => void openConfigFolder().catch(onError)}>
+            <Icon name="folder-open" />
+            {t.settings.openConfig}
+          </button>
+        </span>
+      </Row>
       <Row title={t.knownHosts.title} hint={t.knownHosts.hint}>
         <button type="button" id="known-hosts" className="button" onClick={() => setKnownHostsOpen(true)}>
           <Icon name="fingerprint" />

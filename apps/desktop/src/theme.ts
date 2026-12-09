@@ -1,5 +1,5 @@
 import type { ITheme } from "@xterm/xterm";
-import type { DialogColors, Theme, ThemeStyle, UiPalette } from "./ipc";
+import type { DialogColors, TabStyle, Theme, ThemeStyle, UiPalette } from "./ipc";
 
 // Semua warna sudah divalidasi Rust sebagai #RRGGBB, dan bentuk sebagai pilihan tertutup, jadi aman dipakai di CSS.
 
@@ -210,12 +210,26 @@ export function applyTheme(theme: Theme): void {
     root.style.setProperty(name, value);
   }
 
-  root.dataset.tabs = style.tabs ?? preset.tabs;
+  root.dataset.themeTabs = style.tabs ?? preset.tabs;
+  syncTabs();
   root.dataset.buttons = style.buttons ?? preset.buttons;
   root.dataset.fields = style.fields ?? preset.fields;
   root.dataset.density = style.density ?? preset.density;
   root.dataset.shadow = style.shadow ?? preset.shadow;
   root.toggleAttribute("data-thick", borderWidth >= 2);
+}
+
+let tabChoice: TabStyle = "theme";
+
+/** Gaya tab pilihan user. `theme` memakai gaya dari tema. */
+export function applyTabStyle(choice: TabStyle): void {
+  tabChoice = choice;
+  syncTabs();
+}
+
+function syncTabs(): void {
+  const root = document.documentElement;
+  root.dataset.tabs = tabChoice === "theme" ? root.dataset.themeTabs : tabChoice;
 }
 
 export function xtermTheme({ terminal }: Theme): ITheme {

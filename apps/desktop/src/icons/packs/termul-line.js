@@ -135,6 +135,7 @@ export default {
       id: 'umum',
       name: 'Umum',
       icons: [
+        icon('home', 'Beranda', 'home rumah beranda awal dashboard utama', p('M3.5 11L12 4l8.5 7M5.5 9.5V18a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V9.5'), a(p('M10 20v-4.5a2 2 0 0 1 4 0V20'))),
         icon('search', 'Cari', 'search find', c(10.5, 10.5, 7), a(p('M15.5 15.5l5 5'))),
         icon('settings', 'Pengaturan', 'settings slider preferensi', p('M3.5 7h9M17.5 7h3M3.5 17h3M11.5 17h9'), a(c(15, 7, 2.5)), a(c(9, 17, 2.5))),
         icon('display-settings', 'Pengaturan tampilan', 'tampilan appearance display tema kontras monitor layar', r(3.5, 3.5, 17, 12.5, 2.5), p('M12 16v4.5M8.5 20.5h7'), a(c(12, 9.75, 3.25)), a('<path data-dot d="M12 6.5a3.25 3.25 0 0 1 0 6.5z"/>')),

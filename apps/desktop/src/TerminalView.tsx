@@ -115,6 +115,11 @@ export function TerminalView(props: Props) {
       if (!action) {
         return true;
       }
+      // Program layar penuh (nano, vim, less) memakai layar alternatif tanpa scrollback, dan punya arti sendiri untuk
+      // tombol pencarian (Ctrl+F di vim dan less = halaman berikutnya), jadi tombolnya diteruskan ke server.
+      if (action === "terminalSearch" && term.buffer.active.type === "alternate") {
+        return true;
+      }
       const down = event.type === "keydown";
       if (action === "copy") {
         event.preventDefault();

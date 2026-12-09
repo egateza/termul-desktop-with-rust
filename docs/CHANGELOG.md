@@ -2,6 +2,69 @@
 
 Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
+## 2026-12-09
+
+- **Gaya tab seperti versi Java** (permintaan user). Pengaturan > Tampilan mendapat pilihan "Gaya tab": Ikuti tema
+  (bawaan, tampilan lama) atau salah satu dari 8 gaya versi Java (Kartu, Garis bawah, Garis atas, Kapsul, Indikator,
+  Solid, Browser, Powerline), disimpan sebagai `tabStyle` di config. Bentuknya ditiru dari `TermTabbedPaneUI` di versi
+  Java. Tab aktif gaya Browser menyatu dengan terminal walaupun latarnya tembus: latar strip tab digambar di sekeliling
+  tab aktif, bukan di bawahnya.
+- **Sudut highlight item disamakan** (permintaan user). Item terpilih di menu samping Pengaturan, Kelola host, dan
+  Rilis, baris host, tab, serta badge di title bar memakai `--radius` (radius panel), sehingga lebih bulat daripada
+  tombol lain. Sekarang memakai `--control-radius` seperti tombol dan item menu.
+- **Aturan pakai ulang di AGENTS.md** (permintaan user): gaya, komponen, dan logika yang dipakai berulang dibuat sekali
+  lalu dipakai ulang.
+- **Tombol panel file di title bar dihapus** (permintaan user). Tombol itu berdiri sendiri di title bar setelah tab
+  pindah ke atas area kerja. Panel file kini dibuka dan ditutup dengan `Ctrl+Shift+F` (bisa diganti di Pengaturan), dan
+  ditutup juga lewat tombol tutup di panel itu.
+- **Shortcut panel file disamakan dengan TermUL Java** (permintaan user): panel file kini `Ctrl+Shift+F`, dan
+  `Ctrl+Shift+E` membuka daftar file yang sedang diedit, seperti `SFTP` dan `EDIT_TRACKER` di versi Java. Cari di
+  terminal pindah dari `Ctrl+Shift+F` ke `Ctrl+F` supaya lebih mudah. Di prompt shell, `Ctrl+F` tidak lagi sampai ke
+  bash (artinya geser kursor ke kanan, sama dengan panah kanan). Saat program layar penuh seperti nano, vim, atau less
+  berjalan, tombol pencarian diteruskan ke program itu: layar alternatif tidak punya scrollback untuk dicari, dan
+  `Ctrl+F` di vim/less berarti halaman berikutnya. `Ctrl+W` tidak dipakai karena di bash menghapus kata dan di nano
+  adalah pencarian nano sendiri.
+- **Tab terminal dipindah dari title bar ke atas area kerja** (permintaan user), di atas terminal dan panel file. Title
+  bar kini hanya berisi logo, tombol, dan area untuk menyeret window. Gaya tab dari tema (pill, underline, block,
+  folder) tetap berlaku. Bar tab hanya tampil kalau ada tab.
+- **Semua tombol punya gaya hover dan tekan** (permintaan user). Sebelumnya tombol biasa di tema bawaan tidak berubah saat
+  ditekan, dan tombol ikon, menu, breadcrumb, tab, serta tombol title bar dan window hanya punya hover. Sekarang tekan
+  sedikit lebih pekat daripada hover, mengikuti gaya tombol tema; judul kolom dan tombol Update mendapat hover; tombol
+  nyala/mati seperti Panel PC terlihat menyala; tombol yang nonaktif tidak bereaksi. Gayanya kemudian disatukan
+  (permintaan user): satu aturan di `styles.css` memberi hover (`--hover`) dan tekan (`--active`) ke semua `<button>`
+  selain `.button` yang gayanya dari tema. Aturan `:hover`/`:active` per tombol dihapus. Tombol yang warnanya lain cukup
+  mengganti `--button-hover`/`--button-active` (tombol tutup window, badge Update, pilihan impor, item yang terpilih),
+  jadi tombol baru otomatis ikut. Hover dan tekan `.button` netral (Kelola host, Pengaturan, Impor, Edit) di gaya
+  outline dan soft hampir tidak terlihat, karena dicampur dari `--secondary` yang sudah dekat ke latar (beda sekitar
+  4%). Sekarang dicampur dari `--tint`, yaitu `--secondary` setengah warna teks. Akibatnya tombol netral gaya soft juga
+  sedikit lebih terang saat diam.
+- **Ikon `home` dari prototyper `termul-icon-pack`** disalin ke Termul Line dan Termul Flat. Dipakai di tombol folder
+  home panel server, menggantikan teks `~`, dan di tombol baru Home di panel PC (`~` di panel PC kini juga berarti folder
+  home Windows). Warna aksen Termul Line tetap kuning ikon aplikasi, berbeda dengan pink di prototyper.
+- **Tombol di bawah daftar host dibagi dua baris** (permintaan user): Kelola host dan Pengaturan di baris pertama;
+  Impor (kalau belum ada host), Log, dan Kunci/Buka vault di bawahnya. Semua tombol kini berlabel.
+- **Mengetik langsung untuk melompat ke file** (permintaan user), di panel server dan panel PC: mengetik di mana pun di
+  panel, selain kotak isian, menyorot nama pertama yang diawali teks itu, atau yang memuatnya kalau tidak ada. Yang diketik
+  tampil di atas daftar dan hilang setelah 1 detik tanpa ketikan.
+- **Panel PC: Edit, bukan Buka, untuk file** (laporan user tentang `.js`). Membuka file PC kini memakai aturan yang sama
+  dengan file server: program bawaan Windows kalau aman, editor untuk teks yang dijalankan Windows seperti `.js` atau
+  `.ps1`, dan file biner seperti `.exe` tidak dibuka. Sebelumnya `.js` ditolak sama sekali, karena Windows menjalankannya
+  dengan Windows Script Host.
+- **Area kerja tanpa tab memakai warna tema** (permintaan user). Sebelumnya area itu selalu memakai warna dan gambar latar
+  terminal; sekarang keduanya hanya dipakai selama ada terminal yang terbuka.
+- **File server yang dijalankan Windows dan bukan teks tidak dibuka di editor** (laporan user tentang `.jar`). `.jar`,
+  `.exe`, dan sejenisnya sengaja tidak pernah dibuka dengan program bawaannya, karena itu berarti menjalankan program dari
+  server di PC. Sebelumnya file seperti itu jatuh ke editor dan tampil sebagai sampah; sekarang ditolak dengan pesan untuk
+  mengunduhnya dan membukanya dari Explorer. Keputusannya diambil sebelum mengunduh, dari 8 KB pertama file di server, jadi
+  file besar tidak diunduh sia-sia. Skrip teks seperti `.sh` tetap dibuka di editor (ADR 0012).
+- **Panel file PC di samping panel server** (permintaan user, seperti versi Java): tombol di toolbar panel server menyalakan
+  panel PC di kiri, dengan pilihan drive, breadcrumb, saring, urut, buka, Explorer, ganti nama, folder baru, dan hapus ke
+  Recycle Bin. Unggah dari panel PC dengan tombol atau dengan menariknya ke panel server; unduh langsung ke folder panel PC
+  dengan tombol atau dengan menariknya ke panel PC. Folder data TermUL, data versi Java, dan `~/.ssh` dilindungi (ADR 0014).
+- **Path panel file sebagai breadcrumb** (permintaan user): klik satu bagian path untuk membuka folder itu; klik dua kali
+  atau `Ctrl+L` untuk mengetik path, Enter membuka dan Esc membatalkan. Klik satu kali menunggu 250 ms, supaya klik dua
+  kali tidak sempat membuka folder. Path yang panjang digulir supaya folder terakhir selalu terlihat.
+
 ## 2026-12-08
 
 - **Kelola editor seperti versi Java** (permintaan user): Pengaturan → Umum → Kelola editor berisi daftar editor berurutan

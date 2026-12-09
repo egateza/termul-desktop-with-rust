@@ -18,7 +18,9 @@ dan aplikasi bawaan OS menjalankan apa yang diberikan kepadanya, dan upload meng
    ditambah `PATHEXT`) dan file tanpa ekstensi tidak pernah dibuka lewat kaitan itu, dan program yang dikaitkan juga
    diperiksa, karena di Windows bawaan `.js` dikaitkan dengan `wscript.exe`. Program penjalan script (`wscript`,
    `mshta`, `powershell`, `cmd`, `python`, `node`, `msiexec`, `rundll32`, dan lainnya) ditolak. File seperti itu dibuka
-   dengan editor. Jenis yang belum dikaitkan memunculkan dialog "Buka dengan" dari Windows.
+   dengan editor, kecuali kalau isinya bukan teks (misalnya `.jar`): file seperti itu tidak dibuka sama sekali, dan user
+   diminta mengunduhnya lalu membukanya dari Explorer. Jenis yang belum dikaitkan memunculkan dialog "Buka dengan" dari
+   Windows.
    Pengaturan "Buka file server dengan: Editor" memakai editor untuk semua file; di mode itu, Lihat saja memakai program
    bawaan hanya untuk daftar jenis yang diizinkan (`open_copy`): gambar, PDF, dokumen tanpa macro, media, dan arsip.
    Salinan diberi tanda dari internet (`Zone.Identifier`), jadi Office membukanya di Protected View.

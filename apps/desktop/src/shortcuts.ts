@@ -10,6 +10,7 @@ export const GLOBAL_ACTIONS = [
   "openManager",
   "openSettings",
   "toggleFiles",
+  "openEdits",
   "fontBigger",
   "fontSmaller",
   "fontReset",
@@ -25,13 +26,14 @@ export type Action = (typeof ACTIONS)[number];
 export const DEFAULT_SHORTCUTS: Record<Action, string> = {
   openManager: "Ctrl+Shift+H",
   openSettings: "Ctrl+,",
-  toggleFiles: "Ctrl+Shift+E",
+  toggleFiles: "Ctrl+Shift+F",
+  openEdits: "Ctrl+Shift+E",
   fontBigger: "Ctrl+=",
   fontSmaller: "Ctrl+-",
   fontReset: "Ctrl+0",
   injectSudo: "Ctrl+Shift+P",
   injectRoot: "Ctrl+Shift+R",
-  terminalSearch: "Ctrl+Shift+F",
+  terminalSearch: "Ctrl+F",
   copy: "Ctrl+Shift+C",
 };
 

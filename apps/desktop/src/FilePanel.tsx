@@ -9,7 +9,11 @@ import {
   useState,
 } from "react";
 import { FileFieldDialog } from "./FileFieldDialog";
+import { LocalPane } from "./LocalPane";
+import { inField, isTyping, useTypeAhead } from "./typeAhead";
 import { ModeDialog } from "./ModeDialog";
+import { startPaneDrag } from "./paneDrag";
+import { PathBar } from "./PathBar";
 import { onFileDrag } from "./fileDrag";
 import { forgetFileIcons, iconExtension, iconKey, useFileIcons } from "./fileIcons";
 import {
@@ -31,7 +35,6 @@ import {
   type SortKey,
   sortEntries,
   stemLength,
-  typedPath,
 } from "./files";
 import { NO_SELECTION, select } from "./hosts";
 import { useMessages } from "./i18n";
@@ -67,8 +70,6 @@ const ROW = 28;
 const EXTRA_ROWS = 10;
 /** Sama dengan batas di Rust. */
 const WIDTH = { min: 260, max: 1200 };
-/** Milidetik antar huruf saat mengetik nama untuk melompat ke barisnya. */
-const TYPE_AHEAD = 800;
 const SKIPPED_SHOWN = 5;
 
 interface Transfer {
@@ -102,6 +103,9 @@ interface Props {
   /** Kolom selain nama, dari pengaturan. */
   columns: string[];
   onColumns: (columns: FileColumn[]) => void;
+  /** Panel PC di samping panel server (ADR 0014). */
+  localPanel: boolean;
+  onLocalPanel: (shown: boolean) => void;
   hostName: string;
   connected: boolean;
   /** Panel tab lain tetap hidup, supaya foldernya tidak berubah dan unduhannya tetap terlihat. */
@@ -116,12 +120,21 @@ const clampWidth = (value: number) => Math.round(Math.min(WIDTH.max, Math.max(WI
 
 export function FilePanel(props: Props) {
   const { tab, hostId, openWith, columns: chosenColumns, onColumns, hostName, connected, visible } = props;
-  const { width, onWidth, onClose, onNotify } = props;
+  const { width, onWidth, onClose, onNotify, localPanel, onLocalPanel } = props;
+  const localDropId = `local-${tab}`;
+  const remoteDropId = `remote-${tab}`;
+  /** Folder yang sedang dibuka di panel PC, tujuan unduhan. */
+  const [localFolder, setLocalFolder] = useState<string | null>(null);
+  const [localReload, setLocalReload] = useState(0);
+  const remoteSide = useRef<HTMLDivElement>(null);
+  /** Lebar satu panel; dua panel memakai dua kali lipatnya. */
+  const panes = localPanel ? 2 : 1;
   const t = useMessages();
   const [folder, setFolder] = useState<RemoteFolder | null>(null);
   const [loading, setLoading] = useState(false);
   const [problem, setProblem] = useState<{ message: string; path: string | null } | null>(null);
-  const [typed, setTyped] = useState("");
+  /** Bertambah setiap kali user meminta mengetik path (Ctrl+L). */
+  const [editPath, setEditPath] = useState(0);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<Sort>({ key: "name", descending: false });
   /** Id-nya nama file. */
@@ -158,7 +171,6 @@ export function FilePanel(props: Props) {
   const shownPath = useRef<string | null>(null);
   /** Folder yang terakhir diminta. Berbeda dengan `shownPath` selama jawabannya belum datang. */
   const wantedPath = useRef<string | null>(null);
-  const ahead = useRef({ text: "", at: 0 });
 
   /** `pick` dipilih kalau ada di folder yang sama, misalnya folder yang baru dibuat. */
   const load = useCallback(
@@ -173,7 +185,6 @@ export function FilePanel(props: Props) {
         shownPath.current = next.path;
         wantedPath.current = next.path;
         setFolder(next);
-        setTyped(next.path);
         if (next.path === previous) {
           const names = new Set(next.entries.map(({ name }) => name));
           setSelection((old) =>
@@ -343,10 +354,18 @@ export function FilePanel(props: Props) {
     }
     const name = nameOf(entries);
     const paths = pathsOf(folder.path, entries);
-    track("download", name, (id, onProgress) => downloadFiles(tab, id, paths, onProgress)).then(
-      (result) => result && notifyCopied(result, t.files.done, t.files.skipped),
-      (reason: unknown) => onNotify(t.files.failed(name, printable(String(reason))), { failed: true }),
-    );
+    // Dengan panel PC, langsung ke folder yang sedang dibuka di sana.
+    const target = localPanel ? (localFolder ?? undefined) : undefined;
+    track("download", name, (id, onProgress) => downloadFiles(tab, id, paths, onProgress, target))
+      .then(
+        (result) => result && notifyCopied(result, t.files.done, t.files.skipped),
+        (reason: unknown) => onNotify(t.files.failed(name, printable(String(reason))), { failed: true }),
+      )
+      .finally(() => {
+        if (target) {
+          setLocalReload((count) => count + 1);
+        }
+      });
   };
 
   const upload = (source: UploadSource) => {
@@ -380,7 +399,8 @@ export function FilePanel(props: Props) {
       const scale = window.devicePixelRatio;
       // Dialog yang terbuka di atas panel ikut menghalangi.
       const under = document.elementFromPoint(drag.x / scale, drag.y / scale);
-      const inside = panel.current?.contains(under) === true && !under?.closest("dialog");
+      // Hanya panel server: panel PC bukan tempat untuk mengunggah.
+      const inside = remoteSide.current?.contains(under) === true && !under?.closest("dialog");
       setDropping(inside && drag.kind === "over");
       if (inside && drag.kind === "dropped") {
         uploadLatest.current({ kind: "dropped", token: drag.token });
@@ -428,7 +448,7 @@ export function FilePanel(props: Props) {
     }
     const name = printable(entry.name);
     const path = childPath(folder.path, entry.name);
-    track(how === "view" ? "show" : "edit", t.files.opening(name), (id, onProgress) =>
+    track(how === "view" ? "show" : how === "root" ? "lock" : "edit", t.files.opening(name), (id, onProgress) =>
       openRemoteFile(tab, id, path, how, onProgress, choice),
     )
       .then(
@@ -586,6 +606,7 @@ export function FilePanel(props: Props) {
       forPicked.push(
         { icon: "edit", label: t.files.edit, run: () => openFile(single, "edit") },
         { icon: "show", label: t.files.view, run: () => openFile(single, "view") },
+        { icon: "lock", label: t.files.editAsRoot, run: () => openFile(single, "root") },
         { icon: "open-external", label: t.files.openWith, run: () => showOpenWith(single, lastMenu) },
       );
     }
@@ -750,19 +771,15 @@ export function FilePanel(props: Props) {
       renamePicked();
     } else if (event.key === "Escape") {
       setQuery("");
-    } else if (event.key.length === 1) {
-      event.preventDefault();
-      const recent = event.timeStamp - ahead.current.at < TYPE_AHEAD;
-      const text = (recent ? ahead.current.text : "") + event.key.toLowerCase();
-      ahead.current = { text, at: event.timeStamp };
-      const index = order.findIndex((name) => name.toLowerCase().startsWith(text));
-      if (index >= 0) {
-        moveTo(index, false);
-      }
     }
   };
+  // Mengetik di mana pun di panel, selain kotak isian, melompat ke nama yang cocok.
+  const typeAhead = useTypeAhead(order, (index) => moveTo(index, false));
   const onPanelKey = (event: KeyboardEvent) => {
-    if (event.key === "F5") {
+    if (isTyping(event) && !inField(event) && usable && typeAhead.type(event.key, event.timeStamp)) {
+      event.preventDefault();
+      list.current?.focus();
+    } else if (event.key === "F5") {
       event.preventDefault();
       refresh();
     } else if (event.key === "F7") {
@@ -776,6 +793,9 @@ export function FilePanel(props: Props) {
     } else if (event.ctrlKey && !event.shiftKey && !event.altKey && event.code === "KeyD") {
       event.preventDefault();
       addBookmark();
+    } else if (event.ctrlKey && !event.shiftKey && !event.altKey && event.code === "KeyL") {
+      event.preventDefault();
+      setEditPath((count) => count + 1);
     }
   };
   const onRowClick = (event: MouseEvent, name: string) => {
@@ -799,7 +819,8 @@ export function FilePanel(props: Props) {
       className="file-panel"
       data-dropping={dropping || undefined}
       hidden={!visible}
-      style={{ width: dragged ?? width }}
+      style={{ width: (dragged ?? width) * panes }}
+      data-panes={panes}
       aria-label={t.files.title(hostName)}
       onKeyDown={onPanelKey}
     >
@@ -815,12 +836,12 @@ export function FilePanel(props: Props) {
         onPointerDown={(event) => {
           event.currentTarget.setPointerCapture(event.pointerId);
           // Yang tampil bisa lebih sempit dari yang tersimpan, kalau window-nya kecil.
-          drag(clampWidth(event.currentTarget.parentElement?.offsetWidth ?? width));
+          drag(clampWidth((event.currentTarget.parentElement?.offsetWidth ?? width * panes) / panes));
         }}
         onPointerMove={(event) => {
           const right = event.currentTarget.parentElement?.getBoundingClientRect().right;
           if (lastWidth.current !== null && right !== undefined) {
-            drag(clampWidth(right - event.clientX));
+            drag(clampWidth((right - event.clientX) / panes));
           }
         }}
         onLostPointerCapture={() => {
@@ -836,16 +857,19 @@ export function FilePanel(props: Props) {
           }
         }}
       />
-      <form
-        className="file-tools"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (connected) {
-            load(folder ? typedPath(folder.path, typed) : typed.trim() || null);
-            list.current?.focus();
-          }
-        }}
-      >
+      {localPanel && (
+        <LocalPane
+          dropId={localDropId}
+          remoteDropId={remoteDropId}
+          openWith={openWith}
+          reload={localReload}
+          onFolder={setLocalFolder}
+          onUpload={(paths) => upload({ kind: "local", paths })}
+          onNotify={onNotify}
+        />
+      )}
+      <div ref={remoteSide} className="file-side remote-side" data-pane-drop={remoteDropId}>
+      <div className="file-tools">
         <button
           type="button"
           className="plain"
@@ -858,29 +882,24 @@ export function FilePanel(props: Props) {
         </button>
         <button
           type="button"
-          className="plain file-home"
+          className="plain"
           aria-label={t.files.home}
           data-tip={t.files.home}
           disabled={!connected}
           onClick={() => load("~")}
         >
-          ~
+          <Icon name="home" />
         </button>
-        <input
-          className="field file-path"
-          aria-label={t.files.path}
-          placeholder={t.files.path}
-          spellCheck={false}
-          autoComplete="off"
+        <PathBar
+          path={folder?.path ?? null}
           disabled={!connected}
-          value={typed}
-          onChange={(event) => setTyped(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              setTyped(folder?.path ?? "");
-              list.current?.focus();
+          editRequest={editPath}
+          onOpen={(path) => {
+            if (connected) {
+              load(path);
             }
           }}
+          onDone={() => list.current?.focus()}
         />
         <button
           type="button"
@@ -906,10 +925,20 @@ export function FilePanel(props: Props) {
         >
           <Icon name="refresh" />
         </button>
+        <button
+          type="button"
+          className="plain"
+          aria-label={t.local.toggle}
+          aria-pressed={localPanel}
+          data-tip={t.local.toggleTip}
+          onClick={() => onLocalPanel(!localPanel)}
+        >
+          <Icon name="split-right" />
+        </button>
         <button type="button" className="plain" aria-label={t.files.close} data-tip={t.files.close} onClick={onClose}>
           <Icon name="close" />
         </button>
-      </form>
+      </div>
       <div className="file-tools file-actions">
         <input
           ref={filterField}
@@ -946,7 +975,7 @@ export function FilePanel(props: Props) {
           type="button"
           className="button"
           aria-label={t.files.download}
-          data-tip={t.files.downloadTip}
+          data-tip={localPanel ? t.local.downloadTip : t.files.downloadTip}
           disabled={!usable || picked.length === 0}
           onClick={() => download(picked)}
         >
@@ -978,6 +1007,11 @@ export function FilePanel(props: Props) {
       )}
       {folder?.truncated && <p className="file-message">{t.files.truncated(folder.entries.length)}</p>}
       <div className="file-table" style={{ "--file-grid": grid } as CSSProperties}>
+        {typeAhead.text && (
+          <span className="type-ahead" aria-live="polite">
+            {typeAhead.text}
+          </span>
+        )}
         <div
           className="file-row file-head"
           onContextMenu={(event) => {
@@ -1042,6 +1076,18 @@ export function FilePanel(props: Props) {
                   style={{ top: index * ROW }}
                   onClick={(event) => onRowClick(event, entry.name)}
                   onDoubleClick={() => open(entry)}
+                  onPointerDown={(event) => {
+                    if (!localPanel) {
+                      return;
+                    }
+                    const dragged = chosen.has(entry.name) ? picked : [entry];
+                    const label = dragged.length === 1 ? printable(entry.name) : t.files.items(dragged.length);
+                    startPaneDrag(event, remoteDropId, label, (target) => {
+                      if (target === localDropId) {
+                        download(dragged);
+                      }
+                    });
+                  }}
                 >
                   {image ? (
                     <img className="icon file-icon" src={image} alt="" width={16} height={16} draggable={false} />
@@ -1141,6 +1187,7 @@ export function FilePanel(props: Props) {
         />
       )}
       {editing && usable && editDialog(folder.path, editing)}
+      </div>
     </aside>
   );
 }

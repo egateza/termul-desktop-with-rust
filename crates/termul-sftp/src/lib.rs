@@ -7,10 +7,11 @@ mod download;
 pub mod edit;
 mod manage;
 pub mod paths;
+pub mod root;
 mod upload;
 
 pub use download::Plan;
-pub use upload::UploadPlan;
+pub use upload::{Protected, UploadPlan};
 
 use std::io;
 use std::path::PathBuf;
@@ -76,6 +77,36 @@ pub enum SftpError {
     LeftAside { path: String, aside: String },
     #[error("Dibatalkan")]
     Cancelled,
+    /// Folder data aplikasi atau `~/.ssh` di PC.
+    #[error("Dilindungi TermUL, jadi tidak dipakai: {0}")]
+    Protected(String),
+    /// Server meminta password sudo, dan belum ada yang diberikan.
+    #[error("sudo meminta password")]
+    SudoPasswordNeeded,
+    #[error("{}", if *stored { "Password sudo di vault ditolak server. Perbarui password sudo di profil host" } else { "Password sudo salah" })]
+    SudoWrongPassword { stored: bool },
+    #[error("User ini tidak punya hak sudo untuk {0}")]
+    SudoDenied(String),
+    /// Pesannya dari server.
+    #[error("Gagal memasang dengan sudo: {0}")]
+    Sudo(String),
+    /// Hook validasi menolak isi baru. Pesannya output hook dari server.
+    #[error("{}", validation(path, hook, output, *rolled_back))]
+    Validation {
+        path: String,
+        hook: String,
+        output: String,
+        rolled_back: bool,
+    },
+}
+
+fn validation(path: &str, hook: &str, output: &str, rolled_back: bool) -> String {
+    let result = if rolled_back {
+        "Isi lamanya sudah dikembalikan"
+    } else {
+        "Isi lamanya GAGAL dikembalikan; periksa file ini dan backup-nya di /var/backups/termul"
+    };
+    format!("Validasi `{hook}` menolak {path}. {result}. {output}")
 }
 
 impl SftpError {

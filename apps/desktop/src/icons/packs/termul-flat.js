@@ -149,6 +149,7 @@ const art = {
   'strike': [B('fire', FLAME), F('ember', FLAME_CORE)],
 
   // Umum
+  'home': [F('slate', 'M5 10.5l7-6 7 6V19a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z'), F('mist', 'M10 21v-4a2 2 0 0 1 4 0v4z'), S('pink', 'M2.5 11.5L12 3.5l9.5 8', 2.75)],
   'search': [S('slate', 'M16 16l5 5', 3.25), C('mist', 10.5, 10.5, 6.75), O('slate', 10.5, 10.5, 6.75, 2.5)],
   'settings': [S('mist', 'M3 7h18M3 17h18', 2.75), C('slate', 15.5, 7, 3.5), C('pink', 8.5, 17, 3.5)],
   'display-settings': [R('slate', 2, 3, 20, 14, 3), S('mist', 'M12 17v3.5M8 20.5h8', 2.25), C('white', 12, 10, 4), F('navy', 'M12 6a4 4 0 0 1 0 8z')],

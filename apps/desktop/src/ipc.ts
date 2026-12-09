@@ -440,17 +440,72 @@ export function downloadFiles(
   transfer: number,
   paths: string[],
   onProgress: (progress: TransferProgress) => void,
+  /** Folder di PC dari panel PC. Tanpa ini, folder dipilih lewat dialog native. */
+  target?: string,
 ): Promise<CopyResult | null> {
   return invoke("sftp_download", {
     id: tab,
     transfer,
     paths,
+    target: target ?? null,
     onProgress: new Channel<TransferProgress>(onProgress),
   });
 }
 
+export interface LocalEntry {
+  name: string;
+  kind: "file" | "directory" | "other";
+  link: boolean;
+  hidden: boolean;
+  size: number;
+  /** Detik sejak 1970. */
+  modified: number | null;
+}
+
+export interface LocalFolder {
+  path: string;
+  entries: LocalEntry[];
+  /** Folder data TermUL atau ~/.ssh: isinya tidak ditampilkan. */
+  protected: boolean;
+  truncated: boolean;
+}
+
+/** Tanpa `path`: folder yang terakhir dibuka, atau folder home. */
+export function listLocal(path: string | null): Promise<LocalFolder> {
+  return invoke("local_list", { path });
+}
+
+export function localDrives(): Promise<string[]> {
+  return invoke("local_drives");
+}
+
+/** Untuk diedit: program bawaan Windows kalau aman, editor untuk teks yang dijalankan Windows, biner seperti .exe ditolak. */
+export function openLocal(path: string): Promise<void> {
+  return invoke("local_open", { path });
+}
+
+export function revealLocal(path: string): Promise<void> {
+  return invoke("local_reveal", { path });
+}
+
+export function changeLocal(
+  change: { kind: "makeDirectory"; directory: string; name: string } | { kind: "rename"; path: string; name: string },
+): Promise<void> {
+  return invoke("local_change", { change });
+}
+
+/** Dikonfirmasi Rust lewat dialog native, lalu dipindah ke Recycle Bin. `false` kalau dibatalkan. */
+export function deleteLocal(paths: string[]): Promise<boolean> {
+  return invoke("local_delete", { paths });
+}
+
 /** `files` dan `folder` membuka dialog native. `dropped` memakai file yang baru dijatuhkan user ke window. */
-export type UploadSource = { kind: "files" } | { kind: "folder" } | { kind: "dropped"; token: number };
+export type UploadSource =
+  | { kind: "files" }
+  | { kind: "folder" }
+  | { kind: "dropped"; token: number }
+  /** Dari panel PC. */
+  | { kind: "local"; paths: string[] };
 
 /** Menimpa file di server dikonfirmasi Rust lewat dialog native. `null` kalau dibatalkan. */
 export function uploadFiles(
@@ -495,7 +550,7 @@ export function changeFiles(tab: number, change: FileChange): Promise<void> {
 }
 
 /** `auto`: gambar, dokumen, dan sejenisnya dilihat; file teks diedit. */
-export type OpenHow = "auto" | "edit" | "view";
+export type OpenHow = "auto" | "edit" | "view" | "root";
 /** `readOnly`: diminta untuk diedit, tetapi user yang login tidak bisa menyimpannya. */
 export type Opened = "edit" | "view" | "readOnly";
 
@@ -563,11 +618,13 @@ export interface EditRow {
   message: string | null;
   /** Milidetik sejak 1970. */
   uploaded: number | null;
+  /** Dipasang lewat sudo. */
+  root: boolean;
 }
 
 export type EditEvent =
   | { kind: "changed"; edits: EditRow[] }
-  | { kind: "uploaded"; host: string; path: string; lineEndings: boolean }
+  | { kind: "uploaded"; host: string; path: string; lineEndings: boolean; backup: string | null }
   | { kind: "failed"; path: string; message: string };
 
 export function listEdits(onEvent: (event: EditEvent) => void): Promise<EditRow[]> {
@@ -579,6 +636,21 @@ export type EditAction = "reopen" | "upload" | "viewServer" | "openFolder" | "fi
 /** `finish` dengan perubahan yang belum terunggah dikonfirmasi Rust lewat dialog native. */
 export function actOnEdit(edit: number, action: EditAction): Promise<void> {
   return invoke("edit_act", { edit, action });
+}
+
+export interface ValidationHook {
+  /** Path absolut; `**` apa saja, `*` satu bagian path. */
+  pattern: string;
+  command: string;
+}
+
+/** Hanya untuk ditampilkan: berjalan sebagai root, jadi hanya bisa diubah di config.json. */
+export function validationHooks(): Promise<ValidationHook[]> {
+  return invoke("validation_hooks");
+}
+
+export function openConfigFolder(): Promise<void> {
+  return invoke("config_open_folder");
 }
 
 export interface EditorEntry {
@@ -669,7 +741,24 @@ export interface Settings {
   openWith: "system" | "editor";
   /** Kolom panel file selain nama; lihat `FILE_COLUMNS`. */
   fileColumns: string[];
+  /** Panel PC di samping panel server. */
+  fileLocalPanel: boolean;
+  /** `theme`: gaya dari tema. Lainnya sama dengan gaya tab di versi Java. */
+  tabStyle: TabStyle;
 }
+
+export const TAB_STYLES = [
+  "theme",
+  "card",
+  "underlined",
+  "topline",
+  "pill",
+  "indicator",
+  "solid",
+  "browser",
+  "powerline",
+] as const;
+export type TabStyle = (typeof TAB_STYLES)[number];
 
 export type TerminalImageKind = "none" | "file" | "wallpaper";
 

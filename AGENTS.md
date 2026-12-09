@@ -66,6 +66,18 @@ Lokasi: `D:\IdeaProjects\my-personal-terminal`. Repo itu **hanya dibaca**, kecua
 - Output server tidak pernah dirender sebagai HTML.
 - Teks UI ditulis di `src/i18n` (`id.ts` acuannya), tidak langsung di komponen. Lihat ADR 0006.
 
+**Pakai ulang**
+- Gaya, komponen, atau logika yang dipakai di lebih dari satu tempat dibuat sekali lalu dipakai ulang, bukan disalin.
+  Sebelum menulis yang baru, cari dulu yang sudah ada.
+- CSS: nilai yang berulang menjadi variabel (`--hover`, `--active`, `--control-radius`, dan sejenisnya). Perilaku yang
+  sama untuk satu jenis elemen ditulis sebagai satu aturan umum. Contohnya hover dan tekan semua `<button>`: elemen yang
+  berbeda cukup mengganti variabelnya (`--button-hover`), tanpa menulis aturan `:hover` sendiri.
+- React: elemen UI yang muncul di beberapa tempat dibuat menjadi komponen (seperti `PathBar`, `Menu`, `Icon`), dan
+  logika yang sama menjadi hook atau fungsi (seperti `useTypeAhead`).
+- Rust: logika yang sama di beberapa crate atau command dipindah ke fungsi bersama di crate yang sesuai arah
+  dependensinya.
+- Kalau menemukan duplikasi di kode yang sedang diubah, satukan sekalian dan catat di `docs/CHANGELOG.md`.
+
 **Dependensi**
 - Cek lisensi dan aktivitas rilis sebelum menambah. GPL/AGPL tidak dipakai tanpa persetujuan user.
 - `Cargo.lock` dan lockfile npm ikut di-commit.

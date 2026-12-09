@@ -117,51 +117,56 @@ export function HostPanel(props: Props) {
       </div>
 
       <div className="hosts-actions">
-        {!hasHosts && <ImportButton onImport={props.onImport} onError={props.onError} />}
-        <button
-          type="button"
-          className="button manage"
-          id="manage"
-          data-tip={withKey(t.panel.manage, managerKey)}
-          onClick={props.onManage}
-        >
-          <Icon name="host" />
-          {t.panel.manage}
-        </button>
-        <button
-          type="button"
-          className="button icon-only"
-          id="settings"
-          aria-label={t.panel.settings}
-          data-tip={withKey(t.panel.settings, settingsKey)}
-          onClick={onSettings}
-        >
-          <Icon name="settings" />
-        </button>
-        <button
-          type="button"
-          className="button icon-only"
-          id="log"
-          aria-label={t.panel.log}
-          data-tip={t.panel.log}
-          aria-expanded={props.logOpen}
-          onClick={props.onLog}
-        >
-          <Icon name="file-text" />
-        </button>
-        {vault?.exists && (
+        {/* Yang paling sering dipakai di baris pertama, sisanya di bawahnya. */}
+        <div className="hosts-actions-row">
           <button
             type="button"
-            className="button icon-only"
-            id="vault"
-            aria-label={lockable ? t.panel.lockVault : t.panel.unlockVault}
-            data-tip={lockable ? t.panel.lockVault : t.panel.unlockVault}
-            onClick={lockable ? props.onLock : props.onUnlock}
+            className="button manage"
+            id="manage"
+            data-tip={withKey(t.panel.manage, managerKey)}
+            onClick={props.onManage}
           >
-            {/* Menunjukkan keadaannya sekarang; label menyebut aksinya. */}
-            <Icon name={lockable ? "unlock" : "lock"} />
+            <Icon name="host" />
+            {t.panel.manage}
           </button>
-        )}
+          <button
+            type="button"
+            className="button"
+            id="settings"
+            data-tip={withKey(t.panel.settings, settingsKey)}
+            onClick={onSettings}
+          >
+            <Icon name="settings" />
+            {t.panel.settings}
+          </button>
+        </div>
+        <div className="hosts-actions-row">
+          {!hasHosts && <ImportButton onImport={props.onImport} onError={props.onError} />}
+          <button
+            type="button"
+            className="button"
+            id="log"
+            data-tip={t.panel.log}
+            aria-expanded={props.logOpen}
+            onClick={props.onLog}
+          >
+            <Icon name="file-text" />
+            {t.panel.log}
+          </button>
+          {vault?.exists && (
+            <button
+              type="button"
+              className="button"
+              id="vault"
+              data-tip={lockable ? t.panel.lockVault : t.panel.unlockVault}
+              onClick={lockable ? props.onLock : props.onUnlock}
+            >
+              {/* Ikon menunjukkan keadaannya sekarang; label menyebut aksinya. */}
+              <Icon name={lockable ? "unlock" : "lock"} />
+              {lockable ? t.panel.lockVault : t.panel.unlockVault}
+            </button>
+          )}
+        </div>
       </div>
     </aside>
   );

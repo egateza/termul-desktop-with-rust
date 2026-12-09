@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -20,9 +20,11 @@ use termul_core::AppPaths;
 use termul_core::config::{ConfigStore, OpenWith, ProgramChoice};
 use termul_core::editors::{self, Editor};
 use termul_core::files::write_atomic;
+use termul_core::{Secret, hooks};
 use termul_platform::{associated, file_icon, folder, open_copy, open_with, private_dir};
 use termul_sftp::edit::{self, Synced, Uploaded};
 use termul_sftp::paths::{copy_name, is_entry, name};
+use termul_sftp::root::Password;
 use termul_sftp::{Sftp, SftpError};
 use tokio::sync::Mutex;
 use tokio::task::spawn_blocking;
@@ -32,6 +34,7 @@ use uuid::Uuid;
 use crate::prompts::{NativePrompter, printable};
 use crate::sftp::{Files, FilesError, INVALID_PATH, Progress, Reporter};
 use crate::ssh::Sessions;
+use crate::vault::{Found, SecretKind, Vault};
 
 /// File lokal dianggap selesai disimpan kalau tidak berubah selama satu selang ini.
 const WATCH_INTERVAL: Duration = Duration::from_millis(500);
@@ -54,6 +57,9 @@ struct Record {
     address: String,
     remote: String,
     synced: Synced,
+    /// Dipasang lewat sudo.
+    #[serde(default)]
+    root: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -76,6 +82,8 @@ pub struct EditRow {
     message: Option<String>,
     /// Upload terakhir, milidetik sejak 1970.
     uploaded: Option<u64>,
+    /// Dipasang lewat sudo.
+    root: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -91,6 +99,8 @@ pub enum EditEvent {
         path: String,
         /// CRLF dari editor diganti LF.
         line_endings: bool,
+        /// Backup isi lama, kalau dipasang lewat sudo.
+        backup: Option<String>,
     },
     Failed {
         path: String,
@@ -108,6 +118,8 @@ struct Edit {
     local: PathBuf,
     /// Dipegang selama mengunggah, jadi hanya ada satu upload per file.
     synced: Mutex<Synced>,
+    /// Dipasang lewat sudo. Bisa dinyalakan setelah dibuka, dengan "Edit sebagai root".
+    root: AtomicBool,
     row: StdMutex<EditRow>,
     finished: CancellationToken,
 }
@@ -127,7 +139,9 @@ impl Edit {
                 },
                 message,
                 uploaded: None,
+                root: record.root,
             }),
+            root: AtomicBool::new(record.root),
             host: record.host,
             address: record.address,
             local: directory.join(copy_name(name(&record.remote))),
@@ -142,12 +156,17 @@ impl Edit {
         format!("{}: edit {}", self.address, printable(&self.remote))
     }
 
+    fn is_root(&self) -> bool {
+        self.root.load(Ordering::Relaxed)
+    }
+
     async fn save_record(&self, synced: &Synced) {
         let record = Record {
             host: self.host,
             address: self.address.clone(),
             remote: self.remote.clone(),
             synced: synced.clone(),
+            root: self.is_root(),
         };
         let path = record_file(&self.directory);
         let saved = spawn_blocking(move || write_record(&path, &record)).await;
@@ -403,13 +422,22 @@ impl Edits {
                 if let Uploaded::Done {
                     bytes,
                     line_endings,
+                    backup,
                 } = uploaded
                 {
-                    log::info!("{}: {bytes} byte terunggah", edit.label());
+                    match &backup {
+                        Some(backup) => log::info!(
+                            "{}: {bytes} byte dipasang dengan sudo. Backup {}",
+                            edit.label(),
+                            printable(backup)
+                        ),
+                        None => log::info!("{}: {bytes} byte terunggah", edit.label()),
+                    }
                     self.send(EditEvent::Uploaded {
                         host: edit.host,
                         path: edit.remote.clone(),
                         line_endings,
+                        backup,
                     });
                 }
             }
@@ -500,10 +528,21 @@ impl Edits {
         })
     }
 
+    /// `launch` akan menolak file bernama `file_name` kalau isinya bukan teks: tanpa program pilihan untuk jenisnya, dengan
+    /// program bawaan Windows, dan jenisnya dijalankan Windows.
+    fn refuses_unless_text(&self, file_name: &str) -> bool {
+        let config = self.0.config.load();
+        let chosen =
+            associated::type_key(file_name).is_some_and(|key| config.programs.contains_key(&key));
+        !chosen
+            && config.settings.open_with == OpenWith::System
+            && associated::handler(Path::new(file_name)) == associated::Handler::Unsafe
+    }
+
     /// Dengan program pilihan user untuk jenis file itu, atau dengan program yang dikaitkan OS atau editor, sesuai
     /// pengaturan. Jenis file yang dijalankan OS tidak pernah dibuka dengan penjalan script. `viewing` untuk salinan yang
     /// hanya dilihat. `chosen` dari "Buka dengan", dan kalau gagal tidak diganti program lain.
-    async fn launch(
+    pub(crate) async fn launch(
         &self,
         file: &Path,
         viewing: bool,
@@ -535,6 +574,13 @@ impl Edits {
             };
             match opened {
                 Ok(true) => return Ok(()),
+                // Windows akan menjalankannya, misalnya .jar atau .exe. Teks seperti .sh masih berguna di editor.
+                Ok(false)
+                    if config.settings.open_with == OpenWith::System
+                        && !edit::looks_like_text(&file) =>
+                {
+                    return Err(OpenError::Runnable);
+                }
                 Ok(false) => {}
                 Err(error) => {
                     log::warn!("Program bawaan gagal dibuka, jadi memakai editor. {error}")
@@ -562,33 +608,69 @@ impl Edits {
         if how != How::View
             && let Some(edit) = self.find(host, files.address(), &source.remote)
         {
-            self.refresh(&edit, &source.sftp).await?;
+            if how == How::Root && !edit.root.swap(true, Ordering::Relaxed) {
+                // Perubahan yang tadi ditolak ikut terpasang pada simpan berikutnya.
+                edit.save_record(&*edit.synced.lock().await).await;
+                self.update(&edit, |row| row.root = true);
+                log::info!("{}: dialihkan ke sudo", edit.label());
+            }
+            self.refresh(app, files, &edit).await?;
             self.launch(&edit.local, false, chosen).await?;
             return Ok(Opened::Edit);
+        }
+        // Sebelum mengunduh: file yang akan ditolak `launch` tidak perlu diunduh dulu.
+        if chosen.is_none() && self.refuses_unless_text(name(&source.remote)) {
+            match source.sftp.peek(&source.remote, edit::TEXT_SNIFF).await {
+                Ok(start) if !edit::is_text_start(&start) => return Err(OpenError::Runnable),
+                // Yang tidak bisa dibaca dulu, misalnya file root, diperiksa `launch` setelah diunduh.
+                _ => {}
+            }
         }
         let view_first =
             how == How::Auto && open_copy::is_viewable(Path::new(&copy_name(name(&source.remote))));
         if how == How::View || view_first {
-            self.view(source, chosen).await?;
+            self.view(app, source, chosen, false).await?;
             return Ok(Opened::View);
         }
         if self.lock().len() >= MAX_EDITS {
             return Err(OpenError::TooMany);
         }
-        match source.sftp.require_replaceable(&source.remote).await {
-            Err(SftpError::Denied(_) | SftpError::OwnerWouldChange(_)) => {
-                self.view(source, chosen).await?;
-                return Ok(Opened::ReadOnly);
+        let mut root = how == How::Root;
+        if !root {
+            match source.sftp.require_replaceable(&source.remote).await {
+                Err(SftpError::Denied(_) | SftpError::OwnerWouldChange(_)) => {
+                    if !ask_root(app, files.address(), &source.remote).await {
+                        self.view(app, source, chosen, false).await?;
+                        return Ok(Opened::ReadOnly);
+                    }
+                    root = true;
+                }
+                checked => checked?,
             }
-            checked => checked?,
         }
 
         let directory = self.new_copy(self.0.edits_dir.clone()).await?;
         let local = directory.path().join(copy_name(name(&source.remote)));
-        let (synced, is_text) = Synced::download(&source.sftp, &source.remote, &local, &|done| {
-            source.report(done)
-        })
-        .await?;
+        let report = |done| source.report(done);
+        let downloaded = Synced::download(&source.sftp, &source.remote, &local, &report).await;
+        let (synced, is_text) = match downloaded {
+            // Misalnya file root bermode 600: dibaca lewat sudo juga.
+            Err(SftpError::Denied(_)) if root => {
+                let connection = files.connection()?;
+                let read = |password| {
+                    Synced::download_as_root(
+                        &source.sftp,
+                        &connection,
+                        &source.remote,
+                        &local,
+                        password,
+                        &report,
+                    )
+                };
+                with_sudo(app, host, files.address(), &source.remote, read).await?
+            }
+            downloaded => downloaded?,
+        };
         if how == How::Auto && !is_text {
             return Err(OpenError::NotText);
         }
@@ -602,6 +684,7 @@ impl Edits {
             address: files.address().to_owned(),
             remote: source.remote.clone(),
             synced,
+            root,
         };
         write_record(&record_file(directory.path()), &record).map_err(OpenError::Copy)?;
         let edit = self.add(app, directory.keep(), record, None);
@@ -613,31 +696,74 @@ impl Edits {
     }
 
     /// Mengambil versi terbaru dari server, kecuali kalau salinan lokalnya berisi perubahan.
-    async fn refresh(&self, edit: &Edit, sftp: &Sftp) -> Result<(), OpenError> {
+    async fn refresh(&self, app: &AppHandle, files: &Files, edit: &Edit) -> Result<(), OpenError> {
+        let sftp = files.worker().await?;
         let mut synced = edit.synced.lock().await;
         if has_changes(edit, &synced).await || sftp.version(&edit.remote).await? == synced.version()
         {
             return Ok(());
         }
-        let (next, _) = Synced::download(sftp, &edit.remote, &edit.local, &|_| {}).await?;
+        let downloaded = Synced::download(&sftp, &edit.remote, &edit.local, &|_| {}).await;
+        let (next, _) = match downloaded {
+            Err(SftpError::Denied(_)) if edit.is_root() => {
+                let connection = files.connection()?;
+                let read = |password| {
+                    Synced::download_as_root(
+                        &sftp,
+                        &connection,
+                        &edit.remote,
+                        &edit.local,
+                        password,
+                        &|_| {},
+                    )
+                };
+                with_sudo(app, edit.host, &edit.address, &edit.remote, read).await?
+            }
+            downloaded => downloaded?,
+        };
         edit.save_record(&next).await;
         *synced = next;
         Ok(())
     }
 
     /// Salinan yang perubahannya tidak diunggah.
+    /// `root`: file yang tidak bisa dibaca user yang login disalin lewat sudo.
     async fn view(
         &self,
+        app: &AppHandle,
         source: &Source<'_>,
         chosen: Option<&ProgramChoice>,
+        root: bool,
     ) -> Result<(), OpenError> {
         let directory = self.new_copy(self.0.views_dir.clone()).await?;
         let local = directory.path().join(copy_name(name(&source.remote)));
         let report = |done| source.report(done);
-        source
+        match source
             .sftp
             .download_to(&source.remote, &local, &report)
-            .await?;
+            .await
+        {
+            Err(SftpError::Denied(_)) if root => {
+                let connection = source.files.connection()?;
+                let read = |password| {
+                    source
+                        .sftp
+                        .read_as_root(&connection, &source.remote, &local, password, &report)
+                };
+                with_sudo(
+                    app,
+                    source.host,
+                    source.files.address(),
+                    &source.remote,
+                    read,
+                )
+                .await?;
+            }
+            Err(SftpError::Denied(path)) => return Err(OpenError::Unreadable(path)),
+            downloaded => {
+                downloaded?;
+            }
+        }
         let copy = local.clone();
         let prepared = spawn_blocking(move || {
             open_copy::mark_untrusted(&copy);
@@ -752,17 +878,40 @@ async fn upload(
     synced: &Synced,
 ) -> Result<(Synced, Uploaded), FilesError> {
     let mut next = synced.clone();
+    // Diketik user sekali untuk simpan ini, dan dipakai lagi kalau perlu konfirmasi konflik.
+    let mut typed: Option<Secret> = None;
     loop {
         let sessions = app.state::<Sessions>();
         let files = sessions.online(edit.host, &edit.address);
         let files = files.ok_or(FilesError::NotConnected)?;
-        let uploaded = files.upload_edit(&mut next, &edit.local, &edit.remote);
-        match uploaded.await {
+        let uploaded = if edit.is_root() {
+            let hook = validation_hook(app, &edit.remote);
+            let password = match &typed {
+                Some(secret) => Password::Typed(Secret::new(secret.expose().to_vec())),
+                None => stored_sudo_password(app, edit.host, &edit.remote).await?,
+            };
+            let installed = files
+                .upload_edit_as_root(&mut next, &edit.local, &edit.remote, &hook, password)
+                .await;
+            if let Err(FilesError::Sftp(SftpError::SudoPasswordNeeded)) = installed {
+                let prompter = native_prompter(app)?;
+                let secret = prompter.sudo_password(&edit.address).await;
+                typed =
+                    Some(secret.ok_or_else(|| {
+                        FilesError::Message("Password sudo tidak diisi".to_owned())
+                    })?);
+                continue;
+            }
+            installed
+        } else {
+            files
+                .upload_edit(&mut next, &edit.local, &edit.remote)
+                .await
+        };
+        match uploaded {
             Err(FilesError::Sftp(error @ SftpError::Changed(_))) => {
                 let current = files.version(&edit.remote).await?;
-                let window = app.get_webview_window("main");
-                let window = window.ok_or(FilesError::NotConnected)?;
-                let prompter = app.state::<NativePrompter>().for_window(&window);
+                let prompter = native_prompter(app)?;
                 let is_gone = current.is_none();
                 if !prompter
                     .replace_changed(&edit.address, &edit.remote, is_gone)
@@ -778,12 +927,84 @@ async fn upload(
     }
 }
 
+fn native_prompter(app: &AppHandle) -> Result<NativePrompter, FilesError> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or(FilesError::NotConnected)?;
+    Ok(app.state::<NativePrompter>().for_window(&window))
+}
+
+/// `true` kalau user memilih edit lewat sudo.
+async fn ask_root(app: &AppHandle, place: &str, path: &str) -> bool {
+    match native_prompter(app) {
+        Ok(prompter) => prompter.edit_as_root(place, path).await,
+        Err(_) => false,
+    }
+}
+
+/// Hook validasi untuk `path` dari `config.json`, atau kosong.
+fn validation_hook(app: &AppHandle, path: &str) -> String {
+    let config = app.state::<Edits>().0.config.load();
+    let hooks = hooks::effective(config.validation_hooks.as_deref());
+    hooks::find(&hooks, path)
+        .map(|hook| hook.command.clone())
+        .unwrap_or_default()
+}
+
+/// Password sudo dari vault, seperti hotkey sudo. Kalau tidak tersimpan, `sudo -n` dicoba dulu.
+async fn stored_sudo_password(
+    app: &AppHandle,
+    host: Uuid,
+    path: &str,
+) -> Result<Password, FilesError> {
+    let vault = Arc::clone(&app.state::<Arc<Vault>>());
+    let prompter = native_prompter(app)?;
+    let purpose = format!("membuka {} dengan sudo", printable(path));
+    let found = vault.find(host, SecretKind::Sudo.secret_type(), &purpose, &prompter);
+    match found
+        .await
+        .map_err(|error| FilesError::Message(error.to_string()))?
+    {
+        Found::Secret(secret) => Ok(Password::Stored(secret)),
+        Found::Missing => Ok(Password::None),
+        Found::Cancelled => Err(FilesError::Message(
+            "Vault tidak dibuka, jadi sudo tidak dijalankan".to_owned(),
+        )),
+    }
+}
+
+/// Menjalankan `work` dengan password sudo dari vault, atau `sudo -n`; kalau server memintanya, user ditanya sekali.
+async fn with_sudo<T, F: Future<Output = Result<T, SftpError>>>(
+    app: &AppHandle,
+    host: Uuid,
+    place: &str,
+    path: &str,
+    work: impl Fn(Password) -> F,
+) -> Result<T, FilesError> {
+    match work(stored_sudo_password(app, host, path).await?).await {
+        Err(SftpError::SudoPasswordNeeded) => {
+            let secret = native_prompter(app)?.sudo_password(place).await;
+            let secret = secret
+                .ok_or_else(|| FilesError::Message("Password sudo tidak diisi".to_owned()))?;
+            Ok(work(Password::Typed(secret)).await?)
+        }
+        result => Ok(result?),
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
-enum OpenError {
+pub(crate) enum OpenError {
     #[error(transparent)]
     Files(#[from] FilesError),
     #[error("Bukan file teks. Pilih Unduh, atau Edit dari menu klik kanan")]
     NotText,
+    #[error(
+        "Jenis file ini dijalankan Windows, misalnya dengan Java, jadi tidak dibuka dari TermUL, dan isinya bukan \
+         teks untuk editor. Kalau Anda memercayainya, buka dari Explorer; file di server diunduh dulu"
+    )]
+    Runnable,
+    #[error("Tidak punya izin membaca {0}. Pilih Edit sebagai root untuk membukanya lewat sudo")]
+    Unreadable(String),
     #[error("Paling banyak {MAX_EDITS} file diedit sekaligus")]
     TooMany,
     #[error("Belum ada editor. Tambahkan di Pengaturan, bagian Umum")]
@@ -847,6 +1068,8 @@ pub enum How {
     Auto,
     Edit,
     View,
+    /// Edit, dengan simpan lewat sudo.
+    Root,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -974,7 +1197,11 @@ pub async fn edit_open(
         None => None,
     };
     // Program yang dipilih sendiri berarti diedit, juga untuk file yang bukan teks.
-    let how = if chosen.is_some() { How::Edit } else { how };
+    let how = if chosen.is_some() && how != How::Root {
+        How::Edit
+    } else {
+        how
+    };
     let (host, files) = sessions.tab(id)?;
     let transfer = files.begin(transfer)?;
     let reporter = Reporter::new(on_progress);
@@ -1038,7 +1265,7 @@ pub async fn edit_act(
         match action {
             EditAction::Reopen => {
                 if let Some(files) = online() {
-                    edits.refresh(&edit, &*files.worker().await?).await?;
+                    edits.refresh(&app, &files, &edit).await?;
                 }
                 edits.launch(&edit.local, false, None).await
             }
@@ -1050,7 +1277,9 @@ pub async fn edit_act(
                 let files = online().ok_or(FilesError::NotConnected)?;
                 let source = Source::new(edit.host, &files, &edit.remote, None).await?;
                 files
-                    .until_closed(async { Ok(edits.view(&source, None).await) })
+                    .until_closed(async {
+                        Ok(edits.view(&app, &source, None, edit.is_root()).await)
+                    })
                     .await?
             }
             EditAction::OpenFolder => {
@@ -1080,6 +1309,12 @@ pub struct EditorList {
     editors: Vec<Editor>,
     /// Editor yang dipakai kalau daftar ini kosong atau tidak ada yang cocok.
     found: Option<String>,
+}
+
+/// Hook validasi edit root yang berlaku. Hanya bisa diubah di `config.json`, karena berjalan sebagai root.
+#[tauri::command(async)]
+pub fn validation_hooks(edits: State<'_, Edits>) -> Vec<hooks::Hook> {
+    hooks::effective(edits.0.config.load().validation_hooks.as_deref())
 }
 
 /// Daftar editor, seperti di versi Java.

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DEFAULT_LANGUAGE } from "./i18n";
 import { loadSettings, type Settings, saveSettings, setBackdrop } from "./ipc";
-import { applyUiFont } from "./theme";
+import { applyTabStyle, applyUiFont } from "./theme";
 
 /** Slider mengirim banyak perubahan; yang disimpan hanya yang terakhir. */
 const SAVE_DELAY = 400;
@@ -26,6 +26,8 @@ const DEFAULTS: Settings = {
   filePanelWidth: 420,
   openWith: "system",
   fileColumns: ["size", "modified", "mode"],
+  fileLocalPanel: false,
+  tabStyle: "theme",
 };
 
 export function useSettings(report: (reason: unknown) => void) {
@@ -46,6 +48,7 @@ export function useSettings(report: (reason: unknown) => void) {
 
   const { backdrop, uiFont, uiFontSize } = settings;
   useLayoutEffect(() => applyUiFont(uiFont, uiFontSize), [uiFont, uiFontSize]);
+  useLayoutEffect(() => applyTabStyle(settings.tabStyle), [settings.tabStyle]);
   useEffect(() => {
     if (ready) {
       setBackdrop(backdrop).catch(report);

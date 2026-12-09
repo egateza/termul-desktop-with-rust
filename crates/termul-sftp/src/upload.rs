@@ -6,6 +6,7 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 use std::{fs, io};
 
@@ -59,20 +60,35 @@ pub struct UploadPlan {
     bytes: u64,
 }
 
+/// Path lokal yang tidak boleh diunggah, misalnya folder data aplikasi atau `~/.ssh`.
+pub type Protected = Arc<dyn Fn(&Path) -> bool + Send + Sync>;
+
 impl UploadPlan {
     /// Menyiapkan upload `sources` ke folder `directory` di server. Symlink yang dipilih langsung diikuti. Di dalam
-    /// folder, symlink dan junction dilewati: tujuannya bisa di luar folder yang dipilih user.
-    pub async fn read(sources: Vec<PathBuf>, directory: String) -> Result<Self, SftpError> {
+    /// folder, symlink dan junction dilewati: tujuannya bisa di luar folder yang dipilih user. Sumber yang `protected`
+    /// ditolak; isi folder yang `protected` dilewati.
+    pub async fn read(
+        sources: Vec<PathBuf>,
+        directory: String,
+        protected: Protected,
+    ) -> Result<Self, SftpError> {
         let failed = |error| read_error(Path::new(""), io::Error::from(error));
-        spawn_blocking(move || Self::read_blocking(&sources, &directory))
+        spawn_blocking(move || Self::read_blocking(&sources, &directory, &*protected))
             .await
             .map_err(failed)?
     }
 
-    fn read_blocking(sources: &[PathBuf], directory: &str) -> Result<Self, SftpError> {
+    fn read_blocking(
+        sources: &[PathBuf],
+        directory: &str,
+        protected: &(dyn Fn(&Path) -> bool + Send + Sync),
+    ) -> Result<Self, SftpError> {
         let mut plan = Self::default();
         let mut names = HashSet::new();
         for source in sources {
+            if protected(source) {
+                return Err(SftpError::Protected(source.display().to_string()));
+            }
             let name = source.file_name().and_then(|name| name.to_str());
             let name = name
                 .filter(|name| paths::is_new_name(name) && names.insert(*name))
@@ -80,7 +96,7 @@ impl UploadPlan {
             let remote = paths::join_text(directory, name);
             let found = fs::metadata(source).map_err(|error| read_error(source, error))?;
             if found.is_dir() {
-                plan.read_tree(source.clone(), remote.clone())?;
+                plan.read_tree(source.clone(), remote.clone(), protected)?;
             } else if found.is_file() {
                 plan.add(source.clone(), remote.clone(), found.len());
             } else {
@@ -91,7 +107,12 @@ impl UploadPlan {
         Ok(plan)
     }
 
-    fn read_tree(&mut self, local: PathBuf, remote: String) -> Result<(), SftpError> {
+    fn read_tree(
+        &mut self,
+        local: PathBuf,
+        remote: String,
+        protected: &(dyn Fn(&Path) -> bool + Send + Sync),
+    ) -> Result<(), SftpError> {
         let mut pending = vec![(local, remote, 0)];
         while let Some((local, remote, depth)) = pending.pop() {
             let too_large = || SftpError::TooLarge(local.display().to_string());
@@ -117,6 +138,7 @@ impl UploadPlan {
                     .map(|name| paths::join_text(&remote, name));
                 // Keterangan symlink itu sendiri, bukan tujuannya.
                 match (target, entry.metadata()) {
+                    _ if protected(&path) => self.skipped.push(path.display().to_string()),
                     (Some(target), Ok(found)) if found.is_dir() => {
                         pending.push((path, target, depth + 1));
                     }
@@ -584,6 +606,32 @@ fn read_error(path: &Path, source: io::Error) -> SftpError {
 mod tests {
     use super::*;
 
+    fn nothing() -> Protected {
+        Arc::new(|_| false)
+    }
+
+    #[tokio::test]
+    async fn folder_yang_dilindungi_tidak_ikut() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        fs::create_dir_all(home.join(".ssh")).unwrap();
+        fs::write(home.join(".ssh/id_ed25519"), "palsu").unwrap();
+        fs::write(home.join("catatan.txt"), "boleh").unwrap();
+        let ssh = home.join(".ssh");
+        let blocked = ssh.clone();
+        let protected: Protected = Arc::new(move |path: &Path| path.starts_with(&blocked));
+
+        let plan = UploadPlan::read(vec![home], "/srv".to_owned(), Arc::clone(&protected));
+        let plan = plan.await.unwrap();
+        let files: Vec<_> = plan.files.iter().map(|job| job.remote.as_str()).collect();
+        assert_eq!(files, ["/srv/home/catatan.txt"]);
+        assert_eq!(plan.skipped, [ssh.display().to_string()]);
+
+        let key = vec![ssh.join("id_ed25519")];
+        let refused = UploadPlan::read(key, "/srv".to_owned(), protected).await;
+        assert!(matches!(refused, Err(SftpError::Protected(_))));
+    }
+
     #[tokio::test]
     async fn isi_folder_lokal_dibaca_lengkap() {
         let dir = tempfile::tempdir().unwrap();
@@ -594,7 +642,7 @@ mod tests {
         let single = dir.path().join("satu");
         fs::write(&single, "1").unwrap();
 
-        let plan = UploadPlan::read(vec![app, single], "/srv".to_owned());
+        let plan = UploadPlan::read(vec![app, single], "/srv".to_owned(), nothing());
         let mut plan = plan.await.unwrap();
 
         assert_eq!(plan.bytes(), 9);
@@ -632,7 +680,9 @@ mod tests {
                 .success()
         );
 
-        let plan = UploadPlan::read(vec![app], "/".to_owned()).await.unwrap();
+        let plan = UploadPlan::read(vec![app], "/".to_owned(), nothing())
+            .await
+            .unwrap();
 
         assert_eq!(plan.directories, ["/app"]);
         assert!(plan.files.is_empty());
@@ -646,7 +696,7 @@ mod tests {
             fs::create_dir(dir.path().join(name)).unwrap();
             fs::write(dir.path().join(name).join("sama"), name).unwrap();
         }
-        let read = |sources| UploadPlan::read(sources, "/srv".to_owned());
+        let read = |sources| UploadPlan::read(sources, "/srv".to_owned(), nothing());
 
         let twins = vec![dir.path().join("a/sama"), dir.path().join("b/sama")];
         assert!(matches!(read(twins).await, Err(SftpError::RemoteName(_))));

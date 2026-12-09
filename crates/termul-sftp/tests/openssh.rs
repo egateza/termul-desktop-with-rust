@@ -16,6 +16,7 @@ use std::time::Duration;
 use tempfile::TempDir;
 use termul_core::Secret;
 use termul_sftp::edit::{Synced, Uploaded};
+use termul_sftp::root::Password;
 use termul_sftp::{Kind, Sftp, SftpError, Summary, UploadPlan};
 use termul_ssh::host_key::HostKeyInfo;
 use termul_ssh::{
@@ -444,7 +445,7 @@ async fn upload(
     sources: &[std::path::PathBuf],
     overwrite: bool,
 ) -> Result<Summary, SftpError> {
-    let plan = UploadPlan::read(sources.to_vec(), HOME.to_owned()).await?;
+    let plan = UploadPlan::read(sources.to_vec(), HOME.to_owned(), Arc::new(|_| false)).await?;
     let existing = sftp.existing(&plan).await?;
     assert!(overwrite || existing.is_empty(), "{existing:?}");
     let never = CancellationToken::new();
@@ -669,7 +670,8 @@ async fn upload_batal_atau_tanpa_persetujuan_membiarkan_file_lama() {
         .set_len(300_000_000)
         .unwrap();
     fs::write(local.join("kecil"), "baru").unwrap();
-    let read = |name| UploadPlan::read(vec![local.join(name)], HOME.to_owned());
+    let read =
+        |name| UploadPlan::read(vec![local.join(name)], HOME.to_owned(), Arc::new(|_| false));
 
     let plan = read("besar").await.unwrap();
     assert_eq!(sftp.existing(&plan).await.unwrap(), ["/home/dev/besar"]);
@@ -732,6 +734,7 @@ async fn edit_mengirim_perubahan_tanpa_crlf_dan_mempertahankan_mode() {
     let done = Uploaded::Done {
         bytes: 8,
         line_endings: true,
+        backup: None,
     };
     let uploaded = synced.upload(&sftp, &local, remote, &never).await;
     assert_eq!(uploaded.unwrap(), done);
@@ -829,4 +832,295 @@ async fn file_yang_tidak_bisa_diganti_diketahui_sebelum_diedit() {
     let error = check("/home/dev/hilang").await;
     assert!(matches!(error, SftpError::NotFound(_)), "{error}");
     assert_eq!(server.exec("ls -A | grep -c termul- || true"), "0");
+}
+
+/// File milik root yang bisa dibaca user `dev` lewat grupnya, seperti di test Java.
+fn root_file(server: &Server) -> &'static str {
+    server.root(
+        "mkdir -p /etc/termul && printf 'valid lama\\n' > /etc/termul/app.conf \
+         && chown root:dev /etc/termul/app.conf && chmod 640 /etc/termul/app.conf \
+         && ln -s app.conf /etc/termul/link.conf",
+    );
+    "/etc/termul/app.conf"
+}
+
+fn typed(password: &str) -> Password {
+    Password::Typed(Secret::new(password.as_bytes().to_vec()))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn root_mempertahankan_pemilik_dan_mode_serta_membuat_backup() {
+    let server = Server::start().await;
+    let target = root_file(&server);
+    let connection = server.connect(WITH_SFTP).await;
+    let sftp = open(&connection).await;
+    let before = sftp.version(target).await.unwrap();
+
+    let installed = sftp
+        .install_as_root(
+            &connection,
+            b"valid baru\n",
+            target,
+            before,
+            "",
+            typed(PASSWORD),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(server.root("cat /etc/termul/app.conf"), "valid baru");
+    assert_eq!(
+        server.root("stat -c '%U:%G %a' /etc/termul/app.conf"),
+        "root:dev 640"
+    );
+    assert!(installed.backup.starts_with("/var/backups/termul/"));
+    assert_eq!(
+        server.root(&format!("cat '{}'", installed.backup)),
+        "valid lama"
+    );
+    assert_eq!(server.root("stat -c %a /var/backups/termul"), "700");
+    assert_eq!(server.root("ls -d /tmp/termul-* 2>/dev/null; true"), "");
+    assert_eq!(installed.version.map(|version| version.size), Some(11));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn root_validasi_gagal_mengembalikan_isi_lama() {
+    let server = Server::start().await;
+    let target = root_file(&server);
+    let connection = server.connect(WITH_SFTP).await;
+    let sftp = open(&connection).await;
+    let before = server.root("stat -c '%s %Y %U %a' /etc/termul/app.conf");
+    let hook = r#"grep -q valid "$TERMUL_FILE" || { echo "isi tidak valid" >&2; exit 1; }"#;
+
+    let refused = sftp
+        .install_as_root(&connection, b"rusak\n", target, None, hook, typed(PASSWORD))
+        .await;
+
+    match refused {
+        Err(SftpError::Validation {
+            rolled_back,
+            output,
+            ..
+        }) => {
+            assert!(rolled_back);
+            assert!(output.contains("isi tidak valid"), "{output}");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(server.root("cat /etc/termul/app.conf"), "valid lama");
+    // Waktu ubahnya tetap, jadi edit berikutnya tidak dianggap konflik.
+    assert_eq!(
+        server.root("stat -c '%s %Y %U %a' /etc/termul/app.conf"),
+        before
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn root_password_salah_tidak_mengubah_apa_pun() {
+    let server = Server::start().await;
+    let target = root_file(&server);
+    let connection = server.connect(WITH_SFTP).await;
+    let sftp = open(&connection).await;
+
+    let typed_wrong = sftp
+        .install_as_root(
+            &connection,
+            b"valid baru\n",
+            target,
+            None,
+            "",
+            typed("salah"),
+        )
+        .await;
+    assert!(matches!(
+        typed_wrong,
+        Err(SftpError::SudoWrongPassword { stored: false })
+    ));
+    let stored = Password::Stored(Secret::new(b"juga-salah".to_vec()));
+    let stored_wrong = sftp
+        .install_as_root(&connection, b"valid baru\n", target, None, "", stored)
+        .await;
+    assert!(matches!(
+        stored_wrong,
+        Err(SftpError::SudoWrongPassword { stored: true })
+    ));
+    assert_eq!(server.root("cat /etc/termul/app.conf"), "valid lama");
+    assert_eq!(server.root("ls -d /tmp/termul-* 2>/dev/null; true"), "");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn root_tanpa_password_hanya_jalan_dengan_nopasswd() {
+    let server = Server::start().await;
+    let target = root_file(&server);
+    let connection = server.connect(WITH_SFTP).await;
+    let sftp = open(&connection).await;
+
+    let asked = sftp
+        .install_as_root(
+            &connection,
+            b"valid baru\n",
+            target,
+            None,
+            "",
+            Password::None,
+        )
+        .await;
+    assert!(
+        matches!(asked, Err(SftpError::SudoPasswordNeeded)),
+        "{asked:?}"
+    );
+    assert_eq!(server.root("cat /etc/termul/app.conf"), "valid lama");
+
+    server.root("echo 'dev ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/dev");
+    sftp.install_as_root(
+        &connection,
+        b"valid baru\n",
+        target,
+        None,
+        "",
+        Password::None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(server.root("cat /etc/termul/app.conf"), "valid baru");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn root_symlink_tetap_symlink_dan_konflik_ditolak() {
+    let server = Server::start().await;
+    root_file(&server);
+    let connection = server.connect(WITH_SFTP).await;
+    let sftp = open(&connection).await;
+    let link = "/etc/termul/link.conf";
+
+    let seen = sftp.version(link).await.unwrap();
+    sftp.install_as_root(
+        &connection,
+        b"valid lewat link\n",
+        link,
+        seen,
+        "",
+        typed(PASSWORD),
+    )
+    .await
+    .unwrap();
+    assert_eq!(server.root("readlink /etc/termul/link.conf"), "app.conf");
+    assert_eq!(server.root("cat /etc/termul/app.conf"), "valid lewat link");
+
+    // Versi yang dilihat user sudah lama: orang lain mengubahnya sejak itu.
+    // Panjangnya berbeda: waktu ubah dari SFTP hanya teliti sampai detik.
+    server.root("echo orang lain sekali > /etc/termul/app.conf");
+    let refused = sftp
+        .install_as_root(
+            &connection,
+            b"punya saya\n",
+            link,
+            seen,
+            "",
+            typed(PASSWORD),
+        )
+        .await;
+    assert!(matches!(refused, Err(SftpError::Changed(_))), "{refused:?}");
+    assert_eq!(server.root("cat /etc/termul/app.conf"), "orang lain sekali");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn root_nama_file_aneh_tidak_menjadi_perintah() {
+    let server = Server::start().await;
+    root_file(&server);
+    let name = "a'b;$(touch disusupi)`touch disusupi2` c.conf";
+    server.root(&format!("cd /etc/termul && touch -- {}", shell(name)));
+    let connection = server.connect(WITH_SFTP).await;
+    let sftp = open(&connection).await;
+    let path = format!("/etc/termul/{name}");
+
+    sftp.install_as_root(&connection, b"aman\n", &path, None, "", typed(PASSWORD))
+        .await
+        .unwrap();
+    assert_eq!(
+        server.root(&format!("cd /etc/termul && cat -- {}", shell(name))),
+        "aman"
+    );
+    assert_eq!(
+        server.root("find / -xdev -name 'disusupi*' 2>/dev/null; true"),
+        ""
+    );
+}
+
+/// Kutip tunggal untuk perintah test.
+fn shell(text: &str) -> String {
+    format!("'{}'", text.replace('\'', r"'\''"))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn root_file_yang_tidak_bisa_dibaca_disalin_lewat_sudo() {
+    let server = Server::start().await;
+    // Seperti file yang dibuat dengan `sudo nano` di folder milik user.
+    server.root("printf 'rahasia lama\n' > /home/dev/nano.save && chmod 600 /home/dev/nano.save");
+    let connection = server.connect(WITH_SFTP).await;
+    let sftp = open(&connection).await;
+    let remote = "/home/dev/nano.save";
+    let local = server.local().join("nano.save");
+    assert!(matches!(
+        Synced::download(&sftp, remote, &local, &|_| {}).await,
+        Err(SftpError::Denied(_))
+    ));
+
+    let needs =
+        Synced::download_as_root(&sftp, &connection, remote, &local, Password::None, &|_| {}).await;
+    assert!(
+        matches!(needs, Err(SftpError::SudoPasswordNeeded)),
+        "{needs:?}"
+    );
+    let (mut synced, text) =
+        Synced::download_as_root(&sftp, &connection, remote, &local, typed(PASSWORD), &|_| {})
+            .await
+            .unwrap();
+    assert!(text);
+    assert_eq!(fs::read(&local).unwrap(), b"rahasia lama\n");
+    assert_eq!(server.root("ls -d /tmp/termul-* 2>/dev/null; true"), "");
+
+    fs::write(&local, "rahasia baru\n").unwrap();
+    let uploaded = synced
+        .upload_as_root(&sftp, &connection, &local, remote, "", typed(PASSWORD))
+        .await
+        .unwrap();
+    assert!(matches!(
+        uploaded,
+        Uploaded::Done {
+            backup: Some(_),
+            ..
+        }
+    ));
+    assert_eq!(
+        server.root("cat /home/dev/nano.save; stat -c '%U %a' /home/dev/nano.save"),
+        "rahasia baru\nroot 600"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn peek_hanya_membaca_awal_file() {
+    let server = Server::start().await;
+    server.exec("printf 'PK' > app.jar && head -c 5000000 /dev/zero >> app.jar && printf 'pendek' > kecil.txt");
+    let connection = server.connect(WITH_SFTP).await;
+    let sftp = open(&connection).await;
+
+    let start = sftp.peek("/home/dev/app.jar", 8192).await.unwrap();
+    assert_eq!((start.len(), &start[..2]), (8192, &b"PK"[..]));
+    assert_eq!(
+        sftp.peek("/home/dev/kecil.txt", 8192).await.unwrap(),
+        b"pendek"
+    );
+    assert!(matches!(
+        sftp.peek("/home/dev/hilang", 10).await,
+        Err(SftpError::NotFound(_))
+    ));
 }

@@ -53,6 +53,7 @@ export const id = {
   },
 
   app: {
+    tabs: "Tab terminal",
     pickHost: "Pilih host di kiri untuk menyambung.",
     closeTab: (name: string) => `Tutup ${name}`,
     themeCopied: (path: string) => `Edit tema ini di ${path}`,
@@ -78,6 +79,7 @@ export const id = {
       openManager: "Buka Kelola host",
       openSettings: "Buka Pengaturan",
       toggleFiles: "Buka atau tutup panel file",
+      openEdits: "Buka daftar file yang sedang diedit",
       fontBigger: "Perbesar font terminal",
       fontSmaller: "Perkecil font terminal",
       fontReset: "Kembalikan ukuran font terminal",
@@ -164,6 +166,19 @@ export const id = {
     copyTheme: "Salin tema",
     icons: "Ikon",
     iconsHint: "Gaya ikon di tombol dan menu.",
+    tabStyle: "Gaya tab",
+    tabStyleHint: "Bentuk tab terminal di atas area kerja.",
+    tabStyles: {
+      theme: "Ikuti tema",
+      card: "Kartu (seperti VS Code)",
+      underlined: "Garis bawah",
+      topline: "Garis atas",
+      pill: "Kapsul",
+      indicator: "Indikator",
+      solid: "Solid",
+      browser: "Browser",
+      powerline: "Powerline",
+    },
     backdrop: "Latar",
     backdropHint: "Efek di balik window. Blur, Acrylic, dan Mica membuat desktop di belakangnya terlihat samar.",
     backdrops: { none: "Tanpa blur", blur: "Blur", acrylic: "Acrylic", mica: "Mica" },
@@ -193,6 +208,11 @@ export const id = {
     remember: "Ingat vault di PC ini",
     rememberHint: "Vault terbuka tanpa master password selama memakai akun Windows ini",
     noVault: "Belum ada vault. Vault dibuat saat password pertama disimpan dari form host.",
+    hooks: "Validasi edit root",
+    hooksHint:
+      "Dijalankan sebagai root setelah file dipasang lewat sudo; kalau gagal, isi lamanya dikembalikan. Karena berjalan sebagai root, daftar ini hanya bisa diubah di config.json (validationHooks).",
+    hooksEmpty: "Tanpa validasi.",
+    openConfig: "Buka folder config",
     openWith: "Buka file server dengan",
     openWithHint:
       "Program bawaan memakai program yang dipilih Windows untuk jenis file itu, seperti klik dua kali di Explorer.",
@@ -321,10 +341,10 @@ export const id = {
 
   files: {
     title: (host: string) => `File di ${host}`,
-    toggle: "File di server",
     close: "Tutup panel file",
     resize: "Lebar panel file",
     path: "Folder di server",
+    pathTip: "Klik sebuah bagian untuk membukanya. Klik dua kali atau Ctrl+L untuk mengetik path.",
     up: "Folder di atasnya (Backspace)",
     home: "Folder home",
     refresh: "Muat ulang (F5)",
@@ -403,7 +423,8 @@ export const id = {
     opening: (name: string) => `Buka ${name}`,
     openFailed: (name: string, reason: string) => `${name} gagal dibuka. ${reason}`,
     readOnly: (name: string) =>
-      `${name} dibuka sebagai Lihat saja, karena user ini tidak bisa menyimpannya. Edit sebagai root belum tersedia.`,
+      `${name} dibuka sebagai Lihat saja, karena user ini tidak bisa menyimpannya. Pilih Edit sebagai root untuk menyimpannya lewat sudo.`,
+    editAsRoot: "Edit sebagai root",
     bookmarks: "Bookmark",
     bookmarksTip: "Folder yang sering dibuka (Ctrl+D menambah folder ini)",
     bookmarksHost: "Host ini",
@@ -443,6 +464,21 @@ export const id = {
     mask: "Dipakai untuk file",
     maskHint: "Pola dipisah titik koma, misalnya *.php;*.html. *.* berarti semua file.",
     ok: "OK",
+  },
+
+  local: {
+    title: "File di PC",
+    toggle: "Panel PC",
+    toggleTip: "Tampilkan file di PC di samping file server",
+    drive: "Drive",
+    home: "Folder home di PC",
+    upload: "Unggah ke server",
+    uploadTip: "Unggah yang dipilih ke folder yang sedang dibuka di panel server. Bisa juga ditarik ke panel server.",
+    reveal: "Buka di Explorer",
+    delete: "Pindah ke Recycle Bin",
+    deleted: (count: number) => `${count} item dipindah ke Recycle Bin`,
+    protected: "Folder ini dilindungi TermUL (data aplikasi, vault, atau kunci SSH), jadi isinya tidak ditampilkan.",
+    downloadTip: "Unduh yang dipilih ke folder yang sedang dibuka di panel PC. Bisa juga ditarik ke panel PC.",
   },
 
   mode: {
@@ -492,6 +528,8 @@ export const id = {
     finish: "Selesai",
     finishTip: "Berhenti mengedit dan hapus salinannya",
     uploaded: (name: string) => `${name} diunggah`,
+    uploadedRoot: (name: string, backup: string) => `${name} dipasang dengan sudo. Isi lamanya di ${backup}`,
+    root: "root",
     lineEndings: (name: string) => `${name} diunggah. Akhir baris CRLF dari editor diganti LF, sama dengan file aslinya.`,
     failed: (name: string, reason: string) => `${name} belum terunggah. ${reason}`,
   },

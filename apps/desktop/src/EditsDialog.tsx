@@ -49,11 +49,14 @@ export function EditsDialog({ edits, onError, onClose }: Props) {
       <h1>{t.edits.title}</h1>
       <p className="muted">{t.edits.intro}</p>
       <ul className="edit-list">
-        {edits.map(({ id, address, path, status, message, uploaded }) => (
+        {edits.map(({ id, address, path, status, message, uploaded, root }) => (
           <li key={id} data-status={status}>
             <Icon name={status === "failed" ? "warning" : status === "uploading" ? "loading" : "file-text"} />
             <div className="edit-name">
-              <strong data-tip={printable(path)}>{printable(baseName(path))}</strong>
+              <strong data-tip={printable(path)}>
+                {printable(baseName(path))}
+                {root && <span className="edit-root">{t.edits.root}</span>}
+              </strong>
               <span className="muted">
                 {printable(address)}:{printable(path)}
               </span>

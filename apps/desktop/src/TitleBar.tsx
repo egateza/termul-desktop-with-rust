@@ -8,7 +8,7 @@ import { type MaxButtonLook, setMaxButtonBounds, windowAction } from "./ipc";
 interface Props {
   maximized: boolean;
   maxLook: MaxButtonLook;
-  children: ReactNode;
+  children?: ReactNode;
   /** Di kiri tombol window. */
   badge: ReactNode;
 }

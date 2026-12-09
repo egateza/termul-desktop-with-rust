@@ -37,6 +37,8 @@
   --chrome: color-mix(in srgb, var(--background) 88%, transparent);
   --hover: color-mix(in srgb, var(--foreground) 10%, transparent);
   --pressed: color-mix(in srgb, var(--foreground) 6%, transparent);
+  /* Tombol yang sedang ditekan: sedikit lebih pekat daripada hover. Tombol window memakai --pressed seperti Windows. */
+  --active: color-mix(in srgb, var(--foreground) 17%, transparent);
   --danger-text: color-mix(in srgb, var(--danger) 75%, var(--foreground));
 
   color-scheme: dark;
@@ -115,6 +117,26 @@ input[type="range"] {
   outline: none;
 }
 
+/*
+ * Hover dan tekan untuk semua tombol, kecuali .button yang gayanya diatur tema (lihat bagian Tombol). Tombol baru tidak
+ * perlu aturan :hover atau :active sendiri. Tombol yang warnanya lain cukup mengganti --button-hover dan
+ * --button-active; tombol di dalam baris yang sudah menyala saat di-hover memakai `--button-hover: transparent`.
+ */
+button:not(.button):hover:not(:disabled) {
+  background-color: var(--button-hover, var(--hover));
+}
+
+button:not(.button):active:not(:disabled) {
+  background-color: var(--button-active, var(--active));
+}
+
+/* Tombol yang sedang terpilih atau menyala tetap terlihat terpilih saat di-hover dan ditekan. */
+:is(.manager, .settings, .releases) nav button[aria-current],
+.plain[aria-pressed="true"] {
+  --button-hover: color-mix(in srgb, var(--selection) 85%, var(--foreground));
+  --button-active: color-mix(in srgb, var(--selection) 72%, var(--foreground));
+}
+
 .app {
   display: flex;
   flex-direction: column;
@@ -177,7 +199,7 @@ input[type="range"] {
   font-size: 10px;
 }
 
-.window-buttons button:hover,
+/* Saat Snap Layouts aktif, hover dan tekan tombol maximize dilaporkan Rust, bukan oleh :hover. */
 .window-buttons .max.hover {
   background: var(--hover);
 }
@@ -186,9 +208,13 @@ input[type="range"] {
   background: var(--pressed);
 }
 
-.window-buttons .close:hover {
+.window-buttons .close {
+  --button-hover: #c42b1c;
+  --button-active: color-mix(in srgb, #c42b1c 82%, #fff);
+}
+
+.window-buttons .close:is(:hover, :active) {
   color: #fff;
-  background: #c42b1c;
 }
 
 .titlebar .update-badge {
@@ -202,7 +228,7 @@ input[type="range"] {
   padding: 0 10px;
   white-space: nowrap;
   color: var(--on-accent);
-  border-radius: var(--radius);
+  border-radius: var(--control-radius);
   background: var(--accent);
 }
 
@@ -221,42 +247,19 @@ input[type="range"] {
   padding: 0 10px;
   white-space: nowrap;
   border: max(1px, var(--border-width)) solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--control-radius);
   background: transparent;
-}
-
-.titlebar .edits-badge:hover {
-  background: var(--hover);
 }
 
 .titlebar .edits-badge[data-failed] {
   border-color: var(--danger);
 }
 
-.titlebar .edits-badge + .panel-toggle,
 .titlebar .update-badge + .edits-badge {
   margin-left: 0;
 }
 
-.titlebar .panel-toggle {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 40px;
-  margin-left: auto;
-}
-
-.titlebar .panel-toggle:hover {
-  background: var(--hover);
-}
-
-.titlebar .panel-toggle[aria-expanded="true"] {
-  color: var(--on-selection);
-  background: var(--selection);
-}
-
-.titlebar .update-badge + .panel-toggle,
-:is(.update-badge, .panel-toggle) + .window-buttons {
+:is(.update-badge, .edits-badge) + .window-buttons {
   margin-left: 0;
 }
 
@@ -270,6 +273,17 @@ input[type="range"] {
   overflow: hidden;
 }
 
+/* Di atas terminal dan panel file, bukan di title bar. */
+.tab-strip {
+  flex: none;
+  height: var(--titlebar-height);
+  padding: 0 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: var(--chrome);
+  box-shadow: inset 0 calc(-1 * var(--border-width)) var(--border);
+}
+
 .tab {
   position: relative;
   display: flex;
@@ -278,12 +292,20 @@ input[type="range"] {
   flex: none;
   white-space: nowrap;
   font-weight: var(--weight);
-  border-radius: var(--radius);
+  border-radius: var(--control-radius);
 }
 
 .tab button {
   height: 100%;
   padding: 0 8px;
+  color: inherit;
+  border: 0;
+  background: transparent;
+}
+
+/* Seluruh tab sudah menyala saat di-hover; tombol tutupnya tetap punya hover sendiri. */
+.tab button:first-child {
+  --button-hover: transparent;
 }
 
 .tab.active {
@@ -351,6 +373,219 @@ input[type="range"] {
   border-bottom-color: var(--selection);
 }
 
+/*
+ * Gaya tab pilihan user, sama dengan "Gaya tab" di versi Java (TermTabbedPaneUI). Underlined sama dengan underline
+ * tema; sisanya digambar di sini dengan warna tema aktif.
+ */
+:root:is(
+    [data-tabs="card"],
+    [data-tabs="underlined"],
+    [data-tabs="topline"],
+    [data-tabs="indicator"],
+    [data-tabs="solid"],
+    [data-tabs="powerline"]
+  )
+  .tabs {
+  gap: 0;
+}
+
+:root:is(
+    [data-tabs="card"],
+    [data-tabs="underlined"],
+    [data-tabs="topline"],
+    [data-tabs="indicator"],
+    [data-tabs="solid"],
+    [data-tabs="powerline"]
+  )
+  .tab {
+  height: 100%;
+  padding: 0 calc(var(--control-padding) - 4px);
+  border-radius: 0;
+}
+
+/* Kartu: tab aktif berbingkai dan menyatu dengan area di bawahnya, garis aksen di atasnya, seperti VS Code. */
+:root[data-tabs="card"] .tab {
+  border: var(--border-width) solid transparent;
+  border-bottom: 0;
+}
+
+:root[data-tabs="card"] .tab.active {
+  color: inherit;
+  border-color: var(--border);
+  background: var(--terminal-fill);
+  box-shadow: inset 0 2px var(--accent);
+}
+
+/* Garis bawah: sama dengan underline dari tema. */
+:root[data-tabs="underlined"] .tab.active {
+  color: inherit;
+  background: transparent;
+}
+
+:root[data-tabs="underlined"] .tab.active::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: max(2px, var(--border-width));
+  background: var(--accent);
+}
+
+/* Garis atas: tab aktif sedikit lebih terang dengan garis aksen di atasnya, sekat di kanan setiap tab. */
+:root[data-tabs="topline"] .tab {
+  box-shadow: inset calc(-1 * max(1px, var(--border-width))) 0 var(--border);
+}
+
+:root[data-tabs="topline"] .tab.active {
+  color: inherit;
+  background: color-mix(in srgb, var(--foreground) 12%, var(--background));
+  box-shadow:
+    inset 0 2px var(--accent),
+    inset calc(-1 * max(1px, var(--border-width))) 0 var(--border);
+}
+
+/* Kapsul: tab aktif diisi aksen yang dipudarkan. */
+:root[data-tabs="pill"] .tab {
+  height: min(calc(var(--titlebar-height) - 6px), 25px);
+  border-radius: 999px;
+}
+
+:root[data-tabs="pill"] .tab.active {
+  color: inherit;
+  background: color-mix(in srgb, var(--accent) 25%, var(--background));
+}
+
+/* Indikator: garis pendek membulat di bawah teks tab aktif. */
+:root[data-tabs="indicator"] .tab.active {
+  color: inherit;
+  background: transparent;
+}
+
+:root[data-tabs="indicator"] .tab.active::before {
+  content: "";
+  position: absolute;
+  inset: auto 14px 3px;
+  min-width: 3px;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--accent);
+}
+
+/* Solid: tab aktif diisi warna aksen. */
+:root[data-tabs="solid"] .tab.active {
+  color: var(--on-accent);
+  background: var(--accent);
+}
+
+/*
+ * Browser: tab aktif bersudut atas membulat dengan kaki melengkung keluar, menyatu dengan terminal di bawahnya. Tab lain
+ * hanya menyala saat di-hover, lebih pendek dan berjarak dari bawah.
+ */
+:root[data-tabs="browser"] .tab-strip {
+  isolation: isolate;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 0 14px;
+  background: none;
+  box-shadow: none;
+}
+
+/*
+ * Latar strip digambar sebagai bayangan di sekeliling tab aktif dan kakinya, jadi di bawah tab aktif tidak ada latar
+ * strip. Dengan begitu warna tab aktif sama persis dengan terminal walaupun latarnya tembus.
+ */
+:root[data-tabs="browser"] .tab.active > button:first-child::before {
+  content: "";
+  position: absolute;
+  inset: 0 -8px;
+  z-index: -1;
+  pointer-events: none;
+  box-shadow: 0 0 0 100vmax var(--chrome);
+}
+
+:root[data-tabs="browser"] .tab {
+  height: min(calc(var(--titlebar-height) - 6px), 25px);
+  margin-bottom: 4px;
+  border-radius: 6px;
+}
+
+:root[data-tabs="browser"] .tab.active {
+  height: calc(100% - 3px);
+  margin-bottom: 0;
+  color: inherit;
+  border-radius: 0;
+  background: var(--terminal-fill);
+}
+
+/* Di kiri dan kanan tab aktif: latar strip di atas kaki, di luar lengkung kaki, dan di luar sudut atas tab. */
+:root[data-tabs="browser"] .tab.active::before,
+:root[data-tabs="browser"] .tab.active::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 16px;
+  pointer-events: none;
+  background-repeat: no-repeat;
+}
+
+:root[data-tabs="browser"] .tab.active::before {
+  left: -8px;
+  background-image:
+    radial-gradient(circle at 0 0, var(--chrome) 8px, transparent 8.5px),
+    linear-gradient(var(--chrome), var(--chrome)),
+    radial-gradient(circle at 100% 100%, transparent 8px, var(--chrome) 8.5px);
+  background-position:
+    left bottom,
+    left top,
+    right top;
+  background-size:
+    8px 8px,
+    8px calc(100% - 8px),
+    8px 8px;
+}
+
+:root[data-tabs="browser"] .tab.active::after {
+  right: -8px;
+  background-image:
+    radial-gradient(circle at 100% 0, var(--chrome) 8px, transparent 8.5px),
+    linear-gradient(var(--chrome), var(--chrome)),
+    radial-gradient(circle at 0 100%, transparent 8px, var(--chrome) 8.5px);
+  background-position:
+    right bottom,
+    right top,
+    left top;
+  background-size:
+    8px 8px,
+    8px calc(100% - 8px),
+    8px 8px;
+}
+
+/* Powerline: panah yang bersambung; ujung tiap tab masuk ke lekukan tab sesudahnya. */
+:root[data-tabs="powerline"] .tab {
+  margin-right: -7px;
+  padding: 0 calc(var(--control-padding) - 4px + 3px) 0 calc(var(--control-padding) - 4px + 10px);
+  background: color-mix(in srgb, var(--foreground) 10%, var(--background));
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 50%, calc(100% - 10px) 100%, 0 100%, 10px 50%);
+}
+
+:root[data-tabs="powerline"] .tab:first-child {
+  padding-left: calc(var(--control-padding) - 4px);
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 50%, calc(100% - 10px) 100%, 0 100%);
+}
+
+:root[data-tabs="powerline"] .tab:last-child {
+  margin-right: 0;
+}
+
+:root[data-tabs="powerline"] .tab:not(.active):hover {
+  background: color-mix(in srgb, var(--foreground) 18%, var(--background));
+}
+
+:root[data-tabs="powerline"] .tab.active {
+  color: var(--on-accent);
+  background: var(--accent);
+}
+
 /* Footer */
 
 footer {
@@ -398,17 +633,19 @@ footer {
 }
 
 .hosts-actions {
-  flex-wrap: wrap;
+  flex-direction: column;
+}
+
+.hosts-actions-row {
+  display: flex;
+  gap: 8px;
 }
 
 /* Hanya tombol panel itu sendiri, bukan tombol di dialog yang dibuka dari sini. */
-.hosts-actions > .button {
+.hosts-actions-row > .button {
   flex: 1;
+  min-width: 0;
   white-space: nowrap;
-}
-
-.hosts-actions > .icon-only {
-  flex: none;
 }
 
 .host-list {
@@ -445,7 +682,6 @@ footer {
 
 .group-toggle:hover:not(:disabled) {
   color: var(--foreground);
-  background: var(--hover);
 }
 
 .group-toggle span:first-of-type {
@@ -480,7 +716,7 @@ footer {
 
 .host-list li {
   display: flex;
-  border-radius: var(--radius);
+  border-radius: var(--control-radius);
 }
 
 .host-list li:hover,
@@ -495,7 +731,10 @@ footer {
   background: transparent;
 }
 
+/* Barisnya sudah menyala saat di-hover. */
 .host {
+  --button-hover: transparent;
+
   display: grid;
   flex: 1;
   grid-template-columns: auto 1fr;
@@ -653,10 +892,6 @@ li:hover .host-edit,
   background: transparent;
 }
 
-.plain:hover:enabled {
-  background: var(--hover);
-}
-
 .plain:disabled {
   opacity: 30%;
 }
@@ -733,7 +968,7 @@ li:hover .host-edit,
   padding: 4px 10px;
   text-align: left;
   border: 0;
-  border-radius: var(--radius);
+  border-radius: var(--control-radius);
   background: transparent;
 }
 
@@ -742,10 +977,6 @@ li:hover .host-edit,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-:is(.manager, .settings, .releases) nav button:hover {
-  background: var(--hover);
 }
 
 :is(.manager, .settings, .releases) nav button[aria-current],
@@ -1137,6 +1368,16 @@ li:hover .host-edit,
   min-width: 0;
 }
 
+.edit-root {
+  margin-left: 8px;
+  padding: 0 6px;
+  font-size: 0.8em;
+  font-weight: 600;
+  color: var(--danger);
+  border: 1px solid var(--danger);
+  border-radius: var(--control-radius);
+}
+
 .edit-name > span {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1499,9 +1740,13 @@ li:hover .host-edit,
   background: var(--surface);
 }
 
+.import-option {
+  --button-hover: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  --button-active: color-mix(in srgb, var(--accent) 16%, var(--surface));
+}
+
 .import-option:hover {
   border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
 }
 
 .import-option span {
@@ -1588,6 +1833,11 @@ li:hover .host-edit,
   --fill: var(--secondary);
   --on-fill: var(--on-secondary);
   --line: var(--border);
+  /*
+   * Warna campuran untuk hover dan tekan gaya outline dan soft. --secondary bawaan sudah dekat ke latar, jadi campurannya
+   * hampir tidak terlihat; tombol netral dicampur dengan warna teks supaya bedanya setara dengan --hover dan --active.
+   */
+  --tint: color-mix(in srgb, var(--secondary) 50%, var(--foreground));
 
   display: inline-flex;
   align-items: center;
@@ -1604,12 +1854,14 @@ li:hover .host-edit,
 
 .button.primary {
   --fill: var(--accent);
+  --tint: var(--accent);
   --on-fill: var(--on-accent);
   --line: var(--accent);
 }
 
 .button.danger {
   --fill: var(--danger);
+  --tint: var(--danger);
   --on-fill: var(--on-danger);
   --line: var(--danger);
 }
@@ -1618,11 +1870,12 @@ li:hover .host-edit,
   opacity: 45%;
 }
 
-.button:hover {
-  background: color-mix(in srgb, var(--fill) 22%, var(--background));
+.button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--tint) 22%, var(--background));
 }
 
-.button:active {
+.button:active:not(:disabled) {
+  background: color-mix(in srgb, var(--tint) 36%, var(--background));
   box-shadow: var(--shadow-pressed);
   translate: var(--press-shift) var(--press-shift);
 }
@@ -1633,8 +1886,12 @@ li:hover .host-edit,
   background: var(--fill) border-box;
 }
 
-:root[data-buttons="solid"] .button:hover {
+:root[data-buttons="solid"] .button:hover:not(:disabled) {
   background: color-mix(in srgb, var(--fill) 86%, var(--on-fill)) border-box;
+}
+
+:root[data-buttons="solid"] .button:active:not(:disabled) {
+  background: color-mix(in srgb, var(--fill) 72%, var(--on-fill)) border-box;
 }
 
 /* Garis tebal adalah bagian dari gayanya, jadi tetap tampil di tombol berisi. */
@@ -1649,11 +1906,15 @@ li:hover .host-edit,
 
 :root[data-buttons="soft"] .button {
   border-color: transparent;
-  background: color-mix(in srgb, var(--fill) 24%, var(--background)) border-box;
+  background: color-mix(in srgb, var(--tint) 24%, var(--background)) border-box;
 }
 
-:root[data-buttons="soft"] .button:hover {
-  background: color-mix(in srgb, var(--fill) 38%, var(--background)) border-box;
+:root[data-buttons="soft"] .button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--tint) 38%, var(--background)) border-box;
+}
+
+:root[data-buttons="soft"] .button:active:not(:disabled) {
+  background: color-mix(in srgb, var(--tint) 52%, var(--background)) border-box;
 }
 
 /* Kolom: bentuk dasarnya box. Panahnya digambar dengan gradient karena CSP melarang gambar data: */
@@ -1808,7 +2069,10 @@ textarea.field {
 
 /* Terminal */
 
+/* Latar terminal sesuai opasitasnya. Dipakai juga tab aktif gaya Kartu dan Browser supaya menyatu dengan terminal. */
 .content {
+  --terminal-fill: color-mix(in srgb, var(--terminal-background) var(--terminal-opacity), transparent);
+
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -1821,18 +2085,23 @@ textarea.field {
   min-height: 0;
 }
 
+/* Tanpa tab, area kerja mengikuti tema; latar dan gambar terminal hanya dipakai selama ada terminal. */
 main {
   position: relative;
   flex: 1;
   min-width: 0;
-  background: color-mix(in srgb, var(--terminal-background) var(--terminal-opacity), transparent);
+  background: var(--background);
+}
+
+main[data-terminal] {
+  background: var(--terminal-fill);
 }
 
 /*
  * Gambar latar terminal, di antara warna latar dan teks. Seluruh latarnya, warna maupun gambar, mengikuti opasitas
  * terminal; gambarnya tampil sejelas --image-visibility di atas warna latar.
  */
-main[data-image] {
+main[data-terminal][data-image] {
   background: none;
 }
 
@@ -2018,17 +2287,12 @@ main[data-image] {
   background: transparent;
 }
 
-.toast-close:hover {
-  background: var(--hover);
-}
-
 /* Panel file: lihat FilePanel.tsx. */
 
 .file-panel {
   position: relative;
   display: flex;
   flex: none;
-  flex-direction: column;
   max-width: calc(100% - 200px);
   border-left: var(--border-width) solid var(--border);
   background: var(--background);
@@ -2036,6 +2300,73 @@ main[data-image] {
 
 .file-panel[hidden] {
   display: none;
+}
+
+/* Panel PC di kiri, panel server di kanan: lihat LocalPane.tsx. */
+.file-side {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.local-side {
+  border-right: var(--border-width) solid var(--border);
+}
+
+.local-drive {
+  flex: none !important;
+  width: 5.5em;
+}
+
+.file-row[data-hidden] > span {
+  opacity: 0.6;
+}
+
+/* Tujuan tarikan antar panel. */
+.file-side[data-pane-over] .file-list {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+/* Yang sedang diketik untuk melompat ke sebuah nama: lihat typeAhead.ts. */
+.file-table {
+  position: relative;
+}
+
+.type-ahead {
+  position: absolute;
+  z-index: 3;
+  /* Di bawah judul kolom, yang setinggi satu baris. */
+  top: 32px;
+  right: 14px;
+  max-width: 60%;
+  padding: 1px 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+  pointer-events: none;
+  color: var(--on-selection);
+  border-radius: var(--control-radius);
+  background: var(--selection);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 30%);
+}
+
+.pane-drag-ghost {
+  position: fixed;
+  z-index: 100;
+  max-width: 260px;
+  padding: 3px 8px;
+  overflow: hidden;
+  pointer-events: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--on-accent);
+  border-radius: var(--control-radius);
+  background: var(--accent);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 35%);
 }
 
 .file-panel[data-dropping]::after {
@@ -2174,6 +2505,17 @@ main[data-image] {
   padding: 6px 8px;
 }
 
+.validation-hooks {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+}
+
+.validation-hooks code {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.85em;
+}
+
 .program-defaults {
   display: grid;
   gap: 2px;
@@ -2230,7 +2572,7 @@ main[data-image] {
   background: transparent;
 }
 
-.menu button:hover,
+/* Item yang dipilih dengan panah keyboard terlihat seperti di-hover. */
 .menu button:focus {
   outline: none;
   background: var(--hover);
@@ -2290,13 +2632,58 @@ main[data-image] {
   height: var(--field-height);
 }
 
-.file-home {
-  font: 600 1.25em "Cascadia Mono", Consolas, monospace;
-}
-
 .file-path {
   font-family: "Cascadia Mono", Consolas, monospace;
   font-size: 0.95em;
+}
+
+/* Path sebagai breadcrumb: lihat PathBar.tsx. Kolom isiannya memakai lebar yang sama. */
+.file-path-form,
+.file-crumbs {
+  flex: 1;
+  min-width: 0;
+}
+
+.file-path-form .file-path {
+  width: 100%;
+}
+
+.file-crumbs {
+  display: flex;
+  align-items: center;
+  /* Tanpa panah milik kolom pilihan. */
+  padding: 0 4px;
+  background: var(--surface);
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: none;
+}
+
+.file-crumb {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+.file-crumb button {
+  max-width: 16em;
+  padding: 1px 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: inherit;
+  color: inherit;
+  border: 0;
+  border-radius: var(--control-radius);
+  background: transparent;
+}
+
+.file-crumb button[aria-current] {
+  font-weight: 600;
+}
+
+.file-crumb-gap {
+  padding: 0 1px;
+  opacity: 0.6;
 }
 
 .file-message {
@@ -2747,4 +3134,20 @@ main[data-image] {
 .settings-saved {
   margin: 16px 0 0;
   font-size: 0.9em;
+}
+
+.titlebar .update-badge {
+  --button-hover: color-mix(in srgb, var(--accent) 86%, var(--on-accent));
+  --button-active: color-mix(in srgb, var(--accent) 72%, var(--on-accent));
+}
+
+/* Judul kolom yang bisa diklik untuk mengurutkan. */
+.file-head button {
+  border-radius: var(--control-radius);
+}
+
+/* Tombol nyala/mati, misalnya Panel PC: terlihat sedang menyala. */
+.plain[aria-pressed="true"] {
+  color: var(--on-selection);
+  background: var(--selection);
 }

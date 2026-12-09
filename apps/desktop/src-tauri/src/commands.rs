@@ -30,6 +30,13 @@ pub fn app_info(paths: State<'_, AppPaths>, running: State<'_, RunningVersion>) 
     }
 }
 
+/// Folder `config.json`, untuk mengubah pengaturan yang sengaja tidak bisa diubah dari layar.
+#[tauri::command(async)]
+pub fn config_open_folder(paths: State<'_, AppPaths>) -> Result<(), String> {
+    termul_platform::folder::open(paths.config_dir())
+        .map_err(|error| format!("Folder config tidak bisa dibuka: {error}"))
+}
+
 #[tauri::command(async)]
 pub fn settings_load(config: State<'_, Arc<ConfigStore>>) -> Settings {
     config.load().settings.normalized()
