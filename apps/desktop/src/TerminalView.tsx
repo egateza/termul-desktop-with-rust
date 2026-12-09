@@ -13,7 +13,7 @@ import { SearchBar } from "./SearchBar";
 import { SnippetButton } from "./SnippetButton";
 import { SnippetMenu } from "./SnippetMenu";
 import { ignoreAltSelect, ignoreClickJitter, WORD_SEPARATOR } from "./selection";
-import { actionFor, type Action, CLOSE_WINDOW, comboOf } from "./shortcuts";
+import { actionFor, type Action, CLOSE_WINDOW, comboOf, tabNumberOf } from "./shortcuts";
 import { terminalFontFamily } from "./theme";
 
 /** Konfirmasi digabung supaya tidak ada satu IPC per potongan. Harus jauh di bawah MAX_IN_FLIGHT di Rust. */
@@ -29,6 +29,8 @@ interface Props {
   /** Shortcut yang berlaku; boleh berubah selama tab hidup. */
   shortcuts: Readonly<Record<Action, string>>;
   hostName: string;
+  /** Bertambah setiap kali user meminta sambung ulang; sesi yang masih tersambung diganti sesi baru. */
+  reconnects: number;
   /** Host sensitif: berbingkai merah, dan paste yang bisa langsung berjalan dikonfirmasi dulu. */
   guarded: boolean;
   onError: (reason: unknown) => void;
@@ -125,9 +127,9 @@ export function TerminalView(props: Props) {
     // `false` = xterm.js tidak meneruskan tombol ini ke server.
     term.attachCustomKeyEventHandler((event) => {
       const combo = comboOf(event);
-      // Menempel (Ctrl+Shift+V, Shift+Insert) ditangani browser dan xterm.js. Alt+F4 menutup TermUL lewat App.tsx;
+      // Menempel (Ctrl+Shift+V, Shift+Insert) ditangani browser dan xterm.js. Alt+F4 dan Ctrl+1..9 ditangani App.tsx;
       // tanpa ini xterm.js mengirimnya ke server dan membatalkan event-nya.
-      if (combo === "Ctrl+Shift+V" || combo === CLOSE_WINDOW) {
+      if (combo === "Ctrl+Shift+V" || combo === CLOSE_WINDOW || tabNumberOf(combo) !== null) {
         return false;
       }
       const action = combo === "Ctrl+Insert" ? "copy" : actionFor(shortcuts.current, combo);
@@ -168,6 +170,8 @@ export function TerminalView(props: Props) {
         session.resize({ columns: cols, rows }).catch(onError);
       }
     });
+    // Sambung ulang memakai id tab yang sama, dan sesi lama masih bisa mengirim output atau "ended" sesudahnya.
+    let generation = 0;
     const onState = (next: TabState) => {
       ended = next.kind === "ended";
       if (disposed) {
@@ -180,12 +184,14 @@ export function TerminalView(props: Props) {
       }
     };
     const connect = () => {
+      const mine = ++generation;
       ended = false;
       setState("connecting");
+      onConnected(session, false);
       onEnded(session, null);
       let unacked = 0;
       const onOutput = (data: ArrayBuffer) => {
-        if (disposed) {
+        if (disposed || mine !== generation) {
           return;
         }
         term.write(new Uint8Array(data), () => {
@@ -196,10 +202,15 @@ export function TerminalView(props: Props) {
           }
         });
       };
+      const onMyState = (next: TabState) => {
+        if (mine === generation) {
+          onState(next);
+        }
+      };
       session
-        .open({ columns: term.cols, rows: term.rows }, onOutput, onState)
+        .open({ columns: term.cols, rows: term.rows }, onOutput, onMyState)
         .catch((reason: unknown) =>
-          onState({ kind: "ended", notice: { message: String(reason), severity: "error" } }),
+          onMyState({ kind: "ended", notice: { message: String(reason), severity: "error" } }),
         );
     };
     reconnect.current = connect;
@@ -219,6 +230,16 @@ export function TerminalView(props: Props) {
       term.dispose();
     };
   }, [session, onError, onEnded, onConnected]);
+
+  // Nilai awal sudah tersambung saat terminal dibuat; hanya kenaikan sesudahnya yang menyambung ulang.
+  const { reconnects } = props;
+  const reconnectsSeen = useRef(reconnects);
+  useEffect(() => {
+    if (reconnects !== reconnectsSeen.current) {
+      reconnectsSeen.current = reconnects;
+      reconnect.current?.();
+    }
+  }, [reconnects]);
 
   const { font, fontSize, scrollback } = settings;
   useEffect(() => {

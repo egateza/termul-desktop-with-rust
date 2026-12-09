@@ -48,7 +48,7 @@ export const en: Messages = {
   },
 
   shortcuts: {
-    hint: "Click a shortcut, then press the new combination. Esc cancels, Backspace clears it. The switch at the end turns it off without clearing the combination.",
+    hint: "Click a shortcut, then press the new combination. Esc cancels, Backspace clears it. The switch at the end turns it off without clearing the combination. Ctrl+1 to Ctrl+9 always switch to tab 1 to 9.",
     global: "Anywhere",
     terminal: "While a terminal is active",
     search: "Search actions or keys",
@@ -61,7 +61,7 @@ export const en: Messages = {
     disabled: "Off. Click to turn it on again",
     reset: (combo) => `Reset to ${combo}`,
     problems: {
-      reserved: (combo) => `${combo} is used for pasting, copying, or closing TermUL, so it can't be used.`,
+      reserved: (combo) => `${combo} is already used by TermUL and can't be changed.`,
       needsModifier: "Use Ctrl or Alt, or F1–F12, so it doesn't get in the way of typing in the terminal.",
       taken: (combo, other) => `${combo} is already used for "${other}".`,
     },
@@ -79,6 +79,11 @@ export const en: Messages = {
       copy: "Copy selected text",
       openSnippets: "Open Manage snippets",
       snippetMenu: "Open the snippet menu in the terminal",
+      closeTab: "Close tab",
+      nextTab: "Next tab",
+      previousTab: "Previous tab",
+      duplicateTab: "Duplicate tab",
+      reconnect: "Reconnect tab",
     },
   },
 

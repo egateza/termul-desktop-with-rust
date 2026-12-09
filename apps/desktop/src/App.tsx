@@ -45,7 +45,8 @@ import { TitleBar } from "./TitleBar";
 import { SettingsDialog } from "./SettingsDialog";
 import { useTerminalImage } from "./terminalImage";
 import { ShortcutsContext, withKey } from "./ShortcutsContext";
-import { actionFor, CLOSE_WINDOW, comboOf, isGlobal, resolveShortcuts, zoomed } from "./shortcuts";
+import { actionFor, CLOSE_WINDOW, comboOf, isGlobal, resolveShortcuts, tabNumberOf, zoomed } from "./shortcuts";
+import { cycledTab, numberedTab } from "./tabs";
 import { SnippetManager } from "./SnippetManager";
 import { SessionToast, Toast } from "./Toast";
 import { ToastHost } from "./ToastHost";
@@ -59,7 +60,12 @@ interface Tab {
   /** Saat tab dibuka. Dipakai kalau host-nya sudah dihapus. */
   host: Host;
   session: TerminalSession;
+  /** Berapa kali user meminta sambung ulang tab ini. */
+  reconnects: number;
 }
+
+/** Shortcut yang bekerja pada tab: aksinya, atau nomor tab untuk Ctrl+1..9. */
+type TabKey = "closeTab" | "nextTab" | "previousTab" | "duplicateTab" | "reconnect" | number;
 
 const NO_HOSTS: HostList = { groups: [], favorites: [], recent: [] };
 
@@ -80,6 +86,8 @@ export function App() {
   const [manager, setManager] = useState<{ start: FormTarget | null } | null>(null);
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [active, setActive] = useState(0);
+  // Diisi setiap render, supaya handler tombol di bawah selalu melihat tab terbaru.
+  const tabKey = useRef<(key: TabKey, repeat: boolean) => void>(null);
   const [ended, setEnded] = useState<ReadonlyMap<TerminalSession, SessionNotice>>(new Map());
   const [notices, setNotices] = useState<Notice[]>([]);
   /** Setiap perubahan file membuat object baru, jadi masalah yang muncul lagi tampil lagi. */
@@ -188,6 +196,12 @@ export function App() {
       if (document.querySelector("dialog[open]")) {
         return;
       }
+      const number = tabNumberOf(combo);
+      if (number !== null) {
+        event.preventDefault();
+        tabKey.current?.(number, event.repeat);
+        return;
+      }
       const action = actionFor(bindings, combo);
       if (!action || !isGlobal(action)) {
         return;
@@ -207,6 +221,14 @@ export function App() {
         setEditsOpen(true);
       } else if (action === "openSnippets") {
         setSnippetsOpen(true);
+      } else if (
+        action === "closeTab" ||
+        action === "nextTab" ||
+        action === "previousTab" ||
+        action === "duplicateTab" ||
+        action === "reconnect"
+      ) {
+        tabKey.current?.(action, event.repeat);
       } else {
         changeSettings({ fontSize: zoomed(fontSize, action) });
       }
@@ -236,7 +258,7 @@ export function App() {
   const connect = (host: Host) => {
     const id = nextTab.current++;
     const session = sshSession(id, host.id);
-    setTabs((existing) => [...existing, { id, host, session }]);
+    setTabs((existing) => [...existing, { id, host, session, reconnects: 0 }]);
     setActive(id);
   };
   const closeTab = (id: number) => {
@@ -274,6 +296,31 @@ export function App() {
       setClosing({ kind: "tab", id });
     } else {
       closeTab(id);
+    }
+  };
+  tabKey.current = (key, repeat) => {
+    const ids = tabs.map((tab) => tab.id);
+    if (typeof key === "number" || key === "nextTab" || key === "previousTab") {
+      const target =
+        typeof key === "number" ? numberedTab(ids, key) : cycledTab(ids, active, key === "nextTab" ? 1 : -1);
+      if (target !== null) {
+        setActive(target);
+      }
+      return;
+    }
+    // Menahan tombol tidak boleh menutup atau membuka banyak tab sekaligus.
+    const tab = current.find((open) => open.id === active);
+    if (repeat || !tab) {
+      return;
+    }
+    if (key === "closeTab") {
+      askCloseTab(tab.id);
+    } else if (key === "duplicateTab") {
+      connect(tab.host);
+    } else {
+      setTabs((existing) =>
+        existing.map((open) => (open.id === tab.id ? { ...open, reconnects: open.reconnects + 1 } : open)),
+      );
     }
   };
   const closeQuestion = () => {
@@ -457,10 +504,11 @@ export function App() {
                     </div>
                   )}
                   {tabs.length === 0 && <p className="empty">{t.app.pickHost}</p>}
-                  {current.map(({ id, host, session }) => (
+                  {current.map(({ id, host, session, reconnects }) => (
                     <TerminalView
                       key={id}
                       session={session}
+                      reconnects={reconnects}
                       active={id === active}
                       theme={terminal}
                       settings={settings}

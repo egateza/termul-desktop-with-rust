@@ -84,7 +84,7 @@ export const id = {
   },
 
   shortcuts: {
-    hint: "Klik sebuah shortcut, lalu tekan kombinasi barunya. Esc membatalkan, Backspace menghapusnya. Sakelar di ujung menonaktifkannya tanpa menghapus kombinasinya.",
+    hint: "Klik sebuah shortcut, lalu tekan kombinasi barunya. Esc membatalkan, Backspace menghapusnya. Sakelar di ujung menonaktifkannya tanpa menghapus kombinasinya. Ctrl+1 sampai Ctrl+9 selalu pindah ke tab ke-1 sampai ke-9.",
     global: "Di mana saja",
     terminal: "Saat terminal aktif",
     search: "Cari aksi atau tombol",
@@ -97,7 +97,7 @@ export const id = {
     disabled: "Nonaktif. Klik untuk mengaktifkan lagi",
     reset: (combo: string) => `Kembalikan ke ${combo}`,
     problems: {
-      reserved: (combo: string) => `${combo} dipakai untuk menempel, menyalin, atau menutup TermUL, jadi tidak bisa dipakai.`,
+      reserved: (combo: string) => `${combo} sudah dipakai TermUL dan tidak bisa diganti.`,
       needsModifier: "Pakai Ctrl atau Alt, atau tombol F1–F12, supaya tidak menghalangi mengetik di terminal.",
       taken: (combo: string, other: string) => `${combo} sudah dipakai untuk "${other}".`,
     },
@@ -115,6 +115,11 @@ export const id = {
       copy: "Salin teks yang dipilih",
       openSnippets: "Buka Kelola snippet",
       snippetMenu: "Buka menu snippet di terminal",
+      closeTab: "Tutup tab",
+      nextTab: "Tab berikutnya",
+      previousTab: "Tab sebelumnya",
+      duplicateTab: "Duplikat tab",
+      reconnect: "Sambung ulang tab",
     },
   },
 

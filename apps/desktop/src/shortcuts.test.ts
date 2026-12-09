@@ -5,6 +5,8 @@ import {
   comboProblem,
   DEFAULT_SHORTCUTS,
   resolveShortcuts,
+  RESERVED,
+  tabNumberOf,
   withDisabled,
   withShortcut,
   zoomed,
@@ -83,4 +85,17 @@ test("shortcut bawaan tidak ada yang kembar dan panel file sama dengan versi Jav
   expect(new Set(combos).size).toBe(combos.length);
   expect(DEFAULT_SHORTCUTS.toggleFiles).toBe("Ctrl+Shift+F");
   expect(DEFAULT_SHORTCUTS.openEdits).toBe("Ctrl+Shift+E");
+});
+
+test("Ctrl+1 sampai Ctrl+9 selalu pindah tab dan tidak bisa dipakai shortcut lain", () => {
+  expect(tabNumberOf("Ctrl+1")).toBe(1);
+  expect(tabNumberOf("Ctrl+9")).toBe(9);
+  expect(tabNumberOf("Ctrl+0")).toBeNull();
+  expect(tabNumberOf("Ctrl+Shift+1")).toBeNull();
+  expect(tabNumberOf(null)).toBeNull();
+  expect(comboProblem(DEFAULT_SHORTCUTS, "closeTab", "Ctrl+3")).toEqual({ kind: "reserved" });
+});
+
+test("shortcut bawaan tidak memakai kombinasi yang dicadangkan", () => {
+  expect(Object.values(DEFAULT_SHORTCUTS).filter((combo) => RESERVED.includes(combo))).toEqual([]);
 });

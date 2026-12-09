@@ -15,6 +15,11 @@ export const GLOBAL_ACTIONS = [
   "fontBigger",
   "fontSmaller",
   "fontReset",
+  "closeTab",
+  "nextTab",
+  "previousTab",
+  "duplicateTab",
+  "reconnect",
 ] as const;
 /** Berlaku saat terminal difokus. */
 export const TERMINAL_ACTIONS = ["injectSudo", "injectRoot", "terminalSearch", "snippetMenu", "copy"] as const;
@@ -33,6 +38,11 @@ export const DEFAULT_SHORTCUTS: Record<Action, string> = {
   fontBigger: "Ctrl+=",
   fontSmaller: "Ctrl+-",
   fontReset: "Ctrl+0",
+  closeTab: "Ctrl+Shift+W",
+  nextTab: "Ctrl+Tab",
+  previousTab: "Ctrl+Shift+Tab",
+  duplicateTab: "Ctrl+Shift+D",
+  reconnect: "Ctrl+F5",
   injectSudo: "Ctrl+Shift+P",
   injectRoot: "Ctrl+Shift+R",
   terminalSearch: "Ctrl+F",
@@ -43,11 +53,20 @@ export const DEFAULT_SHORTCUTS: Record<Action, string> = {
 /** Menutup TermUL, seperti window Windows lainnya. */
 export const CLOSE_WINDOW = "Alt+F4";
 
+/** Ctrl+1 sampai Ctrl+9: langsung ke tab ke-N, seperti versi Java. */
+const TAB_NUMBERS = Array.from({ length: 9 }, (_, index) => `Ctrl+${index + 1}`);
+
+/** Nomor tab untuk kombinasi ini (1 sampai 9), atau `null` kalau bukan shortcut pindah tab. */
+export function tabNumberOf(combo: string | null): number | null {
+  const index = combo ? TAB_NUMBERS.indexOf(combo) : -1;
+  return index < 0 ? null : index + 1;
+}
+
 /**
- * Dipakai browser, xterm.js, atau Windows dan tidak bisa dipindah: menempel, Ctrl+Insert sebagai cadangan salin, dan
- * menutup window.
+ * Tidak bisa dipindah: menempel dan Ctrl+Insert sebagai cadangan salin (dipakai browser dan xterm.js), menutup window,
+ * dan pindah ke tab ke-N.
  */
-export const RESERVED = ["Ctrl+Shift+V", "Shift+Insert", "Ctrl+Insert", CLOSE_WINDOW];
+export const RESERVED = ["Ctrl+Shift+V", "Shift+Insert", "Ctrl+Insert", CLOSE_WINDOW, ...TAB_NUMBERS];
 
 /** Ukuran font terminal: batas dan nilai bawaan, sama dengan di Rust. */
 export const FONT_SIZE = { min: 8, max: 32, initial: 14 } as const;

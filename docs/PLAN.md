@@ -308,6 +308,22 @@ hasilnya sama. Konflik diuji otomatis dan lewat aplikasi (ADR 0012).
 
 Diurutkan dari yang paling mungkin menghalangi pindah. Urutannya ditinjau ulang setelah MVP dipakai.
 
+Hasil audit paritas dengan versi Java (2026-12-09). User ingin versi Rust tetap sederhana: perilaku Java ditiru dengan satu
+perilaku bawaan, tanpa pengaturan atau tampilan baru.
+
+- [x] Shortcut tab, dengan bawaan versi Java: tutup tab (Ctrl+Shift+W, lewat konfirmasi yang sama dengan tombol ✕), tab
+  berikutnya/sebelumnya (Ctrl+Tab, Ctrl+Shift+Tab, berputar di ujung), duplikat tab (Ctrl+Shift+D), sambung ulang
+  (Ctrl+F5, juga saat masih tersambung), dan Ctrl+1–9 ke tab ke-N. Ctrl+1–9 tetap dan tidak bisa diganti, supaya daftar
+  shortcut tidak bertambah sembilan baris. Diuji 2026-12-09 lewat aplikasi ke container OpenSSH: semua tombol bekerja
+  juga saat fokus di terminal, sambung ulang mengganti proses `sshd` lama tanpa tab dianggap berakhir, dan menutup tab
+  yang tersambung menampilkan konfirmasi
+- [ ] Menu klik kanan tab: Tutup, Tutup tab lain, Tutup tab di kanan, Duplikat
+- [ ] Klik kanan di terminal seperti versi Java: salin kalau ada teks terpilih, tempel kalau tidak
+- [ ] Konfirmasi `exit` dan Ctrl+D di prompt kosong
+- [ ] Sambung ulang otomatis saat koneksi putus, dengan hitung mundur di terminal
+
+Fitur Fase 3 lainnya:
+
 - [~] Edit file root: backup, hook validasi, rollback. Lewat sudo seperti versi Java (ADR 0013). Diuji otomatis dan lewat
   aplikasi ke container OpenSSH; menunggu dicoba user di server sungguhan
 - [ ] Auto-sudo dengan semua guard di `SECURITY.md`, termasuk test spoofing
@@ -364,6 +380,10 @@ Shortcut yang bisa diganti dan gambar latar terminal sudah dikerjakan lebih awal
 `CHANGELOG.md`). Begitu juga pencarian dan sakelar aktif/nonaktif di daftar shortcut, bell terminal (suara dan layar
 bergetar), serta konfirmasi sebelum menutup tab atau TermUL, yang meniru versi Java.
 
+Dari audit paritas, sengaja tidak dibuat dulu supaya tetap sederhana: tombol "Ke bawah" di terminal, pilihan bentuk
+kursor, cari host cepat, menu klik kanan di panel host, ganti nama tab, ganti dan lupa master password, monitor CPU/RAM,
+gaya tombol panel host, animasi, laporan bug, dan riwayat aktivitas.
+
 Catatan agent SSH: pilihan `AGENT` di versi Java saat ini mencoba key default di `~/.ssh` lalu password, bukan agent
 sungguhan. MVP meniru perilaku itu supaya profil lama tetap jalan.
 
@@ -392,6 +412,11 @@ sungguhan. MVP meniru perilaku itu supaya profil lama tetap jalan.
 | D4 | Lisensi dan visibilitas repo | Diputuskan user 2026-12-08: publik, lisensi MIT | Selesai |
 
 ## Langkah berikutnya
+
+Pekerjaan kode (disepakati user 2026-12-09): lima task paritas versi Java di Fase 3 sesuai urutannya, lalu kunci profil
+sensitif, terminal lokal, port forwarding, split tab, dan terakhir auto-sudo.
+
+Uji oleh user:
 
 Pemeriksaan otomatis syarat MVP sudah dijalankan 2026-12-08 (hasilnya di bagian "MVP selesai kalau").
 
