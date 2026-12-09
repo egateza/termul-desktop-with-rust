@@ -4695,7 +4695,7 @@ dependencies = [
 
 [[package]]
 name = "termul-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -4707,7 +4707,7 @@ dependencies = [
 
 [[package]]
 name = "termul-desktop"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "log",
  "semver",
@@ -4732,7 +4732,7 @@ dependencies = [
 
 [[package]]
 name = "termul-platform"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "tempfile",
  "thiserror 2.0.21",
@@ -4742,7 +4742,7 @@ dependencies = [
 
 [[package]]
 name = "termul-sftp"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "futures-util",
  "russh-sftp",
@@ -4759,7 +4759,7 @@ dependencies = [
 
 [[package]]
 name = "termul-ssh"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "bytes",
  "hmac",
@@ -4775,7 +4775,7 @@ dependencies = [
 
 [[package]]
 name = "termul-vault"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "aes-gcm",
  "argon2",
