@@ -61,7 +61,7 @@ export const en: Messages = {
     disabled: "Off. Click to turn it on again",
     reset: (combo) => `Reset to ${combo}`,
     problems: {
-      reserved: (combo) => `${combo} is used for pasting or copying, so it can't be used.`,
+      reserved: (combo) => `${combo} is used for pasting, copying, or closing TermUL, so it can't be used.`,
       needsModifier: "Use Ctrl or Alt, or F1–F12, so it doesn't get in the way of typing in the terminal.",
       taken: (combo, other) => `${combo} is already used for "${other}".`,
     },

@@ -12,8 +12,8 @@ import { runsImmediately } from "./paste";
 import { SearchBar } from "./SearchBar";
 import { SnippetButton } from "./SnippetButton";
 import { SnippetMenu } from "./SnippetMenu";
-import { ignoreClickJitter, WORD_SEPARATOR } from "./selection";
-import { actionFor, type Action, comboOf } from "./shortcuts";
+import { ignoreAltSelect, ignoreClickJitter, WORD_SEPARATOR } from "./selection";
+import { actionFor, type Action, CLOSE_WINDOW, comboOf } from "./shortcuts";
 import { terminalFontFamily } from "./theme";
 
 /** Konfirmasi digabung supaya tidak ada satu IPC per potongan. Harus jauh di bawah MAX_IN_FLIGHT di Rust. */
@@ -75,6 +75,8 @@ export function TerminalView(props: Props) {
       // Bawaannya membuka link OSC 8 dari server. Link belum didukung, jadi tidak melakukan apa pun.
       linkHandler: { activate: () => undefined },
       wordSeparator: WORD_SEPARATOR,
+      // Bawaannya Alt+klik mengirim tombol panah ke server untuk memindah kursor prompt.
+      altClickMovesCursor: false,
     });
     const fit = new FitAddon();
     const finder = new SearchAddon();
@@ -95,6 +97,8 @@ export function TerminalView(props: Props) {
       }
     };
     element.addEventListener("paste", onPaste, { capture: true });
+    // Sebelum `ignoreClickJitter`, supaya klik pengganti tanpa Alt juga diperiksa di sana.
+    const stopAltSelect = ignoreAltSelect(element);
     const stopJitter = ignoreClickJitter(term, element);
 
     const observer = new ResizeObserver(() => {
@@ -121,8 +125,9 @@ export function TerminalView(props: Props) {
     // `false` = xterm.js tidak meneruskan tombol ini ke server.
     term.attachCustomKeyEventHandler((event) => {
       const combo = comboOf(event);
-      // Menempel (Ctrl+Shift+V, Shift+Insert) ditangani browser dan xterm.js.
-      if (combo === "Ctrl+Shift+V") {
+      // Menempel (Ctrl+Shift+V, Shift+Insert) ditangani browser dan xterm.js. Alt+F4 menutup TermUL lewat App.tsx;
+      // tanpa ini xterm.js mengirimnya ke server dan membatalkan event-nya.
+      if (combo === "Ctrl+Shift+V" || combo === CLOSE_WINDOW) {
         return false;
       }
       const action = combo === "Ctrl+Insert" ? "copy" : actionFor(shortcuts.current, combo);
@@ -204,6 +209,7 @@ export function TerminalView(props: Props) {
       disposed = true;
       observer.disconnect();
       element.removeEventListener("paste", onPaste, { capture: true });
+      stopAltSelect();
       stopJitter();
       input.dispose();
       resize.dispose();

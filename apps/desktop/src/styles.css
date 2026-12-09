@@ -3149,6 +3149,15 @@ progress::-webkit-progress-value {
   text-align: center;
 }
 
+/* Alt tidak memilih kolom (lihat `ignoreAltSelect`), jadi kursornya tetap seperti biasa. */
+.xterm.column-select.focus {
+  cursor: text;
+}
+
+.xterm.enable-mouse-events.column-select.focus {
+  cursor: default;
+}
+
 /* Sisa CSS xterm.js 5: di versi 6 elemen ini kosong, tetapi masih berlatar hitam dan punya scrollbar sendiri. */
 .xterm .xterm-viewport {
   background-color: transparent;

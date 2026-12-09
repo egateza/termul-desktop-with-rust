@@ -4,6 +4,15 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
 ## 2026-12-09
 
+- **Alt+F4 di terminal menutup TermUL, dan Alt tidak lagi mengubah mouse** (laporan user). xterm.js menganggap Alt+F4
+  tombol terminal: kodenya dikirim ke server dan event-nya dibatalkan, jadi window tidak tertutup. Kini Alt+F4 tidak
+  diteruskan ke server, dan App.tsx menutup window lewat aksi `close`, jalan yang sama dengan tombol tutup, sehingga
+  konfirmasi tetap muncul. Alt+F4 juga masuk daftar kombinasi yang tidak bisa dipakai untuk shortcut. Selain itu, Alt di
+  xterm.js mengubah kursor menjadi `+` dan Alt+seret memilih kolom (kotak), mode yang tidak ada di versi Java dan tidak
+  bisa dimatikan lewat opsi. Klik dengan Alt kini diganti klik yang sama tanpa Alt (`ignoreAltSelect`), kursornya tetap
+  seperti biasa, dan `altClickMovesCursor` dimatikan supaya Alt+klik tidak mengirim tombol panah ke server. Diuji lewat
+  aplikasi dengan data palsu: Alt+F4 dari terminal memunculkan konfirmasi keluar, dan Alt+seret memilih per baris. Alt+F4 dengan keyboard sungguhan
+  dikonfirmasi user.
 - **Host di panel kiri dibuka dengan klik dua kali** (permintaan user). Klik sekali kini hanya memilih host, yang
   ditandai warna pilihan seperti baris terpilih di Kelola host, supaya klik yang tidak disengaja tidak langsung membuka
   koneksi. Enter pada host yang difokus tetap membuka terminal, begitu juga Enter di kolom cari untuk hasil pertama.

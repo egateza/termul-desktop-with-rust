@@ -58,3 +58,44 @@ export function ignoreClickJitter(term: Terminal, element: HTMLElement): () => v
     window.removeEventListener("mouseup", onUp, { capture: true });
   };
 }
+
+/** Salinan `event` dengan tombol Alt dianggap tidak ditekan. */
+export function withoutAlt(event: MouseEvent): MouseEvent {
+  return new MouseEvent(event.type, {
+    bubbles: event.bubbles,
+    cancelable: event.cancelable,
+    composed: event.composed,
+    view: event.view,
+    detail: event.detail,
+    screenX: event.screenX,
+    screenY: event.screenY,
+    clientX: event.clientX,
+    clientY: event.clientY,
+    ctrlKey: event.ctrlKey,
+    shiftKey: event.shiftKey,
+    metaKey: event.metaKey,
+    altKey: false,
+    button: event.button,
+    buttons: event.buttons,
+    relatedTarget: event.relatedTarget,
+  });
+}
+
+/**
+ * Di xterm.js, Alt+drag memilih kolom (kotak) dan tidak bisa dimatikan lewat opsi. TermUL Java tidak punya mode ini, dan
+ * Alt sering ditekan untuk shortcut seperti Alt+F4. Klik yang memakai Alt diganti klik yang sama tanpa Alt, jadi drag
+ * sesudahnya memilih baris biasa. Kursor `+`-nya dimatikan di CSS.
+ *
+ * @returns fungsi untuk melepas pemasangannya
+ */
+export function ignoreAltSelect(element: HTMLElement): () => void {
+  const onDown = (event: MouseEvent) => {
+    if (!event.altKey || !event.target) {
+      return;
+    }
+    event.stopImmediatePropagation();
+    event.target.dispatchEvent(withoutAlt(event));
+  };
+  element.addEventListener("mousedown", onDown, { capture: true });
+  return () => element.removeEventListener("mousedown", onDown, { capture: true });
+}

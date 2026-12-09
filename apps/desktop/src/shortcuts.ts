@@ -40,8 +40,14 @@ export const DEFAULT_SHORTCUTS: Record<Action, string> = {
   copy: "Ctrl+Shift+C",
 };
 
-/** Dipakai browser atau xterm.js dan tidak bisa dipindah: menempel, dan Ctrl+Insert sebagai cadangan salin. */
-export const RESERVED = ["Ctrl+Shift+V", "Shift+Insert", "Ctrl+Insert"];
+/** Menutup TermUL, seperti window Windows lainnya. */
+export const CLOSE_WINDOW = "Alt+F4";
+
+/**
+ * Dipakai browser, xterm.js, atau Windows dan tidak bisa dipindah: menempel, Ctrl+Insert sebagai cadangan salin, dan
+ * menutup window.
+ */
+export const RESERVED = ["Ctrl+Shift+V", "Shift+Insert", "Ctrl+Insert", CLOSE_WINDOW];
 
 /** Ukuran font terminal: batas dan nilai bawaan, sama dengan di Rust. */
 export const FONT_SIZE = { min: 8, max: 32, initial: 14 } as const;

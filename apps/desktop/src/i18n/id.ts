@@ -97,7 +97,7 @@ export const id = {
     disabled: "Nonaktif. Klik untuk mengaktifkan lagi",
     reset: (combo: string) => `Kembalikan ke ${combo}`,
     problems: {
-      reserved: (combo: string) => `${combo} dipakai untuk menempel atau menyalin, jadi tidak bisa dipakai.`,
+      reserved: (combo: string) => `${combo} dipakai untuk menempel, menyalin, atau menutup TermUL, jadi tidak bisa dipakai.`,
       needsModifier: "Pakai Ctrl atau Alt, atau tombol F1–F12, supaya tidak menghalangi mengetik di terminal.",
       taken: (combo: string, other: string) => `${combo} sudah dipakai untuk "${other}".`,
     },

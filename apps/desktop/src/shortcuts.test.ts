@@ -57,6 +57,7 @@ test("kombinasi yang bentrok, dipakai browser, atau tanpa Ctrl/Alt ditolak", () 
   expect(comboProblem(bindings, "injectSudo", "Ctrl+Shift+R")).toEqual({ kind: "taken", by: "injectRoot" });
   expect(comboProblem(bindings, "injectSudo", "Ctrl+Shift+P")).toBeNull();
   expect(comboProblem(bindings, "copy", "Ctrl+Shift+V")).toEqual({ kind: "reserved" });
+  expect(comboProblem(bindings, "copy", "Alt+F4")).toEqual({ kind: "reserved" });
   expect(comboProblem(bindings, "copy", "Shift+C")).toEqual({ kind: "needsModifier" });
   expect(comboProblem(bindings, "copy", "F7")).toBeNull();
   expect(comboProblem(bindings, "copy", "Alt+C")).toBeNull();

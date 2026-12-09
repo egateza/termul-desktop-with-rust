@@ -246,8 +246,8 @@ Dibuat di Fase 0 bagian B dan sudah diuji ke container. Server staging tetap men
   `CHANGELOG.md`)
 - [x] Cari di terminal (`Ctrl+F`)
 - [x] Single instance
-- [~] Installer Windows. Dibuat dan diterbitkan dengan `tools/release.ps1` (`docs/RELEASE.md`); pemasangannya belum
-  dicoba, dan belum bertanda tangan
+- [~] Installer Windows. Dibuat dan diterbitkan dengan `tools/release.ps1` (`docs/RELEASE.md`); pemasangannya berhasil
+  dicoba user 2026-12-09. Tersisa: installer belum bertanda tangan
 
 ### MVP selesai kalau
 
@@ -282,22 +282,22 @@ Potong dengan urutan ini: tema terang, pencarian di terminal, pengaturan transpa
 
 ## Fase 2: File remote
 
-- [~] Panel SFTP: jelajah, upload/download, drag & drop, progress, batal, rename, mkdir, hapus, chmod.
+- [x] Panel SFTP: jelajah, upload/download, drag & drop, progress, batal, rename, mkdir, hapus, chmod.
   Dimulai 2026-12-08 atas permintaan user, sebelum pemakaian 5 hari di Fase 1 selesai. Dibagi dua tahap:
   - [x] Jelajah dan unduh: panel di samping terminal (`Ctrl+Shift+F`), saring, urutkan, unduh file dan folder dengan
     progress, batal, dan konfirmasi menimpa. Diuji otomatis dan lewat aplikasi ke container OpenSSH; user memutuskan
     2026-12-08 bahwa itu cukup, tanpa uji khusus di staging. Lihat ADR 0011
   - [x] Upload dan kelola: upload, rename, mkdir, hapus, chmod, menu klik kanan, salin path. Upload-nya atomic dan menolak
     file yang pemiliknya akan berubah (ADR 0011). Diuji otomatis dan lewat aplikasi ke container OpenSSH
-  - [ ] Drag & drop dari Explorer: kodenya selesai, menunggu dicoba user di layar
-- [~] Edit dengan editor lokal: unduh, pantau perubahan, upload otomatis. Klik dua kali file teks membukanya dengan
-  program yang dikaitkan Windows, atau editor pilihan user; jenis yang dijalankan Windows selalu dengan editor (ADR 0012). Diuji otomatis dan lewat aplikasi dengan editor tiruan; menunggu dicoba user dengan editor
-  sungguhan
+  - [x] Drag & drop dari Explorer: berhasil dicoba user di layar 2026-12-09
+- [x] Edit dengan editor lokal: unduh, pantau perubahan, upload otomatis. Klik dua kali file teks membukanya dengan
+  program yang dikaitkan Windows, atau editor pilihan user; jenis yang dijalankan Windows selalu dengan editor (ADR 0012). Diuji otomatis dan lewat aplikasi dengan editor tiruan; berhasil dicoba user
+  dengan editor sungguhan 2026-12-09
 - [x] Upload atomic, mode file dipertahankan, deteksi konflik, penjaga line ending. Konflik diperiksa sebelum dan sesudah
   isinya dikirim; CRLF dari editor diganti LF kalau file aslinya tanpa CRLF (ADR 0012)
 - [x] Daftar file yang sedang diedit; upload yang gagal bisa diulang, juga setelah aplikasi ditutup dan dibuka lagi
-- [~] Lihat saja: buka salinan sementara dengan aplikasi bawaan, tanpa upload. Hanya jenis file yang diizinkan yang dibuka
-  aplikasi bawaan; menunggu dicoba user untuk gambar dan PDF
+- [x] Lihat saja: buka salinan sementara dengan aplikasi bawaan, tanpa upload. Hanya jenis file yang diizinkan yang dibuka
+  aplikasi bawaan; gambar dan PDF berhasil dicoba user 2026-12-09
 - [x] Bookmark folder, per host dan bersama (`Ctrl+D` menambah folder yang sedang dibuka)
 
 **Selesai kalau:** transfer 500 MB bisa dibatalkan tanpa UI macet, dan file yang berubah di server tidak pernah tertimpa
@@ -315,7 +315,7 @@ Diurutkan dari yang paling mungkin menghalangi pindah. Urutannya ditinjau ulang 
 - [ ] Terminal lokal: PowerShell, cmd, Git Bash, WSL
 - [ ] Port forwarding local, remote, dynamic
 - [ ] Split tab
-- [~] Snippet seperti versi Java (ADR 0016): menu di terminal per favorit dan kategori, dengan pencarian, dibuka dan
+- [x] Snippet seperti versi Java (ADR 0016): menu di terminal per favorit dan kategori, dengan pencarian, dibuka dan
   ditutup dengan `Ctrl+Shift+Space` atau tombol Snippet mengambang. Tombolnya transparan sampai ditunjuk, bisa diseret
   ke sudut lain, punya menu klik kanan, dan bisa disembunyikan lewat Pengaturan > Terminal. Variabel `${nama}` diingat
   per host. Kelola snippet (`Ctrl+Shift+S`, juga tombol Snippet di panel kiri) dengan kategori, urutan, cakupan host,
@@ -326,8 +326,8 @@ Diurutkan dari yang paling mungkin menghalangi pindah. Urutannya ditinjau ulang 
   lain tidak tampil. Impor dari salinan `snippets.json` versi Java milik user juga berhasil (5 snippet, 3 kategori),
   setelah `null` yang ditulis versi Java di `appliesTo` diterima. Tombol mengambang juga diuji ke container: menu dibuka
   di dekat tombol tanpa menutupinya, seret tersimpan sebagai `snippetCorner`, geseran kecil tetap dianggap klik, klik
-  kedua atau shortcut yang sama menutup menu, dan tombol yang disembunyikan tampil lagi lewat Pengaturan. Menunggu
-  dicoba user
+  kedua atau shortcut yang sama menutup menu, dan tombol yang disembunyikan tampil lagi lewat Pengaturan. Berhasil
+  dicoba user ke server sungguhan 2026-12-09
 - [~] Update aplikasi bertanda tangan (ADR 0015). Tombol Perbarui di dialog update mengunduh installer dari rilis,
   memeriksa tanda tangan yang terikat ke nomor versinya, lalu memasangnya dalam mode passive dan membuka TermUL lagi.
   `release.ps1` menandatangani dan mengunggah `.sig` serta `latest.json`. Diuji 2026-12-09 dengan build uji dan server

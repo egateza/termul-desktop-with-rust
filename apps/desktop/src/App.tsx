@@ -45,7 +45,7 @@ import { TitleBar } from "./TitleBar";
 import { SettingsDialog } from "./SettingsDialog";
 import { useTerminalImage } from "./terminalImage";
 import { ShortcutsContext, withKey } from "./ShortcutsContext";
-import { actionFor, comboOf, isGlobal, resolveShortcuts, zoomed } from "./shortcuts";
+import { actionFor, CLOSE_WINDOW, comboOf, isGlobal, resolveShortcuts, zoomed } from "./shortcuts";
 import { SnippetManager } from "./SnippetManager";
 import { SessionToast, Toast } from "./Toast";
 import { ToastHost } from "./ToastHost";
@@ -175,10 +175,20 @@ export function App() {
   // Shortcut terminal ditangani TerminalView; yang di sini berlaku di mana saja selama tidak ada dialog terbuka.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      const combo = comboOf(event);
+      // Window tanpa bingkai bawaan tidak selalu menerima Alt+F4 dari webview. Jalannya sama dengan tombol tutup,
+      // jadi konfirmasi tetap muncul, juga saat ada dialog terbuka.
+      if (combo === CLOSE_WINDOW) {
+        event.preventDefault();
+        if (!event.repeat) {
+          windowAction("close").catch(report);
+        }
+        return;
+      }
       if (document.querySelector("dialog[open]")) {
         return;
       }
-      const action = actionFor(bindings, comboOf(event));
+      const action = actionFor(bindings, combo);
       if (!action || !isGlobal(action)) {
         return;
       }
@@ -203,7 +213,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [bindings, fontSize, changeSettings, openManager, hasTabs]);
+  }, [bindings, fontSize, changeSettings, openManager, hasTabs, report]);
 
   const ready = themeReady && settingsReady;
   useEffect(() => {
