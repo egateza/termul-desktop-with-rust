@@ -805,6 +805,11 @@ export function terminalBell(): Promise<void> {
   return invoke("terminal_bell");
 }
 
+/** Teks di clipboard (`null` kalau bukan teks), dibaca Rust supaya WebView2 tidak menanyakan izin. */
+export function clipboardText(): Promise<string | null> {
+  return invoke("clipboard_text");
+}
+
 // --- status internet (src-tauri/src/network.rs) ---
 
 /** `latencyMs` = lama TCP handshake ke `target`; `tried` = alamat yang dicoba, dipisah koma. */

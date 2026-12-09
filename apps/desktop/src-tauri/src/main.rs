@@ -101,6 +101,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             commands::settings_save,
             commands::font_list,
             commands::terminal_bell,
+            commands::clipboard_text,
             network::network_check,
             background::terminal_image,
             background::terminal_image_pick,

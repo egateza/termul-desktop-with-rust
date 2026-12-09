@@ -99,6 +99,16 @@ impl BellLimit {
     }
 }
 
+/// Teks di clipboard untuk klik kanan "tempel" di terminal, atau `None` kalau isinya bukan teks. Membaca lewat
+/// webview memunculkan pertanyaan izin dari WebView2 setiap kali.
+#[tauri::command]
+pub async fn clipboard_text() -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(termul_platform::clipboard::text)
+        .await
+        .map_err(|_| "Clipboard gagal dibaca".to_owned())?
+        .map_err(|error| error.to_string())
+}
+
 /// Bunyi sistem untuk bell terminal. UI hanya memanggilnya kalau "Suara bell" aktif.
 #[tauri::command]
 pub fn terminal_bell(limit: State<'_, BellLimit>) {

@@ -99,3 +99,33 @@ export function ignoreAltSelect(element: HTMLElement): () => void {
   element.addEventListener("mousedown", onDown, { capture: true });
   return () => element.removeEventListener("mousedown", onDown, { capture: true });
 }
+
+interface CopyPaste {
+  copy: (text: string) => void;
+  paste: () => void;
+}
+
+/**
+ * Klik kanan gaya Windows, seperti versi Java: ada teks terpilih berarti salin lalu seleksinya dihapus, tidak ada berarti
+ * tempel. Shift+klik kanan dan program di server yang memakai mouse (htop, mc) tetap menerima klik kanan seperti biasa.
+ *
+ * @returns fungsi untuk melepas pemasangannya
+ */
+export function rightClickCopyPaste(term: Terminal, element: HTMLElement, actions: CopyPaste): () => void {
+  const onDown = (event: MouseEvent) => {
+    if (event.button !== 2 || event.shiftKey || term.modes.mouseTrackingMode !== "none") {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    term.focus();
+    if (term.hasSelection()) {
+      actions.copy(term.getSelection());
+      term.clearSelection();
+    } else {
+      actions.paste();
+    }
+  };
+  element.addEventListener("mousedown", onDown, { capture: true });
+  return () => element.removeEventListener("mousedown", onDown, { capture: true });
+}

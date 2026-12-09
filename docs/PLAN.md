@@ -322,7 +322,11 @@ perilaku bawaan, tanpa pengaturan atau tampilan baru.
   yang ditutup sekaligus cukup dikonfirmasi sekali dengan daftar sesi, transfer, dan edit yang masih aktif. Diuji
   2026-12-09 lewat aplikasi ke container OpenSSH: tab di kanan tertutup beserta sesinya di server, konfirmasi satu dan
   beberapa tab, Batal kembali ke terminal, serta panah dan Esc di menu
-- [ ] Klik kanan di terminal seperti versi Java: salin kalau ada teks terpilih, tempel kalau tidak
+- [x] Klik kanan di terminal seperti versi Java: salin lalu hapus seleksi kalau ada teks terpilih, tempel kalau tidak.
+  Shift+klik kanan dan program yang memakai mouse (htop, mc) tetap menerima klik kanan. Tempel lewat penjaga paste host
+  sensitif yang sama dengan Ctrl+Shift+V. Clipboard dibaca Rust (`clipboard_text`, Win32 di `termul-platform`), karena
+  `navigator.clipboard.readText()` membuat WebView2 menanyakan izin setiap kali. Diuji 2026-12-09 lewat aplikasi ke
+  container OpenSSH: salin, tempel lalu Enter membuat file di server, Shift+klik kanan tidak menempel, tanpa jendela izin
 - [ ] Konfirmasi `exit` dan Ctrl+D di prompt kosong
 - [ ] Sambung ulang otomatis saat koneksi putus, dengan hitung mundur di terminal
 

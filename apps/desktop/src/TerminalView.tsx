@@ -6,13 +6,13 @@ import { useEffect, useRef, useState } from "react";
 import { ringBell } from "./bell";
 import { useMessages } from "./i18n";
 import { Icon } from "./icons";
-import type { SessionNotice, Settings, TabState, TerminalSession } from "./ipc";
+import { clipboardText, type SessionNotice, type Settings, type TabState, type TerminalSession } from "./ipc";
 import { PasteDialog } from "./PasteDialog";
 import { runsImmediately } from "./paste";
 import { SearchBar } from "./SearchBar";
 import { SnippetButton } from "./SnippetButton";
 import { SnippetMenu } from "./SnippetMenu";
-import { ignoreAltSelect, ignoreClickJitter, WORD_SEPARATOR } from "./selection";
+import { ignoreAltSelect, ignoreClickJitter, rightClickCopyPaste, WORD_SEPARATOR } from "./selection";
 import { actionFor, type Action, CLOSE_WINDOW, comboOf, tabNumberOf } from "./shortcuts";
 import { terminalFontFamily } from "./theme";
 
@@ -89,16 +89,31 @@ export function TerminalView(props: Props) {
     fitter.current = fit;
     search.current = finder;
 
+    /** Di host sensitif, teks yang langsung berjalan ditahan dulu untuk dikonfirmasi. `true` = ditahan. */
+    const holdPaste = (text: string) => {
+      if (guardedNow.current && runsImmediately(text)) {
+        setPending(text);
+        return true;
+      }
+      return false;
+    };
     // Tahap capture: sebelum xterm.js mengirimnya ke server.
     const onPaste = (event: ClipboardEvent) => {
-      const text = event.clipboardData?.getData("text/plain") ?? "";
-      if (guardedNow.current && runsImmediately(text)) {
+      if (holdPaste(event.clipboardData?.getData("text/plain") ?? "")) {
         event.preventDefault();
         event.stopPropagation();
-        setPending(text);
       }
     };
     element.addEventListener("paste", onPaste, { capture: true });
+    const stopRightClick = rightClickCopyPaste(term, element, {
+      copy: (text) => navigator.clipboard.writeText(text).catch(onError),
+      paste: () =>
+        clipboardText().then((text) => {
+          if (text && !holdPaste(text)) {
+            term.paste(text);
+          }
+        }, onError),
+    });
     // Sebelum `ignoreClickJitter`, supaya klik pengganti tanpa Alt juga diperiksa di sana.
     const stopAltSelect = ignoreAltSelect(element);
     const stopJitter = ignoreClickJitter(term, element);
@@ -222,6 +237,7 @@ export function TerminalView(props: Props) {
       element.removeEventListener("paste", onPaste, { capture: true });
       stopAltSelect();
       stopJitter();
+      stopRightClick();
       input.dispose();
       resize.dispose();
       bellEvents.dispose();
