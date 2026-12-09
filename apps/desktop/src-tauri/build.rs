@@ -6,6 +6,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "settings_save",
         "font_list",
         "terminal_bell",
+        "network_check",
         "terminal_image",
         "terminal_image_pick",
         "log_state",

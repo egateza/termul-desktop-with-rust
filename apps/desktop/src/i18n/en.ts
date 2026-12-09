@@ -25,6 +25,20 @@ export const en: Messages = {
     ungrouped: "Ungrouped",
   },
 
+  statusBar: {
+    label: "Status bar",
+    network: "Internet status",
+    checking: "Checking…",
+    latency: (ms) => `${ms} ms`,
+    offline: "Offline",
+    tipChecking: "Checking the internet connection.",
+    tipOnline: (target, ms, time) => `Internet connected. TCP latency to ${target}: ${ms} ms, checked at ${time}.`,
+    tipSlow: "Slow connection.",
+    tipOffline: (tried, time, seconds) =>
+      `Internet not connected. No answer from ${tried}, checked at ${time}; retrying every ${seconds} seconds.`,
+    tipHint: "Click to check now.",
+  },
+
   app: {
     tabs: "Terminal tabs",
     pickHost: "Pick a host on the left to connect.",

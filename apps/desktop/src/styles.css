@@ -147,6 +147,70 @@ button:not(.button):active:not(:disabled) {
   height: 100vh;
 }
 
+/* Panel bawah: status internet dan jam, seperti versi Java */
+
+.status-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  height: 32px;
+  padding: 0 10px;
+  border-top: var(--border-width) solid var(--border);
+  background: var(--chrome);
+  color: var(--muted-text);
+  font-size: 0.9em;
+  font-variant-numeric: tabular-nums;
+}
+
+.status-network {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--control-radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  --status-color: var(--muted-text);
+}
+
+.status-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--status-color);
+}
+
+/* Warna titik sama dengan versi Java; abu-abu selama memeriksa. */
+.status-network[data-look="online"] {
+  --status-color: #30a46c;
+}
+
+.status-network[data-look="slow"] {
+  --status-color: #e0a000;
+}
+
+.status-network[data-look="offline"] {
+  --status-color: var(--danger);
+  color: var(--danger-text);
+}
+
+/* Dua spasi antara tanggal dan jam, seperti versi Java. */
+.status-clock {
+  white-space: pre;
+}
+
+.status-divider {
+  width: var(--border-width);
+  height: 18px;
+  background: var(--border);
+}
+
 /* Title bar */
 
 .titlebar {

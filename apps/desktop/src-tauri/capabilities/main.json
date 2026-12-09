@@ -8,6 +8,7 @@
     "allow-settings-save",
     "allow-font-list",
     "allow-terminal-bell",
+    "allow-network-check",
     "allow-terminal-image",
     "allow-terminal-image-pick",
     "allow-log-state",

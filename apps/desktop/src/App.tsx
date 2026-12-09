@@ -49,6 +49,7 @@ import { ShortcutsContext, withKey } from "./ShortcutsContext";
 import { actionFor, CLOSE_WINDOW, comboOf, isGlobal, resolveShortcuts, tabNumberOf, zoomed } from "./shortcuts";
 import { cycledTab, numberedTab } from "./tabs";
 import { SnippetManager } from "./SnippetManager";
+import { StatusBar } from "./StatusBar";
 import { SessionToast, Toast } from "./Toast";
 import { ToastHost } from "./ToastHost";
 import { TooltipLayer } from "./TooltipLayer";
@@ -666,6 +667,7 @@ export function App() {
               {logOpen && <LogPanel onClose={() => setLogOpen(false)} onError={report} />}
             </div>
           </div>
+          <StatusBar onError={report} />
 
           {manager && (
             <HostManager

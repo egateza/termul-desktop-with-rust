@@ -11,6 +11,7 @@ mod instance;
 mod known_hosts;
 mod local;
 mod logging;
+mod network;
 mod prompts;
 mod sftp;
 mod snippets;
@@ -100,6 +101,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             commands::settings_save,
             commands::font_list,
             commands::terminal_bell,
+            network::network_check,
             background::terminal_image,
             background::terminal_image_pick,
             logging::log_state,

@@ -60,6 +60,21 @@ export const id = {
     ungrouped: "Tanpa grup",
   },
 
+  statusBar: {
+    label: "Panel status",
+    network: "Status internet",
+    checking: "Memeriksa…",
+    latency: (ms: number) => `${ms} ms`,
+    offline: "Offline",
+    tipChecking: "Sedang memeriksa koneksi internet.",
+    tipOnline: (target: string, ms: number, time: string) =>
+      `Internet terhubung. Latensi TCP ke ${target}: ${ms} ms, dicek pukul ${time}.`,
+    tipSlow: "Koneksi lambat.",
+    tipOffline: (tried: string, time: string, seconds: number) =>
+      `Internet tidak terhubung. Tidak ada jawaban dari ${tried}, dicek pukul ${time}; dicoba lagi tiap ${seconds} detik.`,
+    tipHint: "Klik untuk memeriksa sekarang.",
+  },
+
   app: {
     tabs: "Tab terminal",
     pickHost: "Pilih host di kiri untuk menyambung.",

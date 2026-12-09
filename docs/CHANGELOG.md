@@ -4,6 +4,13 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
 ## 2026-12-09
 
+- **Panel bawah dengan status internet dan jam, seperti versi Java** (permintaan user). Panel tipis di bagian paling
+  bawah window, selalu tampil tanpa pengaturan. Isinya titik status dengan latensi (hijau, kuning mulai 300 ms, merah
+  "Offline"), lalu tanggal dan jam komputer ini yang diperbarui tiap detik. Pemeriksaannya meniru `NetworkProbe` versi
+  Java dan dilakukan Rust (`network_check`): TCP connect tanpa mengirim data ke 1.1.1.1, 8.8.8.8, lalu 9.9.9.9 di port
+  443, dengan batas 3 detik per alamat. UI memeriksa tiap 15 detik saat online dan tiap 3 detik saat offline, dan klik
+  memeriksa saat itu juga. Animasi, monitor CPU/RAM, dan streak dari panel bawah versi Java sengaja tidak dibawa, supaya
+  tetap sederhana.
 - **Alt+F4 di terminal menutup TermUL, dan Alt tidak lagi mengubah mouse** (laporan user). xterm.js menganggap Alt+F4
   tombol terminal: kodenya dikirim ke server dan event-nya dibatalkan, jadi window tidak tertutup. Kini Alt+F4 tidak
   diteruskan ke server, dan App.tsx menutup window lewat aksi `close`, jalan yang sama dengan tombol tutup, sehingga

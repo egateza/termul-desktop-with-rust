@@ -805,6 +805,18 @@ export function terminalBell(): Promise<void> {
   return invoke("terminal_bell");
 }
 
+// --- status internet (src-tauri/src/network.rs) ---
+
+/** `latencyMs` = lama TCP handshake ke `target`; `tried` = alamat yang dicoba, dipisah koma. */
+export type NetworkStatus =
+  | { kind: "online"; target: string; latencyMs: number }
+  | { kind: "offline"; tried: string };
+
+/** Satu kali pemeriksaan, paling lama sekitar 9 detik kalau semua alamat gagal. */
+export function networkCheck(): Promise<NetworkStatus> {
+  return invoke("network_check");
+}
+
 export function loadSettings(): Promise<Settings> {
   return invoke("settings_load");
 }
