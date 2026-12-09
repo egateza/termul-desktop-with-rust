@@ -82,11 +82,29 @@ fn is_inside(roots: &[PathBuf], path: &Path) -> bool {
 
 /// Path absolut tanpa symlink (kalau ada), tanpa awalan `\\?\`, dan dengan huruf kecil, supaya bisa dibandingkan.
 fn normalize(path: &Path) -> PathBuf {
-    let resolved = fs::canonicalize(path)
-        .or_else(|_| std::path::absolute(path))
-        .unwrap_or_else(|_| path.to_owned());
-    let text = plain(&resolved).to_string_lossy().to_lowercase();
+    let text = plain(&resolve(path)).to_string_lossy().to_lowercase();
     PathBuf::from(text)
+}
+
+/// Seperti `canonicalize`, juga untuk path yang belum ada: bagian yang sudah ada di-resolve (symlink dan nama pendek
+/// Windows seperti `RUNNER~1`), lalu sisanya disambung. Tanpa ini, file baru di dalam folder terlarang yang ditulis
+/// lewat nama pendek atau symlink tidak dikenali sebagai bagian folder itu.
+fn resolve(path: &Path) -> PathBuf {
+    let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
+    let mut existing = absolute.as_path();
+    let mut rest = Vec::new();
+    loop {
+        if let Ok(resolved) = fs::canonicalize(existing) {
+            return rest.iter().rev().fold(resolved, |path, part| path.join(part));
+        }
+        match (existing.parent(), existing.file_name()) {
+            (Some(parent), Some(name)) => {
+                rest.push(name.to_owned());
+                existing = parent;
+            }
+            _ => return absolute,
+        }
+    }
 }
 
 /// Tanpa awalan `\\?\` dari `canonicalize`, supaya bisa ditampilkan.

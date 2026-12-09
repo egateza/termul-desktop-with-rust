@@ -4,6 +4,12 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
 ## 2026-12-09
 
+- **Folder terlarang di panel PC juga dikenali untuk path yang belum ada** (ditemukan CI). Path file baru, misalnya
+  tujuan unduhan, tidak di-resolve kalau belum ada. Akibatnya path yang ditulis lewat nama pendek Windows (`RUNNER~1`)
+  atau symlink tidak dikenali sebagai bagian folder terlarang. Sekarang bagian path yang sudah ada di-resolve dulu, lalu
+  sisanya disambung. Test yang sudah ada gagal tanpa perbaikan ini kalau folder temp memakai nama pendek, seperti di CI.
+- **Test unduhan besar lolos di Linux.** `docker cp` membawa mode file lokal (hanya pemilik), sehingga user di container
+  tidak bisa membacanya. Test kini membuka izin baca file itu dulu.
 - **Gaya tab seperti versi Java** (permintaan user). Pengaturan > Tampilan mendapat pilihan "Gaya tab": Ikuti tema
   (bawaan, tampilan lama) atau salah satu dari 8 gaya versi Java (Kartu, Garis bawah, Garis atas, Kapsul, Indikator,
   Solid, Browser, Powerline), disimpan sebagai `tabStyle` di config. Bentuknya ditiru dari `TermTabbedPaneUI` di versi
