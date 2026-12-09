@@ -46,6 +46,8 @@ sha1 = "0.11"
 sha2 = "0.11"
 tauri = { version = "2", features = [] }
 tauri-build = { version = "2", features = [] }
+# Memasang update bertanda tangan (ADR 0015). TLS dan proxy milik OS, sama dengan ureq.
+tauri-plugin-updater = { version = "2.14", default-features = false, features = ["native-tls", "system-proxy"] }
 tempfile = "3"
 thiserror = "2"
 time = { version = "0.3", features = ["formatting"] }

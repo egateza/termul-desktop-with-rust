@@ -315,7 +315,11 @@ Diurutkan dari yang paling mungkin menghalangi pindah. Urutannya ditinjau ulang 
 - [ ] Terminal lokal: PowerShell, cmd, Git Bash, WSL
 - [ ] Port forwarding local, remote, dynamic
 - [ ] Split tab dan snippet
-- [ ] Update aplikasi bertanda tangan. Pemberitahuan versi baru sudah ada (ADR 0010); pemasangannya masih manual
+- [~] Update aplikasi bertanda tangan (ADR 0015). Tombol Perbarui di dialog update mengunduh installer dari rilis,
+  memeriksa tanda tangan yang terikat ke nomor versinya, lalu memasangnya dalam mode passive dan membuka TermUL lagi.
+  `release.ps1` menandatangani dan mengunggah `.sig` serta `latest.json`. Diuji 2026-12-09 dengan build uji dan server
+  lokal: 0.2.0 → 0.2.1 terpasang dan terbuka lagi sendiri; alamat di luar rilis, installer lama berlabel versi baru, dan
+  installer yang diubah ditolak. Tersisa: kunci asli dibuat user, lalu update sungguhan dari rilis berikutnya
 
 **Selesai kalau:** versi Java tidak dibuka selama 2 minggu. Setelah itu versi Java diarsipkan.
 

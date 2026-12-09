@@ -485,6 +485,8 @@ export function App() {
             <ReleaseDialog
               version={updates.version}
               newer={releaseDialog === "update" ? (updates.releases ?? []) : null}
+              tabs={tabs.length}
+              edits={edits.length}
               onError={report}
               onClose={() => setReleaseDialog(null)}
             />

@@ -24,7 +24,7 @@ multiple-versions = "allow"
 wildcards = "deny"
 allow-wildcard-paths = true
 # Hanya apps/desktop yang boleh memakai Tauri. Plugin Tauri resmi ditambahkan ke wrappers saat dipakai.
-deny = [{ crate = "tauri", wrappers = ["termul-desktop"] }]
+deny = [{ crate = "tauri", wrappers = ["termul-desktop", "tauri-plugin-updater"] }]
 
 [sources]
 unknown-registry = "deny"

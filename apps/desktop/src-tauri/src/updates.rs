@@ -1,22 +1,33 @@
-//! Memeriksa rilis baru di GitHub dan mencatat versi yang terakhir dibuka (ADR 0010).
+//! Memeriksa rilis baru di GitHub, mencatat versi yang terakhir dibuka (ADR 0010), dan memasang update bertanda tangan
+//! (ADR 0015).
 //!
-//! Tidak ada yang diunduh atau dipasang di sini: user hanya diarahkan ke halaman rilis. Alamatnya tetap di kode, jadi
-//! webview tidak bisa memakai command ini untuk membuka atau mengambil alamat lain.
+//! Alamatnya tetap di kode, jadi webview tidak bisa memakai command ini untuk membuka atau mengambil alamat lain. Webview
+//! hanya mengirim nomor versi, yang diperiksa sebagai semver.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use semver::Version;
 use serde::{Deserialize, Serialize};
+use tauri::ipc::Channel;
+use tauri::{AppHandle, Manager, State};
+use tauri_plugin_updater::{Error as UpdaterError, UpdaterExt};
 use termul_core::config::{ConfigError, ConfigStore};
 use termul_platform::browser;
 use tokio::task::spawn_blocking;
 use ureq::Agent;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
+use crate::edits::Edits;
+
 const RELEASES_API: &str =
     "https://api.github.com/repos/egateza/termul-desktop-with-rust/releases?per_page=50";
 const RELEASES_PAGE: &str = "https://github.com/egateza/termul-desktop-with-rust/releases";
+/// Aset rilis: `latest.json`, installer, dan tanda tangannya.
+const DOWNLOADS: &str = "https://github.com/egateza/termul-desktop-with-rust/releases/download";
 const TIMEOUT: Duration = Duration::from_secs(15);
+/// Mengunduh installer sekitar 5 MB, juga lewat koneksi lambat.
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const MAX_RESPONSE: u64 = 4 * 1024 * 1024;
 /// Catatan rilis yang ditampilkan kalau user tertinggal beberapa versi.
 const MAX_RELEASES: usize = 10;
@@ -120,8 +131,15 @@ fn fetch() -> Result<Vec<u8>, ureq::Error> {
         .root_certs(RootCerts::PlatformVerifier)
         .build();
     // GitHub mewajibkan User-Agent. Versi dan data user tidak ikut dikirim.
+    #[cfg(feature = "uji-update")]
+    let (url, https_only) = match std::env::var("TERMUL_UJI_UPDATE") {
+        Ok(base) => (format!("{base}/releases.json"), false),
+        Err(_) => (RELEASES_API.to_owned(), true),
+    };
+    #[cfg(not(feature = "uji-update"))]
+    let (url, https_only) = (RELEASES_API.to_owned(), true);
     let agent: Agent = Agent::config_builder()
-        .https_only(true)
+        .https_only(https_only)
         .max_redirects(3)
         .timeout_global(Some(TIMEOUT))
         .user_agent("TermUL")
@@ -129,7 +147,7 @@ fn fetch() -> Result<Vec<u8>, ureq::Error> {
         .build()
         .into();
     let mut response = agent
-        .get(RELEASES_API)
+        .get(&url)
         .header("Accept", "application/vnd.github+json")
         .call()?;
     response
@@ -179,6 +197,154 @@ fn release_page(version: &str) -> Result<String, String> {
 pub fn update_open_page(version: String) -> Result<(), String> {
     browser::open(&release_page(&version)?)
         .map_err(|error| format!("Browser tidak bisa dibuka: {error}"))
+}
+
+/// Lokasi aset rilis. Build uji (`--features uji-update`) boleh memakai server lokal lewat `TERMUL_UJI_UPDATE`, supaya
+/// alur update bisa dicoba tanpa menerbitkan rilis. Tanda tangannya tetap diperiksa.
+fn downloads() -> String {
+    #[cfg(feature = "uji-update")]
+    if let Ok(base) = std::env::var("TERMUL_UJI_UPDATE") {
+        return base;
+    }
+    DOWNLOADS.to_owned()
+}
+
+/// `latest.json` milik rilis `version`. Setiap rilis punya miliknya sendiri, karena rilis uji tidak pernah menjadi
+/// "latest" di GitHub.
+fn manifest_url(version: &Version) -> String {
+    format!("{}/v{version}/latest.json", downloads())
+}
+
+/// Installer hanya boleh diunduh dari aset rilis versi yang sama di repo ini. Tanda tangannya yang menentukan, tetapi
+/// dengan ini ukuran unduhannya juga tidak bisa dibuat sembarangan.
+fn is_release_asset(url: &str, version: &Version) -> bool {
+    url.strip_prefix(&format!("{}/v{version}/", downloads()))
+        .is_some_and(|name| !name.is_empty() && !name.contains(['/', '?', '#', '\\']))
+}
+
+/// Mencegah dua pemasangan berjalan bersamaan.
+#[derive(Default)]
+pub struct Installing(AtomicBool);
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum InstallEvent {
+    Downloading {
+        done: u64,
+        total: Option<u64>,
+    },
+    /// Tanda tangan valid. Installer akan berjalan dan TermUL ditutup.
+    Installing,
+}
+
+/// Penyebab teknisnya masuk log, user mendapat pesan yang bisa ditindaklanjuti.
+fn fail(error: UpdaterError) -> String {
+    log::warn!("Updater: {error}");
+    install_error(&error)
+}
+
+fn install_error(error: &UpdaterError) -> String {
+    match error {
+        UpdaterError::ReleaseNotFound => {
+            "Versi ini belum bisa dipasang dari aplikasi. Unduh installer-nya dari halaman rilis.".to_owned()
+        }
+        UpdaterError::Minisign(_)
+        | UpdaterError::Base64(_)
+        | UpdaterError::SignatureUtf8(_)
+        | UpdaterError::SignedVersionMismatch { .. }
+        | UpdaterError::MissingSignedVersion => {
+            "Tanda tangan update tidak valid, jadi update tidak dipasang. Laporkan ini, lalu unduh dari halaman rilis."
+                .to_owned()
+        }
+        UpdaterError::Reqwest(_) | UpdaterError::Network(_) => {
+            format!("Update tidak bisa diunduh: {error}")
+        }
+        error => format!("Update tidak bisa dipasang: {error}"),
+    }
+}
+
+/// Mengunduh update `version`, memeriksa tanda tangannya, lalu menjalankan installer-nya. TermUL ditutup dan dibuka lagi
+/// oleh installer. Versi yang tidak lebih baru dari yang berjalan ditolak.
+#[tauri::command]
+pub async fn update_install(
+    app: AppHandle,
+    installing: State<'_, Installing>,
+    version: String,
+    on_progress: Channel<InstallEvent>,
+) -> Result<(), String> {
+    let version = Version::parse(&version).map_err(|_| "Nomor versi tidak valid".to_owned())?;
+    if installing.0.swap(true, Ordering::SeqCst) {
+        return Err("Update sedang dipasang.".to_owned());
+    }
+    let result = install(&app, &version, &on_progress).await;
+    installing.0.store(false, Ordering::SeqCst);
+    if let Err(error) = &result {
+        log::warn!("Update {version} tidak terpasang: {error}");
+    }
+    result
+}
+
+async fn install(
+    app: &AppHandle,
+    version: &Version,
+    on_progress: &Channel<InstallEvent>,
+) -> Result<(), String> {
+    let url = manifest_url(version)
+        .parse()
+        .map_err(|_| "Alamat update tidak valid".to_owned())?;
+    let cleaner = app.clone();
+    let builder = app
+        .updater_builder()
+        .endpoints(vec![url])
+        .map_err(fail)?
+        .timeout(DOWNLOAD_TIMEOUT)
+        // Installer dijalankan lalu proses ditutup tanpa RunEvent::Exit.
+        .on_before_exit(move || cleaner.state::<Edits>().clean());
+    #[cfg(feature = "uji-update")]
+    let builder = match std::env::var("TERMUL_UJI_UPDATE_KEY") {
+        Ok(key) => builder.pubkey(key),
+        Err(_) => builder,
+    };
+    let update = builder
+        .build()
+        .map_err(fail)?
+        .check()
+        .await
+        .map_err(fail)?
+        .ok_or_else(|| format!("Versi {version} tidak lebih baru dari versi ini."))?;
+    if update.version != version.to_string() {
+        return Err(format!(
+            "Rilis {version} menawarkan versi {}. Update tidak dipasang.",
+            update.version
+        ));
+    }
+    if !is_release_asset(update.download_url.as_str(), version) {
+        return Err(
+            "Alamat unduhan update bukan dari rilis TermUL. Update tidak dipasang.".to_owned(),
+        );
+    }
+    log::info!("Mengunduh update {version}");
+    let mut done = 0u64;
+    let mut reported = 0u64;
+    let bytes = update
+        .download(
+            |chunk, total| {
+                done += chunk as u64;
+                // Cukup sekitar setiap 1%, atau 256 KB kalau ukurannya tidak diketahui.
+                let step = total.map_or(256 * 1024, |total| (total / 100).max(1));
+                if done - reported >= step || total == Some(done) {
+                    reported = done;
+                    let _ = on_progress.send(InstallEvent::Downloading { done, total });
+                }
+            },
+            || {},
+        )
+        .await
+        .map_err(fail)?;
+    log::info!("Update {version} terverifikasi, installer dijalankan");
+    let _ = on_progress.send(InstallEvent::Installing);
+    // Memeriksa tanda tangan lagi, menjalankan installer, lalu menutup proses ini. Kembali hanya kalau gagal.
+    update.install(bytes).map_err(fail)
 }
 
 #[cfg(test)]
@@ -263,6 +429,32 @@ mod tests {
 
         assert!(RunningVersion::record_as(&config, "0.1.1").unwrap().updated);
         assert_eq!(config.load().theme.as_deref(), Some("nord"));
+    }
+
+    #[test]
+    fn update_hanya_dari_rilis_versi_itu_di_repo_ini() {
+        let version = Version::new(0, 3, 0);
+        assert_eq!(
+            manifest_url(&version),
+            "https://github.com/egateza/termul-desktop-with-rust/releases/download/v0.3.0/latest.json"
+        );
+        let base = "https://github.com/egateza/termul-desktop-with-rust/releases/download";
+        assert!(is_release_asset(
+            &format!("{base}/v0.3.0/TermUL-Rust_0.3.0_x64-setup.exe"),
+            &version
+        ));
+        for bad in [
+            format!("{base}/v0.2.0/TermUL-Rust_0.2.0_x64-setup.exe"),
+            format!("{base}/v0.3.0/"),
+            format!("{base}/v0.3.0/../v0.2.0/a.exe"),
+            format!("{base}/v0.3.0/a.exe?x=1"),
+            format!("{base}/v0.3.0.1/a.exe"),
+            "https://contoh.test/v0.3.0/a.exe".to_owned(),
+            "http://github.com/egateza/termul-desktop-with-rust/releases/download/v0.3.0/a.exe"
+                .to_owned(),
+        ] {
+            assert!(!is_release_asset(&bad, &version), "{bad}");
+        }
     }
 
     /// Butuh internet: `cargo test -p termul-desktop github -- --ignored`.

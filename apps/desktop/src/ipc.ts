@@ -34,6 +34,16 @@ export function openReleasePage(version: string): Promise<void> {
   return invoke("update_open_page", { version });
 }
 
+export type InstallEvent = { kind: "downloading"; done: number; total: number | null } | { kind: "installing" };
+
+/**
+ * Mengunduh dan memasang update `version` setelah tanda tangannya diperiksa Rust. Kalau berhasil, TermUL ditutup dan
+ * dibuka lagi oleh installer, jadi Promise-nya hanya selesai kalau gagal.
+ */
+export function installUpdate(version: string, onProgress: (event: InstallEvent) => void): Promise<void> {
+  return invoke("update_install", { version, onProgress: new Channel<InstallEvent>(onProgress) });
+}
+
 export type MaxButtonLook = "normal" | "hover" | "pressed";
 export type WindowUiEvent =
   | { kind: "maximized"; value: boolean }

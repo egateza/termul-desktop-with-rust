@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { closeOnEscape } from "./dialogs";
+import { formatSize, printable } from "./files";
 import { useMessages } from "./i18n";
 import { Icon } from "./icons";
-import { openReleasePage, type Release } from "./ipc";
+import { type InstallEvent, installUpdate, openReleasePage, type Release } from "./ipc";
 import { type Block, BUNDLED_NOTES, parseNotes, type Span } from "./releaseNotes";
 
 /** Versi yang tampil di "Yang baru". */
@@ -51,12 +52,18 @@ interface Props {
   version: string;
   /** Rilis yang lebih baru untuk ditawarkan. `null` = "Yang baru", dari catatan yang ikut dibundel. */
   newer: Release[] | null;
+  /** Tab yang terbuka dan file yang sedang diedit, yang ikut tertutup saat update dipasang. */
+  tabs: number;
+  edits: number;
   onError: (reason: unknown) => void;
   onClose: () => void;
 }
 
-/** Catatan rilis, untuk update yang tersedia atau versi yang sudah dipakai. Memasang update tetap dilakukan user. */
-export function ReleaseDialog({ version, newer, onError, onClose }: Props) {
+/**
+ * Catatan rilis, untuk update yang tersedia atau versi yang sudah dipakai. Update baru dipasang setelah user menekan
+ * Perbarui; tanda tangannya diperiksa Rust.
+ */
+export function ReleaseDialog({ version, newer, tabs, edits, onError, onClose }: Props) {
   const t = useMessages();
   const dialog = useRef<HTMLDialogElement>(null);
   const close = () => dialog.current?.close();
@@ -69,6 +76,9 @@ export function ReleaseDialog({ version, newer, onError, onClose }: Props) {
   const date = release?.date ? new Date(release.date) : null;
   const notes = useRef<HTMLDivElement>(null);
   const format = new Intl.DateTimeFormat(t.locale, { dateStyle: "long" });
+  const [installing, setInstalling] = useState<InstallEvent | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const busy = installing !== null;
 
   useEffect(() => {
     dialog.current?.showModal();
@@ -80,6 +90,26 @@ export function ReleaseDialog({ version, newer, onError, onClose }: Props) {
     // Dengan kurung: scrollTo bisa mengembalikan Promise, yang akan dipanggil React sebagai cleanup.
     notes.current?.scrollTo(0, 0);
   }, [selected]);
+
+  const install = () => {
+    if (!newest) {
+      return;
+    }
+    setProblem(null);
+    setInstalling({ kind: "downloading", done: 0, total: null });
+    // Kalau berhasil, TermUL ditutup oleh installer; Promise ini hanya selesai kalau gagal.
+    installUpdate(newest.version, setInstalling).catch((reason: unknown) => {
+      setInstalling(null);
+      setProblem(printable(String(reason)));
+    });
+  };
+
+  const progressText = (event: InstallEvent) =>
+    event.kind === "installing"
+      ? t.updates.installing
+      : event.total === null
+        ? t.updates.downloading(formatSize(event.done, t.locale))
+        : t.updates.downloadingOf(formatSize(event.done, t.locale), formatSize(event.total, t.locale));
 
   const openPage = () => {
     // Yang ditawarkan untuk dipasang selalu yang terbaru, walaupun user sedang membaca catatan versi lain.
@@ -93,7 +123,7 @@ export function ReleaseDialog({ version, newer, onError, onClose }: Props) {
       ref={dialog}
       className="modal releases"
       aria-labelledby="releases-title"
-      {...closeOnEscape(close)}
+      {...closeOnEscape(() => !busy && close())}
       onClose={onClose}
     >
       <h1 id="releases-title">{newest ? t.updates.title(newest.version) : t.updates.whatsNew}</h1>
@@ -130,14 +160,33 @@ export function ReleaseDialog({ version, newer, onError, onClose }: Props) {
           {blocks.length === 0 && <p className="muted">{t.updates.noNotes}</p>}
         </div>
       </div>
+      {newest && (tabs > 0 || edits > 0) && !busy && <p className="muted">{t.updates.closesTabs(tabs, edits)}</p>}
+      {installing && (
+        <div className="update-progress" role="status">
+          <span>{progressText(installing)}</span>
+          {/* Selalu dengan nilai: tanpa nilai, browser menjalankan animasi terus-menerus. */}
+          <progress
+            aria-label={progressText(installing)}
+            max={installing.kind === "downloading" ? Math.max(installing.total ?? 0, installing.done, 1) : 1}
+            value={installing.kind === "downloading" ? installing.done : 1}
+          />
+        </div>
+      )}
+      {problem && <p role="alert">{problem}</p>}
       <div className="form-actions">
-        <button type="button" className="button cancel" onClick={close}>
+        <button type="button" className="button cancel" disabled={busy} onClick={close}>
           {newest ? t.updates.later : t.common.close}
         </button>
-        <button type="button" className={newest ? "button primary" : "button"} onClick={openPage}>
+        <button type="button" className="button" disabled={busy} onClick={openPage}>
           <Icon name="open-external" />
           {t.updates.openPage}
         </button>
+        {newest && (
+          <button type="button" className="button primary" disabled={busy} onClick={install}>
+            <Icon name="download" />
+            {t.updates.install}
+          </button>
+        )}
       </div>
     </dialog>
   );

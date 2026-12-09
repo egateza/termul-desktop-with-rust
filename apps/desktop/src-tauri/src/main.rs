@@ -52,6 +52,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ));
 
     tauri::Builder::default()
+        // Hanya dipakai dari Rust lewat update_install; webview tidak diberi izin plugin ini.
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updates::Installing::default())
         .manage(app_log)
         .manage(updates::RunningVersion::record(&config))
         .manage(edits::Edits::new(&paths, Arc::clone(&config)))
@@ -98,6 +101,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             logging::log_state,
             logging::log_open_folder,
             updates::update_check,
+            updates::update_install,
             updates::update_open_page,
             window::window_ready,
             window::window_action,

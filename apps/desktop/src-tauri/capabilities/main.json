@@ -13,6 +13,7 @@
     "allow-log-open-folder",
     "allow-update-check",
     "allow-update-open-page",
+    "allow-update-install",
     "allow-window-ready",
     "allow-window-action",
     "allow-window-max-button-bounds",

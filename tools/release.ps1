@@ -7,6 +7,9 @@
   Versi dibaca dari [workspace.package] di Cargo.toml, dan catatan rilis dari docs/release-notes/v<versi>.md.
   Rilis hanya dibuat dari commit di main yang bersih, sudah di-push, dan lolos CI.
 
+  Installer ditandatangani dengan kunci update (ADR 0015). Lokasinya dari TERMUL_UPDATE_KEY, bawaannya
+  ~/.tauri/termul-rust.key. Password-nya dari TAURI_SIGNING_PRIVATE_KEY_PASSWORD, atau ditanyakan.
+
 .EXAMPLE
   pwsh tools/release.ps1 -DryRun        # build dan periksa saja; boleh dari kode yang belum di-commit
   pwsh tools/release.ps1 -Prerelease    # rilis uji, tidak ditandai Latest
@@ -86,6 +89,32 @@ function Assert-NoLocalPaths([string]$Path) {
     }
 }
 
+# Tanda tangan update: installer ditandatangani untuk versi ini, supaya tanda tangannya tidak bisa dipakai untuk
+# menawarkan installer lama sebagai versi lain (requireSignedVersion).
+function New-UpdateSignature([string]$Installer, [string]$Version, [string]$Key) {
+    $saved = $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+    try {
+        if (-not $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD) {
+            $secure = Read-Host 'Password kunci update' -AsSecureString
+            $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = [Net.NetworkCredential]::new('', $secure).Password
+        }
+        Push-Location $desktop
+        # Password lewat env, bukan argumen, supaya tidak terlihat di daftar proses.
+        npx tauri signer sign --private-key-path $Key --app-version $Version $Installer | Out-Null
+        $failed = $LASTEXITCODE -ne 0
+        Pop-Location
+        if ($failed) { Stop-Release 'Installer gagal ditandatangani. Periksa kunci dan password-nya' }
+    } finally {
+        $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = $saved
+    }
+    $signature = (Get-Content "$Installer.sig" -Raw).Trim()
+    $text = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($signature))
+    if ($text -notmatch "trusted comment:[^\n]*\tversion:$([regex]::Escape($Version))(\s|$)") {
+        Stop-Release 'Tanda tangan tidak memuat nomor versi. Perbarui @tauri-apps/cli'
+    }
+    $signature
+}
+
 foreach ($tool in 'git', 'cargo', 'npm', 'gh') {
     if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { Stop-Release "$tool belum terpasang atau tidak ada di PATH" }
 }
@@ -97,6 +126,20 @@ $notes = Join-Path $root "docs/release-notes/$tag.md"
 $commit = git rev-parse HEAD
 
 if (-not (Test-Path $notes)) { Stop-Release "Catatan rilis belum ada: docs/release-notes/$tag.md" }
+
+# Kunci publik di aplikasi harus pasangan kunci yang menandatangani, kalau tidak update ditolak semua pemakai.
+$updateKey = $env:TERMUL_UPDATE_KEY ? $env:TERMUL_UPDATE_KEY : (Join-Path $HOME '.tauri/termul-rust.key')
+$pubkey = (Get-Content (Join-Path $desktop 'src-tauri/tauri.conf.json') -Raw | ConvertFrom-Json).plugins.updater.pubkey
+$signing = Test-Path $updateKey
+if ($signing) {
+    if ((Get-Content "$updateKey.pub" -Raw).Trim() -ne $pubkey) {
+        Stop-Release "pubkey di tauri.conf.json bukan pasangan $updateKey"
+    }
+} elseif ($DryRun) {
+    Write-Host "Kunci update tidak ada di $updateKey; installer tidak ditandatangani" -ForegroundColor Yellow
+} else {
+    Stop-Release "Kunci update tidak ada di $updateKey. Lihat docs/RELEASE.md"
+}
 if (-not $DryRun) {
     if (git status --porcelain) { Stop-Release 'Ada perubahan yang belum di-commit' }
     git fetch --quiet --tags origin
@@ -143,6 +186,21 @@ Assert-NoLocalPaths $licenses
 $installer = Join-Path $buildDir "release/bundle/nsis/TermUL-Rust_${version}_x64-setup.exe"
 if (-not (Test-Path $installer)) { Stop-Release "Installer tidak terbentuk: $installer" }
 Copy-Item $installer $out
+
+if ($signing) {
+    $copy = Join-Path $out (Split-Path $installer -Leaf)
+    $signature = New-UpdateSignature $copy $version $updateKey
+    # Dibaca update_install di aplikasi; alamatnya harus aset rilis versi ini (updates.rs).
+    $base = "https://github.com/egateza/termul-desktop-with-rust/releases/download/$tag"
+    $manifest = [ordered]@{
+        version   = $version
+        pub_date  = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+        platforms = [ordered]@{
+            'windows-x86_64' = [ordered]@{ signature = $signature; url = "$base/$(Split-Path $installer -Leaf)" }
+        }
+    }
+    $manifest | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $out 'latest.json') -Encoding utf8NoBOM
+}
 
 $sums = Get-ChildItem $out -File | Sort-Object Name | ForEach-Object {
     "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)"

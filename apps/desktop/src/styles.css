@@ -1638,6 +1638,16 @@ li:hover .host-edit,
   margin: 0 0 14px;
 }
 
+.release-body + p,
+.update-progress {
+  margin: 12px 0 0;
+}
+
+.update-progress {
+  display: grid;
+  gap: 6px;
+}
+
 .release-body {
   display: flex;
   height: min(440px, 55vh);
@@ -2850,8 +2860,12 @@ main[data-terminal][data-image] {
 }
 
 .transfers progress {
-  appearance: none;
   grid-column: 1 / -1;
+}
+
+/* Semua progress bar: garis tipis beraksen. */
+progress {
+  appearance: none;
   width: 100%;
   height: 4px;
   overflow: hidden;
@@ -2859,11 +2873,11 @@ main[data-terminal][data-image] {
   border-radius: 2px;
 }
 
-.transfers progress::-webkit-progress-bar {
+progress::-webkit-progress-bar {
   background: var(--hover);
 }
 
-.transfers progress::-webkit-progress-value {
+progress::-webkit-progress-value {
   background: var(--accent);
 }
 

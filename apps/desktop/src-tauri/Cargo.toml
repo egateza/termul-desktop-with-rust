@@ -14,6 +14,7 @@ semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tauri.workspace = true
+tauri-plugin-updater.workspace = true
 tempfile.workspace = true
 termul-core.workspace = true
 termul-platform.workspace = true
@@ -26,6 +27,10 @@ tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 tokio-util.workspace = true
 ureq.workspace = true
 uuid = { workspace = true, features = ["v4"] }
+
+[features]
+# Build uji alur update: aset rilis dan kunci publik boleh diganti lewat env (updates.rs). Tidak dipakai rilis.
+uji-update = []
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt-multi-thread"] }

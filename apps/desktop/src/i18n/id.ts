@@ -251,7 +251,18 @@ export const id = {
     updated: (version: string) => `TermUL sudah diperbarui ke versi ${version}.`,
     title: (version: string) => `Update ${version} tersedia`,
     running: (version: string) =>
-      `Anda memakai versi ${version}. Unduh installer dari halaman rilis, tutup TermUL, lalu jalankan installer-nya.`,
+      `Anda memakai versi ${version}. Perbarui untuk mengunduh dan memasangnya dari sini; TermUL dibuka lagi setelahnya.`,
+    install: "Perbarui",
+    closesTabs: (tabs: number, edits: number) =>
+      [
+        tabs > 0 && `${tabs} tab akan ditutup dan sambungannya terputus.`,
+        edits > 0 && `${edits} file yang sedang diedit tidak lagi diunggah otomatis; simpan dulu perubahannya.`,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    downloading: (done: string) => `Mengunduh… ${done}`,
+    downloadingOf: (done: string, total: string) => `Mengunduh… ${done} dari ${total}`,
+    installing: "Tanda tangan valid. Memasang update; TermUL akan dibuka lagi.",
     heading: (version: string) => `Versi ${version}`,
     versions: "Versi",
     inUse: "dipakai",

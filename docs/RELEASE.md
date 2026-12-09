@@ -7,6 +7,25 @@ Rilis dibuat dari PC Windows dengan `tools/release.ps1`, lalu diunggah ke
 
 PowerShell 7 (`pwsh`), Rust, Node 24, dan GitHub CLI yang sudah login (`gh auth status`).
 
+Juga kunci update (ADR 0015), di `~/.tauri/termul-rust.key` atau di path yang ditunjuk `TERMUL_UPDATE_KEY`.
+
+## Kunci update
+
+Installer ditandatangani supaya aplikasi bisa memasang update sendiri. Kunci dibuat sekali, di `apps/desktop`:
+
+```powershell
+npx tauri signer generate -w "$HOME\.tauri\termul-rust.key"
+```
+
+Perintah ini menanyakan password, lalu membuat `termul-rust.key` (privat) dan `termul-rust.key.pub` (publik). Isi file
+`.pub` disalin ke `plugins.updater.pubkey` di `apps/desktop/src-tauri/tauri.conf.json`, lalu di-commit.
+
+- Kunci privat dan password-nya tidak pernah masuk repo, CI, atau chat. Simpan cadangannya di password manager.
+- Kalau kunci atau password-nya hilang, update dari aplikasi berhenti bekerja. Pemakai harus memasang versi berikutnya
+  secara manual, dengan kunci baru di dalamnya. Kunci yang bocor diganti dengan cara yang sama.
+- `release.ps1` menanyakan password-nya, kecuali `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` sudah diisi. Skrip juga menolak
+  menandatangani kalau kunci publik di `tauri.conf.json` bukan pasangannya.
+
 ## Langkah
 
 1. Naikkan `version` di `[workspace.package]` dalam `Cargo.toml`, lalu jalankan `cargo check` supaya `Cargo.lock` ikut
@@ -48,8 +67,21 @@ Rilis dibatalkan kalau:
 | `THIRD-PARTY-LICENSES.txt` | Lisensi semua komponen di dalam aplikasi; juga ikut terpasang |
 | `SHA256SUMS.txt` | Hash kedua file di atas |
 
-Installer belum bertanda tangan dan belum ada update otomatis (Fase 3 di [PLAN.md](PLAN.md)). `SHA256SUMS.txt` hanya
-membuktikan unduhannya utuh, bukan siapa pembuatnya.
+Untuk update dari aplikasi juga ada:
+
+| File | Isi |
+|---|---|
+| `TermUL-Rust_<versi>_x64-setup.exe.sig` | Tanda tangan installer, terikat ke nomor versinya |
+| `latest.json` | Versi, tanda tangan, dan alamat installer; dibaca aplikasi saat user menekan Perbarui |
+
+Installer belum bertanda tangan Authenticode, jadi SmartScreen tetap bisa memperingatkan saat pemasangan manual.
+`SHA256SUMS.txt` hanya membuktikan unduhannya utuh, bukan siapa pembuatnya; update dari aplikasi memeriksa `.sig`.
+
+## Menguji update tanpa menerbitkan
+
+Build uji `--features uji-update` membaca daftar rilis, `latest.json`, dan installer dari server lokal yang ditunjuk
+`TERMUL_UJI_UPDATE` (misalnya `http://127.0.0.1:8765`), dan boleh memakai kunci publik uji lewat `--config`. Pakai
+`productName` dan `identifier` lain supaya tidak menimpa TermUL yang terpasang. Tanda tangan tetap diperiksa.
 
 ## Menarik rilis yang bermasalah
 

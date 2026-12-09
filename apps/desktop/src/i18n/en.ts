@@ -230,7 +230,18 @@ export const en: Messages = {
     updated: (version) => `TermUL has been updated to version ${version}.`,
     title: (version) => `Update ${version} is available`,
     running: (version) =>
-      `You are using version ${version}. Download the installer from the release page, close TermUL, then run it.`,
+      `You are using version ${version}. Update downloads and installs it from here; TermUL opens again afterwards.`,
+    install: "Update",
+    closesTabs: (tabs, edits) =>
+      [
+        tabs > 0 && `${tabs} tab(s) will close and their connections end.`,
+        edits > 0 && `${edits} file(s) being edited will no longer be uploaded; save your changes first.`,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    downloading: (done) => `Downloading… ${done}`,
+    downloadingOf: (done, total) => `Downloading… ${done} of ${total}`,
+    installing: "Signature is valid. Installing the update; TermUL will open again.",
     heading: (version) => `Version ${version}`,
     versions: "Versions",
     inUse: "in use",

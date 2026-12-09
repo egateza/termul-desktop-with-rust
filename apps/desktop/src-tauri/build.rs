@@ -11,6 +11,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "log_open_folder",
         "update_check",
         "update_open_page",
+        "update_install",
         "window_ready",
         "window_action",
         "window_max_button_bounds",
