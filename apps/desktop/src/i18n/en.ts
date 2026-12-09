@@ -369,6 +369,9 @@ export const en: Messages = {
 
   terminal: {
     connecting: (host) => `Connecting to ${host}…`,
+    exitTitle: "Leave the session",
+    exitBody: (host) => `You are about to leave the session to ${host}. Continue?`,
+    exitAccept: "Leave",
     reconnect: "Reconnect (Enter)",
     search: "Search the terminal",
     notFound: "Not found",

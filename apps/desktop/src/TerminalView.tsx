@@ -4,6 +4,8 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { type ITheme, Terminal } from "@xterm/xterm";
 import { useEffect, useRef, useState } from "react";
 import { ringBell } from "./bell";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { isEmptyPrompt, isExitCommand } from "./exitGuard";
 import { useMessages } from "./i18n";
 import { Icon } from "./icons";
 import { clipboardText, type SessionNotice, type Settings, type TabState, type TerminalSession } from "./ipc";
@@ -60,6 +62,8 @@ export function TerminalView(props: Props) {
   const [searching, setSearching] = useState(false);
   const [snippets, setSnippets] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
+  /** Tombol yang menunggu konfirmasi keluar dari sesi. */
+  const [exitAsk, setExitAsk] = useState<"enter" | "ctrlD" | null>(null);
   const [state, setState] = useState<TabState["kind"] | "connecting">("connecting");
 
   // Dibaca saat menempel: host bisa diubah menjadi sensitif selagi tab terbuka.
@@ -130,6 +134,7 @@ export function TerminalView(props: Props) {
     fit.fit();
 
     let ended = false;
+    let live = false;
     let disposed = false;
     const input = term.onData((data) => {
       if (!ended) {
@@ -146,6 +151,18 @@ export function TerminalView(props: Props) {
       // tanpa ini xterm.js mengirimnya ke server dan membatalkan event-nya.
       if (combo === "Ctrl+Shift+V" || combo === CLOSE_WINDOW || tabNumberOf(combo) !== null) {
         return false;
+      }
+      // Seperti versi Java: `exit` atau `logout` lalu Enter, dan Ctrl+D di prompt kosong, ditanyakan dulu.
+      const exitKey = combo === "Enter" || combo === "NumpadEnter" ? "enter" : combo === "Ctrl+D" ? "ctrlD" : null;
+      if (exitKey && live && event.type === "keydown" && term.buffer.active.type === "normal") {
+        const buffer = term.buffer.active;
+        const line = buffer.getLine(buffer.baseY + buffer.cursorY)?.translateToString(true);
+        if (exitKey === "enter" ? isExitCommand(line) : isEmptyPrompt(line)) {
+          // Juga mencegah keypress, yang membuat xterm.js tetap mengirim Enter.
+          event.preventDefault();
+          setExitAsk(exitKey);
+          return false;
+        }
       }
       const action = combo === "Ctrl+Insert" ? "copy" : actionFor(shortcuts.current, combo);
       if (!action) {
@@ -189,6 +206,7 @@ export function TerminalView(props: Props) {
     let generation = 0;
     const onState = (next: TabState) => {
       ended = next.kind === "ended";
+      live = next.kind === "connected";
       if (disposed) {
         return;
       }
@@ -201,6 +219,7 @@ export function TerminalView(props: Props) {
     const connect = () => {
       const mine = ++generation;
       ended = false;
+      live = false;
       setState("connecting");
       onConnected(session, false);
       onEnded(session, null);
@@ -370,6 +389,22 @@ export function TerminalView(props: Props) {
             setPending(null);
             if (accepted) {
               terminal.current?.paste(pending);
+            }
+            terminal.current?.focus();
+          }}
+        />
+      )}
+      {exitAsk !== null && (
+        <ConfirmDialog
+          title={t.terminal.exitTitle}
+          body={t.terminal.exitBody(hostName)}
+          accept={t.terminal.exitAccept}
+          onAnswer={(accepted) => {
+            setExitAsk(null);
+            // Batal setelah `exit`: Ctrl+U mengosongkan baris perintah, seperti versi Java.
+            const data = accepted ? (exitAsk === "enter" ? "\r" : "\x04") : exitAsk === "enter" ? "\x15" : "";
+            if (data) {
+              session.input(data).catch(onError);
             }
             terminal.current?.focus();
           }}

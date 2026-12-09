@@ -327,7 +327,10 @@ perilaku bawaan, tanpa pengaturan atau tampilan baru.
   sensitif yang sama dengan Ctrl+Shift+V. Clipboard dibaca Rust (`clipboard_text`, Win32 di `termul-platform`), karena
   `navigator.clipboard.readText()` membuat WebView2 menanyakan izin setiap kali. Diuji 2026-12-09 lewat aplikasi ke
   container OpenSSH: salin, tempel lalu Enter membuat file di server, Shift+klik kanan tidak menempel, tanpa jendela izin
-- [ ] Konfirmasi `exit` dan Ctrl+D di prompt kosong
+- [x] Konfirmasi `exit`/`logout` lalu Enter, dan Ctrl+D di prompt kosong, dengan heuristik `ExitGuard` versi Java beserta
+  test-nya (prompt psql, mysql, redis, dan python tidak dianggap shell). Batal setelah `exit` mengosongkan baris dengan
+  Ctrl+U. Hanya saat tersambung dan di layar normal (bukan vim/less). Diuji 2026-12-09 lewat aplikasi ke container
+  OpenSSH: `echo exit` tidak ditanyakan, Batal membiarkan sesi tetap berjalan dengan baris bersih, Keluar mengakhiri sesi
 - [ ] Sambung ulang otomatis saat koneksi putus, dengan hitung mundur di terminal
 
 Fitur Fase 3 lainnya:

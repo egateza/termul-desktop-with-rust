@@ -386,6 +386,9 @@ export const id = {
 
   terminal: {
     connecting: (host: string) => `Menyambung ke ${host}…`,
+    exitTitle: "Keluar dari sesi",
+    exitBody: (host: string) => `Anda akan keluar dari sesi ke ${host}. Lanjutkan?`,
+    exitAccept: "Keluar",
     reconnect: "Sambung lagi (Enter)",
     search: "Cari di terminal",
     notFound: "Tidak ada",
