@@ -7,7 +7,9 @@ mod keepalive;
 mod known_hosts;
 mod login_test;
 
-pub use connection::{Connection, ShellEvent, ShellInput, ShellOutput, connect};
+pub use connection::{
+    Connection, ExecOutput, MAX_EXEC_OUTPUT, ShellEvent, ShellInput, ShellOutput, connect,
+};
 pub use known_hosts::{KnownHost, KnownHosts, KnownHostsError, KnownHostsImport};
 pub use login_test::{LoginTest, Outcome, Reached, test_login};
 
@@ -109,4 +111,8 @@ pub enum SshError {
     SftpRefused,
     #[error("Koneksi terputus")]
     Disconnected,
+    #[error("Server menolak menjalankan perintah")]
+    ExecRefused,
+    #[error("Perintah di server tidak selesai tepat waktu")]
+    ExecTimedOut,
 }

@@ -307,6 +307,45 @@ impl Connection {
         }
     }
 
+    /// Menjalankan `command` tanpa PTY dan menunggu selesai, paling lama `limit`. `stdin` dikirim lalu ditutup; salinan
+    /// yang dipegang `russh` di-zero begitu terkirim. Output yang melebihi [`MAX_EXEC_OUTPUT`] tetap dibaca tetapi dibuang,
+    /// supaya koneksi tidak macet.
+    pub async fn exec(
+        &self,
+        command: &str,
+        stdin: Option<Secret>,
+        limit: Duration,
+    ) -> Result<ExecOutput, SshError> {
+        let running = async {
+            let channel = self.handle.channel_open_session().await?;
+            channel.exec(true, command).await?;
+            let (mut output, input) = channel.split();
+            if let Some(secret) = stdin {
+                input
+                    .data_bytes(Bytes::from_owner(SecretBytes(secret)))
+                    .await?;
+            }
+            input.eof().await?;
+            let mut result = ExecOutput::default();
+            while let Some(message) = output.wait().await {
+                match message {
+                    ChannelMsg::Data { data } => keep(&mut result.stdout, &data),
+                    ChannelMsg::ExtendedData { data, .. } => keep(&mut result.stderr, &data),
+                    ChannelMsg::ExitStatus { exit_status } => result.status = Some(exit_status),
+                    ChannelMsg::Failure => return Err(SshError::ExecRefused),
+                    ChannelMsg::Close => break,
+                    _ => {}
+                }
+            }
+            Ok(result)
+        };
+        match timeout(limit, running).await {
+            Ok(Err(SshError::ShellRefused)) => Err(SshError::ExecRefused),
+            Ok(result) => result,
+            Err(_) => Err(SshError::ExecTimedOut),
+        }
+    }
+
     /// Pamit ke server sebelum memutus. Kalau server tidak merespons, koneksi tetap putus saat di-drop.
     pub async fn close(&self) {
         let mut next = Some(self);
@@ -327,6 +366,23 @@ impl From<russh::Error> for SshError {
             _ => Self::Disconnected,
         }
     }
+}
+
+/// Batas stdout dan stderr yang disimpan dari [`Connection::exec`].
+pub const MAX_EXEC_OUTPUT: usize = 64 * 1024;
+
+/// Hasil [`Connection::exec`]. Isinya dari server, jadi tidak tepercaya.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct ExecOutput {
+    /// `None` kalau server tidak mengirim exit code, misalnya karena perintahnya dihentikan signal.
+    pub status: Option<u32>,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+}
+
+fn keep(buffer: &mut Vec<u8>, data: &[u8]) {
+    let room = MAX_EXEC_OUTPUT.saturating_sub(buffer.len());
+    buffer.extend_from_slice(&data[..data.len().min(room)]);
 }
 
 #[derive(Debug, PartialEq, Eq)]

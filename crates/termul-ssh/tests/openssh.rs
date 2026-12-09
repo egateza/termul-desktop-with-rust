@@ -15,8 +15,8 @@ use tempfile::TempDir;
 use termul_core::Secret;
 use termul_ssh::host_key::{HostKeyInfo, HostKeyRejection};
 use termul_ssh::{
-    Answer, AuthMethod, Connection, KnownHosts, LoginTest, Outcome, Prompter, PtySize, ShellEvent,
-    SshError, Target, connect, test_login,
+    Answer, AuthMethod, Connection, KnownHosts, LoginTest, MAX_EXEC_OUTPUT, Outcome, Prompter,
+    PtySize, ShellEvent, SshError, Target, connect, test_login,
 };
 use tokio::time::{Instant, timeout};
 use uuid::Uuid;
@@ -602,4 +602,51 @@ async fn tes_login_lewat_jump_host_menutup_keduanya() {
     let addresses: Vec<_> = result.reached.iter().map(|hop| &hop.address).collect();
     let jump = target.jump.as_ref().unwrap().address();
     assert_eq!(addresses, [&jump, &target.address()]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn exec_mengirim_stdin_dan_membatasi_output() {
+    let server = Server::start().await;
+    let target = server.target(BY_PASSWORD, AuthMethod::Password);
+    let connection = server
+        .connect(&target, &User::answering(&[PASSWORD]))
+        .await
+        .unwrap();
+    let limit = Duration::from_secs(20);
+
+    let secret = Secret::new(b"rahasia\n".to_vec());
+    let output = connection
+        .exec("cat; echo galat >&2; exit 3", Some(secret), limit)
+        .await
+        .unwrap();
+    assert_eq!(output.stdout, b"rahasia\n");
+    assert_eq!(output.stderr, b"galat\n");
+    assert_eq!(output.status, Some(3));
+
+    let big = connection
+        .exec("head -c 300000 /dev/zero; echo ok >&2", None, limit)
+        .await
+        .unwrap();
+    assert_eq!(big.stdout.len(), MAX_EXEC_OUTPUT);
+    assert_eq!((big.stderr.as_slice(), big.status), (&b"ok\n"[..], Some(0)));
+
+    // Password sudo hanya lewat stdin; dengan -k sudo tidak memakai cache.
+    let sudo = Secret::new(format!("{PASSWORD}\n").into_bytes());
+    let root = connection
+        .exec("sudo -S -k -p '' id -u", Some(sudo), limit)
+        .await
+        .unwrap();
+    assert_eq!(
+        (root.stdout.as_slice(), root.status),
+        (&b"0\n"[..], Some(0))
+    );
+
+    let slow = connection
+        .exec("sleep 10", None, Duration::from_secs(1))
+        .await;
+    assert!(matches!(slow, Err(SshError::ExecTimedOut)));
+    // Koneksinya tetap bisa dipakai.
+    let after = connection.exec("echo masih", None, limit).await.unwrap();
+    assert_eq!(after.stdout, b"masih\n");
 }
