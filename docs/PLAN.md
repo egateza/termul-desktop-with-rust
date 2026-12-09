@@ -343,7 +343,13 @@ Fitur Fase 3 lainnya:
 - [~] Edit file root: backup, hook validasi, rollback. Lewat sudo seperti versi Java (ADR 0013). Diuji otomatis dan lewat
   aplikasi ke container OpenSSH; menunggu dicoba user di server sungguhan
 - [ ] Auto-sudo dengan semua guard di `SECURITY.md`, termasuk test spoofing
-- [ ] Kunci profil sensitif saat kembali ke tab
+- [~] Kunci profil sensitif saat kembali ke tab, seperti `SensitiveLock` versi Java: terminal host sensitif yang dipakai
+  lagi setelah user pindah ke tab lain atau aplikasi lain minimal 1,5 detik terkunci sampai Enter (Enter-nya tidak
+  dikirim). Selama terkunci semua input ditelan kecuali shortcut aplikasi, Ctrl+Tab, Ctrl+1–9, dan Alt+F4. Sidebar,
+  dialog di halaman, dan dialog native aplikasi ini (password, pilih file) tidak mengunci; untuk yang terakhir Rust
+  menghitung dialog yang sedang tampil (`native_dialog_open`). Diuji 2026-12-09 lewat aplikasi ke container OpenSSH:
+  ketikan saat terkunci tidak sampai ke server, pindah tab 0,3 detik dan klik sidebar tidak mengunci, blur window
+  mengunci, Ctrl+Tab tetap jalan. Menunggu user mencoba pindah aplikasi sungguhan (Alt+Tab) dan dialog password
 - [ ] Terminal lokal: PowerShell, cmd, Git Bash, WSL
 - [ ] Port forwarding local, remote, dynamic
 - [ ] Split tab
@@ -430,7 +436,7 @@ sungguhan. MVP meniru perilaku itu supaya profil lama tetap jalan.
 ## Langkah berikutnya
 
 Pekerjaan kode (disepakati user 2026-12-09): lima task paritas versi Java di Fase 3 sesuai urutannya, lalu kunci profil
-sensitif, terminal lokal, port forwarding, split tab, dan terakhir auto-sudo.
+sensitif (selesai), terminal lokal, port forwarding, split tab, dan terakhir auto-sudo.
 
 Uji oleh user:
 

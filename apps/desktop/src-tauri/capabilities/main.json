@@ -23,6 +23,7 @@
     "allow-window-backdrop",
     "allow-window-color-scheme",
     "allow-dialog-colors",
+    "allow-native-dialog-open",
     "allow-theme-state",
     "allow-theme-select",
     "allow-theme-duplicate",

@@ -1,6 +1,7 @@
 //! Pertanyaan selama menyambung, lewat dialog native. Secret dari sini langsung ke `termul-ssh`, tanpa webview.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, PoisonError, RwLock};
 
 use serde::Deserialize;
@@ -23,6 +24,25 @@ pub struct NativePrompter {
     palette: Arc<RwLock<Palette>>,
     /// Satu dialog pada satu waktu, supaya user tidak mengisi password untuk server yang salah.
     turn: Arc<Mutex<()>>,
+    /// Dialog yang sedang tampil. UI membacanya saat window kehilangan fokus: dialog milik aplikasi sendiri bukan
+    /// berarti user pindah ke aplikasi lain (lihat kunci host sensitif di `TerminalView.tsx`).
+    showing: Arc<AtomicUsize>,
+}
+
+/// Menghitung satu dialog yang sedang tampil, sampai di-drop (juga kalau dialognya panik).
+struct Showing(Arc<AtomicUsize>);
+
+impl Showing {
+    fn start(count: &Arc<AtomicUsize>) -> Self {
+        count.fetch_add(1, Ordering::SeqCst);
+        Self(Arc::clone(count))
+    }
+}
+
+impl Drop for Showing {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 impl NativePrompter {
@@ -31,7 +51,13 @@ impl NativePrompter {
             owner: window_handle(window),
             palette: Arc::clone(&self.palette),
             turn: Arc::clone(&self.turn),
+            showing: Arc::clone(&self.showing),
         }
+    }
+
+    /// Ada dialog native dari aplikasi ini yang sedang tampil.
+    pub fn is_showing(&self) -> bool {
+        self.showing.load(Ordering::SeqCst) > 0
     }
 
     /// Dialog berjalan di thread-nya sendiri. Kegagalan menampilkannya sama dengan jawaban "tidak".
@@ -42,8 +68,10 @@ impl NativePrompter {
         let owner = self.owner;
         // Ikut pindah ke thread dialog: kalau tab ditutup, dialognya masih terbuka dan dialog lain harus menunggu.
         let turn = Arc::clone(&self.turn).lock_owned().await;
+        let showing = Arc::clone(&self.showing);
         let answer = tokio::task::spawn_blocking(move || {
             let _turn = turn;
+            let _showing = Showing::start(&showing);
             dialog(owner)
         });
         match answer.await {
@@ -391,6 +419,12 @@ pub fn dialog_colors(
     Ok(())
 }
 
+/// Window kehilangan fokus karena dialog native aplikasi ini, bukan karena user pindah ke aplikasi lain.
+#[tauri::command]
+pub fn native_dialog_open(prompter: State<'_, NativePrompter>) -> bool {
+    prompter.is_showing()
+}
+
 /// "Ingat di PC ini" lewat DPAPI: hanya akun Windows ini yang bisa membuka key-nya.
 pub struct WindowsKeyProtector;
 
@@ -466,6 +500,19 @@ pub fn window_handle(_window: &WebviewWindow) -> isize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn dialog_dihitung_selama_tampil() {
+        let prompter = NativePrompter::default();
+        assert!(!prompter.is_showing());
+        let seen = prompter.clone();
+        assert!(prompter.show(move |_| Ok(seen.is_showing())).await);
+        assert!(!prompter.is_showing());
+
+        let failed: bool = prompter.show(|_| Err(DialogError::Failed)).await;
+        assert!(!failed);
+        assert!(!prompter.is_showing());
+    }
 
     fn colors(foreground: &str) -> DialogColors {
         DialogColors {

@@ -116,6 +116,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             window::window_backdrop,
             window::window_color_scheme,
             prompts::dialog_colors,
+            prompts::native_dialog_open,
             themes::theme_state,
             themes::theme_select,
             themes::theme_duplicate,

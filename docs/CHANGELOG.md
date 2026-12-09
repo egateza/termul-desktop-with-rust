@@ -4,6 +4,8 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
 ## 2026-12-09
 
+- **Merah penanda host sensitif menjadi satu variabel CSS `--guard`** (penyatuan duplikasi). Warnanya tadinya ditulis
+  langsung di bingkai host sensitif dan label PROD, dan kini juga dipakai kunci host sensitif.
 - **Panel bawah dengan status internet dan jam, seperti versi Java** (permintaan user). Panel tipis di bagian paling
   bawah window, selalu tampil tanpa pengaturan. Isinya titik status dengan latensi (hijau, kuning mulai 300 ms, merah
   "Offline"), lalu tanggal dan jam komputer ini yang diperbarui tiap detik. Pemeriksaannya meniru `NetworkProbe` versi

@@ -15,6 +15,8 @@
   --on-secondary: #e8eef0;
   --danger: #f7768e;
   --on-danger: #000000;
+  /* Penanda host sensitif dan server PROD; sama di semua tema. */
+  --guard: #e5484d;
   --terminal-background: #0a0e10;
 
   --radius: 6px;
@@ -848,7 +850,7 @@ li:hover .host-edit,
 }
 
 .environment[data-environment="PROD"] {
-  background: #e5484d;
+  background: var(--guard);
 }
 
 .environment[data-environment="STAGING"] {
@@ -2209,7 +2211,7 @@ main[data-terminal][data-image] {
 
 /* Digambar di luar area teks, supaya ukuran terminal tidak berubah. */
 .terminal-pane[data-guarded] {
-  outline: 3px solid #e5484d;
+  outline: 3px solid var(--guard);
   outline-offset: 5px;
 }
 
@@ -2235,6 +2237,36 @@ main[data-terminal][data-image] {
   position: absolute;
   right: 12px;
   bottom: 12px;
+}
+
+/* Terminal host sensitif yang terkunci sampai Enter; menutupi terminal dan tombol snippet. */
+.sensitive-lock {
+  position: absolute;
+  z-index: 12;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 55%);
+}
+
+.sensitive-lock-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: min(460px, calc(100% - 32px));
+  padding: 16px;
+  border: 2px solid var(--guard);
+  border-radius: var(--radius);
+  background: var(--background);
+}
+
+.sensitive-lock-card strong {
+  color: var(--guard);
+}
+
+.sensitive-lock-card p {
+  margin: 0;
 }
 
 /* Hitung mundur sambung ulang: pesan dan tombol "Sambung sekarang" dalam satu kotak. */

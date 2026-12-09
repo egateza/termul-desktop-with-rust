@@ -394,6 +394,10 @@ export const id = {
     reconnectRetry: (error: string, seconds: number) =>
       `Gagal menyambung ulang: ${error}. Mencoba lagi dalam ${seconds} dtk`,
     reconnectNow: "Sambung sekarang (Enter)",
+    lockTitle: "Host sensitif: terminal terkunci",
+    lockHint: (host: string) =>
+      `Anda baru kembali dari tab atau aplikasi lain. Pastikan ${host} memang server yang dimaksud, lalu tekan Enter.`,
+    lockUnlock: "Buka kunci (Enter)",
     reconnect: "Sambung lagi (Enter)",
     search: "Cari di terminal",
     notFound: "Tidak ada",

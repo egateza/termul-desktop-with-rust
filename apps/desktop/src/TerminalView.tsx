@@ -8,7 +8,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { isEmptyPrompt, isExitCommand } from "./exitGuard";
 import { useMessages } from "./i18n";
 import { Icon } from "./icons";
-import { clipboardText, type SessionNotice, type Settings, type TabState, type TerminalSession } from "./ipc";
+import { clipboardText, nativeDialogOpen, type SessionNotice, type Settings, type TabState, type TerminalSession } from "./ipc";
 import { PasteDialog } from "./PasteDialog";
 import { delayBefore } from "./reconnect";
 import { runsImmediately } from "./paste";
@@ -16,7 +16,8 @@ import { SearchBar } from "./SearchBar";
 import { SnippetButton } from "./SnippetButton";
 import { SnippetMenu } from "./SnippetMenu";
 import { ignoreAltSelect, ignoreClickJitter, rightClickCopyPaste, WORD_SEPARATOR } from "./selection";
-import { actionFor, type Action, CLOSE_WINDOW, comboOf, tabNumberOf } from "./shortcuts";
+import { SensitiveLock } from "./sensitiveLock";
+import { actionFor, type Action, CLOSE_WINDOW, comboOf, isGlobal, tabNumberOf } from "./shortcuts";
 import { terminalFontFamily } from "./theme";
 
 /** Konfirmasi digabung supaya tidak ada satu IPC per potongan. Harus jauh di bawah MAX_IN_FLIGHT di Rust. */
@@ -34,7 +35,10 @@ interface Props {
   hostName: string;
   /** Bertambah setiap kali user meminta sambung ulang; sesi yang masih tersambung diganti sesi baru. */
   reconnects: number;
-  /** Host sensitif: berbingkai merah, dan paste yang bisa langsung berjalan dikonfirmasi dulu. */
+  /**
+   * Host sensitif: berbingkai merah, paste yang bisa langsung berjalan dikonfirmasi dulu, dan terminal terkunci sampai
+   * Enter setelah user kembali dari tab atau aplikasi lain.
+   */
   guarded: boolean;
   onError: (reason: unknown) => void;
   onNotify: (text: string) => void;
@@ -71,11 +75,29 @@ export function TerminalView(props: Props) {
   /** Tombol yang menunggu konfirmasi keluar dari sesi. */
   const [exitAsk, setExitAsk] = useState<"enter" | "ctrlD" | null>(null);
   const [state, setState] = useState<TabState["kind"] | "connecting">("connecting");
+  const [lock] = useState(() => new SensitiveLock());
+  const [locked, setLocked] = useState(false);
+  /** Selama terminal ditinggalkan, user sempat memegang tab lain atau aplikasi lain. */
+  const contextChanged = useRef(false);
 
-  // Dibaca saat menempel: host bisa diubah menjadi sensitif selagi tab terbuka.
+  // Dibaca saat menempel dan saat kembali ke terminal: host bisa diubah sensitif atau tidak selagi tab terbuka.
   useEffect(() => {
     guardedNow.current = guarded;
-  }, [guarded]);
+    if (!guarded && lock.locked) {
+      lock.unlock();
+      setLocked(false);
+    }
+  }, [guarded, lock]);
+
+  // Nilai awal tidak dihitung: tab yang baru dibuka adalah pilihan sadar user.
+  const activeSeen = useRef(active);
+  useEffect(() => {
+    if (active !== activeSeen.current && !active) {
+      lock.left(Date.now());
+      contextChanged.current = true;
+    }
+    activeSeen.current = active;
+  }, [active, lock]);
 
   useEffect(() => {
     const element = host.current;
@@ -128,6 +150,33 @@ export function TerminalView(props: Props) {
     const stopAltSelect = ignoreAltSelect(element);
     const stopJitter = ignoreClickJitter(term, element);
 
+    // Kunci host sensitif dihitung dari fokus terminal, seperti versi Java: sidebar, bar pencarian, dan dialog di
+    // halaman tidak mengunci; tab lain (lihat efek `active`) dan aplikasi lain mengunci.
+    let visit = 0;
+    const onTerminalBlur = () => lock.left(Date.now());
+    const onTerminalFocus = () => {
+      visit += 1;
+      const now = lock.returned(Date.now(), guardedNow.current, contextChanged.current);
+      contextChanged.current = false;
+      setLocked(now);
+      if (now) {
+        setSnippets(false);
+      }
+    };
+    const onWindowBlur = () => {
+      const mine = visit;
+      // Dialog native aplikasi ini (password, pilih file) juga membuat window kehilangan fokus.
+      nativeDialogOpen().then((open) => {
+        if (!open && mine === visit) {
+          contextChanged.current = true;
+        }
+      }, onError);
+    };
+    const textarea = term.textarea;
+    textarea?.addEventListener("blur", onTerminalBlur);
+    textarea?.addEventListener("focus", onTerminalFocus);
+    window.addEventListener("blur", onWindowBlur);
+
     const observer = new ResizeObserver(() => {
       // Tab tersembunyi berukuran 0; ukuran lamanya dipertahankan.
       if (element.clientWidth > 0 && element.clientHeight > 0) {
@@ -143,6 +192,10 @@ export function TerminalView(props: Props) {
     let live = false;
     let disposed = false;
     const input = term.onData((data) => {
+      // Termasuk paste dan laporan mouse: selama terkunci tidak ada yang sampai ke server.
+      if (lock.locked) {
+        return;
+      }
       if (!ended) {
         session.input(data).catch(onError);
       } else if (data === "\r") {
@@ -153,6 +206,22 @@ export function TerminalView(props: Props) {
     // `false` = xterm.js tidak meneruskan tombol ini ke server.
     term.attachCustomKeyEventHandler((event) => {
       const combo = comboOf(event);
+      if (lock.locked) {
+        if (event.type === "keydown") {
+          const action = actionFor(shortcuts.current, combo);
+          const appShortcut =
+            combo === CLOSE_WINDOW || tabNumberOf(combo) !== null || (action !== null && isGlobal(action));
+          const verdict = lock.onKey(combo, appShortcut);
+          if (verdict === "unlock") {
+            setLocked(false);
+          }
+          // Shortcut aplikasi ditangani App.tsx; tombol lain dicegah, termasuk keypress dan paste dari Ctrl+V.
+          if (verdict !== "pass") {
+            event.preventDefault();
+          }
+        }
+        return false;
+      }
       // Menempel (Ctrl+Shift+V, Shift+Insert) ditangani browser dan xterm.js. Alt+F4 dan Ctrl+1..9 ditangani App.tsx;
       // tanpa ini xterm.js mengirimnya ke server dan membatalkan event-nya.
       if (combo === "Ctrl+Shift+V" || combo === CLOSE_WINDOW || tabNumberOf(combo) !== null) {
@@ -308,6 +377,9 @@ export function TerminalView(props: Props) {
       stopAltSelect();
       stopJitter();
       stopRightClick();
+      textarea?.removeEventListener("blur", onTerminalBlur);
+      textarea?.removeEventListener("focus", onTerminalFocus);
+      window.removeEventListener("blur", onWindowBlur);
       input.dispose();
       resize.dispose();
       bellEvents.dispose();
@@ -315,7 +387,7 @@ export function TerminalView(props: Props) {
       terminal.current = null;
       term.dispose();
     };
-  }, [session, onError, onEnded, onConnected]);
+  }, [session, onError, onEnded, onConnected, lock]);
 
   // Nilai awal sudah tersambung saat terminal dibuat; hanya kenaikan sesudahnya yang menyambung ulang.
   const { reconnects } = props;
@@ -488,6 +560,31 @@ export function TerminalView(props: Props) {
             {t.terminal.connecting(hostName)}
           </p>
         )
+      )}
+      {locked && (
+        <div
+          className="sensitive-lock"
+          role="alertdialog"
+          aria-label={t.terminal.lockTitle}
+          // Fokus tetap di terminal, supaya Enter sampai ke handler tombolnya.
+          onMouseDown={(event) => event.preventDefault()}
+        >
+          <div className="sensitive-lock-card">
+            <strong>{t.terminal.lockTitle}</strong>
+            <p>{t.terminal.lockHint(hostName)}</p>
+            <button
+              type="button"
+              className="button primary"
+              onClick={() => {
+                lock.unlock();
+                setLocked(false);
+                terminal.current?.focus();
+              }}
+            >
+              {t.terminal.lockUnlock}
+            </button>
+          </div>
+        </div>
       )}
       {state === "ended" && !retry && (
         <button

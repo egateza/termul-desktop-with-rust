@@ -810,6 +810,14 @@ export function clipboardText(): Promise<string | null> {
   return invoke("clipboard_text");
 }
 
+/**
+ * Ada dialog native dari aplikasi ini yang sedang tampil. Dipakai saat window kehilangan fokus, untuk membedakan dialog
+ * sendiri dari pindah ke aplikasi lain.
+ */
+export function nativeDialogOpen(): Promise<boolean> {
+  return invoke("native_dialog_open");
+}
+
 // --- status internet (src-tauri/src/network.rs) ---
 
 /** `latencyMs` = lama TCP handshake ke `target`; `tried` = alamat yang dicoba, dipisah koma. */

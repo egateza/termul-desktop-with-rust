@@ -21,6 +21,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "window_backdrop",
         "window_color_scheme",
         "dialog_colors",
+        "native_dialog_open",
         "theme_state",
         "theme_select",
         "theme_duplicate",
