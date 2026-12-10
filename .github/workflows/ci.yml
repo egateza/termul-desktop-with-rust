@@ -54,3 +54,5 @@ jobs:
         run: cargo test --locked -p termul-ssh --test openssh -- --ignored
       - name: SFTP ke container OpenSSH
         run: cargo test --locked -p termul-sftp --test openssh -- --ignored
+      - name: FTP dan FTPS ke container vsftpd
+        run: cargo test --locked -p termul-sftp --test vsftpd -- --ignored
