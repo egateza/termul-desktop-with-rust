@@ -596,10 +596,10 @@ export function App() {
                         {tab.kind === "ssh" ? (
                           <>
                             <span className="environment" data-environment={tab.host.environment} />
-                            {tab.filesOnly && <Icon name="sftp" size={14} className="shell-icon" />}
+                            {tab.filesOnly && <Icon name="sftp" className="shell-icon" />}
                           </>
                         ) : (
-                          <Icon name="terminal" size={14} className="shell-icon" />
+                          <Icon name="terminal" className="shell-icon" />
                         )}
                         {tabName(tab)}
                       </button>
@@ -608,7 +608,7 @@ export function App() {
                         aria-label={t.app.closeTab(tabName(tab))}
                         onClick={() => askCloseTab(tab.id)}
                       >
-                        <Icon name="close" size={14} />
+                        <Icon name="close" />
                       </button>
                     </span>
                   ))}

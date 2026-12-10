@@ -4,6 +4,8 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
 ## 2026-12-10
 
+- **Ikon di tab menjadi 16 px** (permintaan user), dari 14 px: ikon terminal lokal, ikon SFTP saja, dan tombol tutup
+  tab. Sekarang memakai ukuran bawaan `Icon`, sama dengan ikon lain. Tinggi tab tidak berubah.
 - **Panel host bisa dilipat** (permintaan user). Tombol ikon bilah samping di title bar, tepat setelah wordmark, dan
   shortcut `Ctrl+Shift+B` (bisa diganti di Pengaturan; bukan Ctrl+B, yang dipakai tmux sebagai prefix). Area kerja
   langsung memakai lebar yang dibebaskan. Statusnya disimpan di pengaturan `sidebarHidden`, jadi tetap terlipat setelah
