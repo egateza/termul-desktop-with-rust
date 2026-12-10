@@ -90,7 +90,7 @@ interface Props {
 }
 
 /** Hiasan: teks atau `aria-label` di tombolnya yang menjelaskan artinya. */
-export function Icon({ name, size = 16, className }: Props) {
+export function Icon({ name, size = 20, className }: Props) {
   const pack = useContext(IconPackContext);
   const data = PACKS[pack];
   // Di bawah ukuran grid garis dipertebal, supaya tebalnya di layar tidak ikut mengecil.

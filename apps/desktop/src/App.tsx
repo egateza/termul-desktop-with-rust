@@ -517,7 +517,7 @@ export function App() {
                 data-tip={withKey(settings.sidebarHidden ? t.panel.show : t.panel.hide, bindings.toggleSidebar)}
                 onClick={() => changeSettings({ sidebarHidden: !settings.sidebarHidden })}
               >
-                <Icon name="sidebar" size={16} />
+                <Icon name="sidebar" />
               </button>
             }
             badge={
