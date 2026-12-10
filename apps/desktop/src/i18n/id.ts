@@ -78,6 +78,10 @@ export const id = {
   app: {
     tabs: "Tab terminal",
     pickHost: "Pilih host di kiri untuk menyambung.",
+    pickHostFolded: (combo: string) =>
+      combo
+        ? `Buka panel host (${combo}) untuk memilih host.`
+        : "Buka panel host dengan tombol di kiri atas untuk memilih host.",
     closeTab: (name: string) => `Tutup ${name}`,
     closeTabTitle: "Tutup tab",
     closeTabBody: (name: string, address: string) => `Akhiri sesi ke ${name} (${address})?`,
@@ -123,6 +127,7 @@ export const id = {
     actions: {
       openManager: "Buka Kelola host",
       openSettings: "Buka Pengaturan",
+      toggleSidebar: "Lipat atau buka panel host",
       toggleFiles: "Buka atau tutup panel file",
       openEdits: "Buka daftar file yang sedang diedit",
       fontBigger: "Perbesar font terminal",
@@ -192,6 +197,8 @@ export const id = {
     noMatch: "Tidak ada host yang cocok.",
     empty: "Belum ada host.",
     allDisabled: "Semua host dinonaktifkan. Aktifkan lagi di Kelola host.",
+    hide: "Lipat panel host",
+    show: "Buka panel host",
     menu: (name: string) => `Menu ${name}`,
     listMenu: "Menu daftar host",
     openTerminal: "Buka terminal",

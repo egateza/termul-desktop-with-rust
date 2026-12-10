@@ -145,6 +145,8 @@ pub struct Settings {
     pub file_columns: Vec<String>,
     /// Panel PC di samping panel server.
     pub file_local_panel: bool,
+    /// Panel host di kiri dilipat.
+    pub sidebar_hidden: bool,
     pub tab_style: TabStyle,
     /// Tombol snippet mengambang di atas terminal.
     pub snippet_button: bool,
@@ -184,6 +186,7 @@ impl Default for Settings {
             open_with: OpenWith::System,
             file_columns: ["size", "modified", "mode"].map(str::to_owned).into(),
             file_local_panel: false,
+            sidebar_hidden: false,
             tab_style: TabStyle::Theme,
             snippet_button: true,
             snippet_corner: SnippetCorner::TopRight,
@@ -228,6 +231,7 @@ impl Settings {
                 .map(str::to_owned)
                 .collect(),
             file_local_panel: self.file_local_panel,
+            sidebar_hidden: self.sidebar_hidden,
             tab_style: self.tab_style,
             snippet_button: self.snippet_button,
             snippet_corner: self.snippet_corner,
@@ -494,6 +498,7 @@ mod tests {
             open_with: OpenWith::System,
             file_columns: vec!["size".into(), "group".into()],
             file_local_panel: false,
+            sidebar_hidden: false,
             tab_style: TabStyle::Theme,
             snippet_button: false,
             snippet_corner: SnippetCorner::TopRight,

@@ -9,6 +9,7 @@
 export const GLOBAL_ACTIONS = [
   "openManager",
   "openSettings",
+  "toggleSidebar",
   "toggleFiles",
   "openEdits",
   "openSnippets",
@@ -32,6 +33,8 @@ export type Action = (typeof ACTIONS)[number];
 export const DEFAULT_SHORTCUTS: Record<Action, string> = {
   openManager: "Ctrl+Shift+H",
   openSettings: "Ctrl+,",
+  // Bukan Ctrl+B, yang dipakai tmux sebagai prefix.
+  toggleSidebar: "Ctrl+Shift+B",
   toggleFiles: "Ctrl+Shift+F",
   openEdits: "Ctrl+Shift+E",
   openSnippets: "Ctrl+Shift+S",

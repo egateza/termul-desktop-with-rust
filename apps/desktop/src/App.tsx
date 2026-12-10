@@ -242,6 +242,10 @@ export function App() {
         }
       } else if (action === "openSettings") {
         setSettingsOpen(true);
+      } else if (action === "toggleSidebar") {
+        if (!event.repeat) {
+          changeSettings({ sidebarHidden: !settings.sidebarHidden });
+        }
       } else if (action === "toggleFiles") {
         if (!event.repeat && tabs.some((tab) => tab.id === active && tab.kind === "ssh")) {
           setFilesOpen((open) => !open);
@@ -504,6 +508,18 @@ export function App() {
           <TitleBar
             maximized={maximized}
             maxLook={maxLook}
+            sidebar={
+              <button
+                type="button"
+                className="sidebar-toggle"
+                aria-label={settings.sidebarHidden ? t.panel.show : t.panel.hide}
+                aria-pressed={!settings.sidebarHidden}
+                data-tip={withKey(settings.sidebarHidden ? t.panel.show : t.panel.hide, bindings.toggleSidebar)}
+                onClick={() => changeSettings({ sidebarHidden: !settings.sidebarHidden })}
+              >
+                <Icon name="sidebar" size={16} />
+              </button>
+            }
             badge={
               <>
                 {newest && settings.autoUpdateCheck && (
@@ -529,26 +545,28 @@ export function App() {
           />
 
           <div className="workspace">
-            <HostPanel
-              groups={list.groups}
-              onConnect={connect}
-              shells={shells}
-              onOpenShell={openShell}
-              onEdit={(host) => openManager({ host, group: "" })}
-              onManage={() => openManager(null)}
-              onImport={(source) => {
-                importFrom(source).then((text) => text && notify(text), report);
-              }}
-              onError={report}
-              collapsed={settings.collapsedGroups}
-              onCollapsed={(collapsedGroups) => changeSettings({ collapsedGroups })}
-              disabled={settings.disabledHosts}
-              onMenu={(target, at) => setPanelMenu({ target, at })}
-              onSettings={() => setSettingsOpen(true)}
-              logOpen={logOpen}
-              onLog={() => setLogOpen(!logOpen)}
-              onSnippets={() => setSnippetsOpen(true)}
-            />
+            {!settings.sidebarHidden && (
+              <HostPanel
+                groups={list.groups}
+                onConnect={connect}
+                shells={shells}
+                onOpenShell={openShell}
+                onEdit={(host) => openManager({ host, group: "" })}
+                onManage={() => openManager(null)}
+                onImport={(source) => {
+                  importFrom(source).then((text) => text && notify(text), report);
+                }}
+                onError={report}
+                collapsed={settings.collapsedGroups}
+                onCollapsed={(collapsedGroups) => changeSettings({ collapsedGroups })}
+                disabled={settings.disabledHosts}
+                onMenu={(target, at) => setPanelMenu({ target, at })}
+                onSettings={() => setSettingsOpen(true)}
+                logOpen={logOpen}
+                onLog={() => setLogOpen(!logOpen)}
+                onSnippets={() => setSnippetsOpen(true)}
+              />
+            )}
             <div
               className="content"
               style={
@@ -662,7 +680,9 @@ export function App() {
                   {tabs.length === 0 && (
                     <>
                       <DotGrid />
-                      <p className="empty">{t.app.pickHost}</p>
+                      <p className="empty">
+                        {settings.sidebarHidden ? t.app.pickHostFolded(bindings.toggleSidebar) : t.app.pickHost}
+                      </p>
                     </>
                   )}
                   {current.map((tab) => (

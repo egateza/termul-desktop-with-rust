@@ -773,6 +773,8 @@ export interface Settings {
   fileColumns: string[];
   /** Panel PC di samping panel server. */
   fileLocalPanel: boolean;
+  /** Panel host di kiri dilipat. */
+  sidebarHidden: boolean;
   /** `theme`: gaya dari tema. Lainnya sama dengan gaya tab di versi Java. */
   tabStyle: TabStyle;
 }

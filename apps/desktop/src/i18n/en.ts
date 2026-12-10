@@ -42,6 +42,8 @@ export const en: Messages = {
   app: {
     tabs: "Terminal tabs",
     pickHost: "Pick a host on the left to connect.",
+    pickHostFolded: (combo) =>
+      combo ? `Show the host panel (${combo}) to pick a host.` : "Show the host panel with the button at the top left to pick a host.",
     closeTab: (name) => `Close ${name}`,
     closeTabTitle: "Close tab",
     closeTabBody: (name, address) => `End the session to ${name} (${address})?`,
@@ -86,6 +88,7 @@ export const en: Messages = {
     actions: {
       openManager: "Open Manage hosts",
       openSettings: "Open Settings",
+      toggleSidebar: "Fold or show the host panel",
       toggleFiles: "Open or close the file panel",
       openEdits: "Open the list of files being edited",
       fontBigger: "Larger terminal font",
@@ -162,6 +165,8 @@ export const en: Messages = {
     noMatch: "No matching hosts.",
     empty: "No hosts yet.",
     allDisabled: "All hosts are disabled. Turn them back on in Manage hosts.",
+    hide: "Fold the host panel",
+    show: "Show the host panel",
     menu: (name) => `${name} menu`,
     listMenu: "Host list menu",
     openTerminal: "Open terminal",

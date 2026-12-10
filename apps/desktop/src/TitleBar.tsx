@@ -11,6 +11,8 @@ interface Props {
   children?: ReactNode;
   /** Di kiri tombol window. */
   badge: ReactNode;
+  /** Tombol lipat panel host, tepat setelah wordmark. */
+  sidebar: ReactNode;
 }
 
 /** Jeda kedip kursor wordmark, seperti kursor teks Windows. */
@@ -43,7 +45,7 @@ function useBlink(): boolean {
 }
 
 /** Area kosongnya menyeret window lewat CSS `app-region: drag`, jadi dobel klik dan menu sistem ditangani Windows. */
-export function TitleBar({ maximized, maxLook, children, badge }: Props) {
+export function TitleBar({ maximized, maxLook, children, badge, sidebar }: Props) {
   const t = useMessages();
   const maxButton = useRef<HTMLButtonElement>(null);
   const cursorOn = useBlink();
@@ -94,6 +96,7 @@ export function TitleBar({ maximized, maxLook, children, badge }: Props) {
           termul<span className="brand-cursor" data-off={cursorOn ? undefined : ""}>_</span>
         </span>
       </span>
+      {sidebar}
       {children}
       {badge}
       <div className="window-buttons">

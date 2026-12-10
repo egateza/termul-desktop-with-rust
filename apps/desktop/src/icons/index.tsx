@@ -49,6 +49,7 @@ export const ICON_NAMES = [
   "settings",
   "show",
   "sftp",
+  "sidebar",
   "snippet",
   "sort",
   "split-right",

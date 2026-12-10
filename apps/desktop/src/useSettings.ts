@@ -33,6 +33,7 @@ const DEFAULTS: Settings = {
   openWith: "system",
   fileColumns: ["size", "modified", "mode"],
   fileLocalPanel: false,
+  sidebarHidden: false,
   tabStyle: "theme",
 };
 

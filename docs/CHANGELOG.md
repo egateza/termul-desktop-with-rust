@@ -4,6 +4,11 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
 ## 2026-12-10
 
+- **Panel host bisa dilipat** (permintaan user). Tombol ikon bilah samping di title bar, tepat setelah wordmark, dan
+  shortcut `Ctrl+Shift+B` (bisa diganti di Pengaturan; bukan Ctrl+B, yang dipakai tmux sebagai prefix). Area kerja
+  langsung memakai lebar yang dibebaskan. Statusnya disimpan di pengaturan `sidebarHidden`, jadi tetap terlipat setelah
+  TermUL dibuka lagi. Selama terlipat, workspace kosong memberi tahu cara membukanya. Ikon `sidebar` sudah ada di kedua
+  paket ikon, tinggal didaftarkan.
 - **Tab SFTP saja, tanpa terminal, seperti "Buka SFTP saja" di versi Java** (permintaan user). Dari menu klik kanan
   host. Rust tetap menyambung dan login seperti biasa (host key, vault, jump host), tetapi tidak membuka channel shell
   (`ssh_open` dengan `files_only`), jadi di server hanya ada subsystem SFTP. Panel file mengisi seluruh area kerja,

@@ -231,6 +231,21 @@ button:not(.button):active:not(:disabled) {
   background: transparent;
 }
 
+.titlebar .sidebar-toggle {
+  display: flex;
+  align-items: center;
+  align-self: center;
+  justify-content: center;
+  width: calc(var(--titlebar-height) - 8px);
+  height: calc(var(--titlebar-height) - 8px);
+  border-radius: var(--control-radius);
+  color: var(--muted-text);
+}
+
+.titlebar .sidebar-toggle[aria-pressed="true"] {
+  color: var(--foreground);
+}
+
 /* Wordmark seperti versi Java: font mono 13 px dengan tracking .04em, garis bawah amber. */
 .brand {
   display: flex;
