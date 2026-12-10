@@ -4,11 +4,13 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
 ## 2026-12-10
 
-- **Jejak partikel kursor di workspace kosong** (permintaan user). Selama belum ada tab, kursor di area kanan
-  meninggalkan percikan kecil yang memudar dalam sekitar satu detik. Canvas-nya transparan, jadi latar tetap warna tema,
-  dan warnanya diambil dari `--accent` dan `--foreground`. Animasinya hanya berjalan selama masih ada partikel (paling
-  banyak 160), tidak ada kalau Windows meminta animasi dikurangi, dan hilang begitu tab pertama dibuka. Tanpa
-  pengaturan baru. Logikanya di `trailParticles.ts`, gambarnya di `CursorTrail.tsx`.
+- **Grid titik dengan lensa kursor di workspace kosong** (permintaan user). Selama belum ada tab, area kanan berisi
+  grid titik redup. Titik di sekitar kursor membesar, menyala dengan warna aksen, dan terdorong keluar seperti di bawah
+  kaca pembesar; lensanya mengejar kursor dengan halus dan memudar saat kursor keluar. Ini menggantikan jejak partikel
+  yang sempat dibuat hari yang sama, karena yang dimaksud user efek seperti ini. Canvas-nya transparan, jadi latar tetap
+  warna tema; warnanya dari `--foreground` dan `--accent`, dan digambar ulang saat tema diganti. Animasinya hanya
+  berjalan selama lensa bergerak. Kalau Windows meminta animasi dikurangi, gridnya diam tanpa lensa. Tanpa pengaturan
+  baru. Logikanya di `dotLens.ts`, gambarnya di `DotGrid.tsx`.
 - **Terminal lokal masuk Kelola host, dan host atau terminal lokal bisa dinonaktifkan** (permintaan user). Kelola host
   punya tampilan "Terminal lokal" berisi shell yang terdeteksi, dengan tombol Buka dan Nonaktifkan; shell tidak bisa
   diedit atau dihapus karena daftarnya dideteksi dari shell yang terpasang. Host mendapat tombol Nonaktifkan/Aktifkan

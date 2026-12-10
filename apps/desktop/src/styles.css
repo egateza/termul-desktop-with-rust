@@ -3269,8 +3269,8 @@ progress::-webkit-progress-value {
   text-align: center;
 }
 
-/* Jejak kursor di workspace kosong; transparan, jadi latarnya tetap warna tema. Teks di atasnya tetap di depan. */
-.cursor-trail {
+/* Grid titik di workspace kosong; transparan, jadi latarnya tetap warna tema. Teks di atasnya tetap di depan. */
+.dot-grid {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -3278,7 +3278,7 @@ progress::-webkit-progress-value {
   pointer-events: none;
 }
 
-.cursor-trail + .empty {
+.dot-grid + .empty {
   position: relative;
 }
 
