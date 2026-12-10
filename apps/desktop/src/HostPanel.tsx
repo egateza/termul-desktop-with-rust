@@ -62,11 +62,12 @@ export function HostPanel(props: Props) {
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (query && first) {
-            onConnect(first);
-            setQuery("");
-          } else if (query && shells[0]) {
+          // Yang paling atas di daftar: terminal lokal, lalu host.
+          if (query && shells[0]) {
             onOpenShell(shells[0]);
+            setQuery("");
+          } else if (query && first) {
+            onConnect(first);
             setQuery("");
           }
         }}
@@ -87,6 +88,44 @@ export function HostPanel(props: Props) {
       </form>
 
       <div className="host-list">
+        {shells.length > 0 && (
+          <section>
+            <h2>
+              <button
+                type="button"
+                className="group-toggle"
+                aria-expanded={shellsOpen}
+                disabled={searching}
+                onClick={() => props.onCollapsed(toggleFold(props.collapsed, LOCAL_FOLD))}
+              >
+                <Icon name="chevron-down" size={14} className={shellsOpen ? undefined : "folded"} />
+                <span>{t.panel.localTerminals}</span>
+                {!shellsOpen && <span className="group-count">{shells.length}</span>}
+              </button>
+            </h2>
+            <ul hidden={!shellsOpen}>
+              {shells.map((shell) => {
+                const key = `shell:${shell.key}`;
+                return (
+                  <li key={key}>
+                    <button
+                      type="button"
+                      className="host"
+                      aria-current={key === selected || undefined}
+                      onClick={() => setSelected(key)}
+                      onDoubleClick={() => onOpenShell(shell)}
+                      onKeyDown={openOnEnter(key, () => onOpenShell(shell))}
+                    >
+                      <Icon name="terminal" size={14} className="shell-icon" />
+                      <span className="host-name">{shell.name}</span>
+                      <span className="host-address">{shell.program}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
         {found.map(({ name, hosts }) => (
           <section key={name}>
             {name && (
@@ -137,44 +176,6 @@ export function HostPanel(props: Props) {
           </section>
         ))}
         {found.length === 0 && <p>{hasHosts ? t.panel.noMatch : t.panel.empty}</p>}
-        {shells.length > 0 && (
-          <section>
-            <h2>
-              <button
-                type="button"
-                className="group-toggle"
-                aria-expanded={shellsOpen}
-                disabled={searching}
-                onClick={() => props.onCollapsed(toggleFold(props.collapsed, LOCAL_FOLD))}
-              >
-                <Icon name="chevron-down" size={14} className={shellsOpen ? undefined : "folded"} />
-                <span>{t.panel.localTerminals}</span>
-                {!shellsOpen && <span className="group-count">{shells.length}</span>}
-              </button>
-            </h2>
-            <ul hidden={!shellsOpen}>
-              {shells.map((shell) => {
-                const key = `shell:${shell.key}`;
-                return (
-                  <li key={key}>
-                    <button
-                      type="button"
-                      className="host"
-                      aria-current={key === selected || undefined}
-                      onClick={() => setSelected(key)}
-                      onDoubleClick={() => onOpenShell(shell)}
-                      onKeyDown={openOnEnter(key, () => onOpenShell(shell))}
-                    >
-                      <Icon name="terminal" size={14} className="shell-icon" />
-                      <span className="host-name">{shell.name}</span>
-                      <span className="host-address">{shell.program}</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        )}
       </div>
 
       <div className="hosts-actions">

@@ -352,7 +352,7 @@ Fitur Fase 3 lainnya:
   mengunci, Ctrl+Tab tetap jalan. Menunggu user mencoba pindah aplikasi sungguhan (Alt+Tab) dan dialog password
 - [~] Terminal lokal: PowerShell, cmd, Git Bash, WSL (ADR 0017). Shell terdeteksi otomatis seperti `LocalShells` versi
   Java (PowerShell 7, Windows PowerShell, Command Prompt, Git Bash, distro WSL tanpa Docker Desktop; `$SHELL` dan
-  `/etc/shells` di macOS/Linux), tampil di bagian "Terminal lokal" di bawah daftar host, tanpa profil buatan user.
+  `/etc/shells` di macOS/Linux), tampil di bagian "Terminal lokal" di atas daftar host (bisa dilipat), tanpa profil buatan user.
   PTY lewat `portable-pty` (ConPTY) di `termul-platform`. Tab lokal memakai daftar tab, input, backpressure, dan
   snippet (hanya lingkup semua host) yang sama dengan SSH; password dari vault, panel file, dan konfirmasi `exit` tidak
   ada di tab lokal, dan Rust menolak inject ke tab lokal. Diuji 2026-12-10 lewat aplikasi: kelima shell di PC ini
