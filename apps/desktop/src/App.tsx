@@ -4,6 +4,7 @@ import { emitFileDrag } from "./fileDrag";
 import { baseName, printable } from "./files";
 import { FilePanel } from "./FilePanel";
 import { type FormTarget, HostManager } from "./HostManager";
+import { CursorTrail } from "./CursorTrail";
 import { HostPanel } from "./HostPanel";
 import type { ImportSource } from "./ImportButton";
 import { type ActiveWork, activeWork, editsClosedBy, type OpenTab, tabsNeedConfirm } from "./closing";
@@ -639,7 +640,12 @@ export function App() {
                       <div style={{ backgroundImage: `url("${terminalImage}")` }} />
                     </div>
                   )}
-                  {tabs.length === 0 && <p className="empty">{t.app.pickHost}</p>}
+                  {tabs.length === 0 && (
+                    <>
+                      <CursorTrail />
+                      <p className="empty">{t.app.pickHost}</p>
+                    </>
+                  )}
                   {current.map((tab) => (
                     <TerminalView
                       key={tab.id}
