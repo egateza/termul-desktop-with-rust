@@ -116,6 +116,10 @@ pub struct Settings {
     /// Java.
     #[serde(deserialize_with = "only_strings")]
     pub collapsed_groups: Vec<String>,
+    /// Host dan terminal lokal yang dinonaktifkan user: tidak tampil di panel host, tetapi tetap ada di Kelola host.
+    /// Isinya id profil host, atau `shell:<key>` untuk terminal lokal.
+    #[serde(deserialize_with = "only_strings")]
+    pub disabled_hosts: Vec<String>,
     /// Shortcut yang diganti user: nama aksi ke kombinasi seperti `Ctrl+Shift+P`. Kosong = dimatikan. Aksi yang tidak
     /// ada di sini memakai bawaan, yang daftarnya ada di UI.
     #[serde(deserialize_with = "string_map")]
@@ -168,6 +172,7 @@ impl Default for Settings {
             language: "id".to_owned(),
             icons: IconPack::Line,
             collapsed_groups: Vec::new(),
+            disabled_hosts: Vec::new(),
             shortcuts: BTreeMap::new(),
             disabled_shortcuts: Vec::new(),
             terminal_image: TerminalImage::None,
@@ -207,6 +212,7 @@ impl Settings {
                 .collect(),
             icons: self.icons,
             collapsed_groups: fold_keys(self.collapsed_groups),
+            disabled_hosts: fold_keys(self.disabled_hosts),
             shortcuts: shortcuts(self.shortcuts),
             disabled_shortcuts: disabled_shortcuts(self.disabled_shortcuts),
             terminal_image: self.terminal_image,
@@ -451,6 +457,7 @@ mod tests {
         let json = r#"{"font":" Fira Code\"; x:url(a) ","fontSize":900,"scrollback":0,"opacity":101,
                 "language":"en\" x","uiFont":"Inter\\","uiFontSize":99,"icons":"dari-versi-baru",
                 "collapsedGroups":["group:B"," group:A ","group:B","",null],
+                "disabledHosts":["shell:cmd"," 00000000-0000-0000-0000-0000000000aa ","shell:cmd",""],
                 "shortcuts":{"injectSudo":"Ctrl+Alt+S","copy":"","bad name":"Ctrl+X","fontBigger":"Ctrl+<b>","x":1},
                 "disabledShortcuts":["openManager","bad name","copy","openManager",3],
                 "terminalImage":"hologram","terminalImagePath":" C:\\a.png ","terminalImageVisibility":250,
@@ -470,6 +477,10 @@ mod tests {
             language: "enx".into(),
             icons: IconPack::Line,
             collapsed_groups: vec!["group:A".into(), "group:B".into()],
+            disabled_hosts: vec![
+                "00000000-0000-0000-0000-0000000000aa".into(),
+                "shell:cmd".into(),
+            ],
             shortcuts: [("copy", ""), ("injectSudo", "Ctrl+Alt+S")]
                 .map(|(action, combo)| (action.to_owned(), combo.to_owned()))
                 .into(),

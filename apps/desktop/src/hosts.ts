@@ -1,8 +1,28 @@
 import type { Host, HostGroup, HostList } from "./ipc";
 import { matchesWords } from "./search";
 
-/** Yang dipilih di kolom kiri pengelola host. */
-export type View = { kind: "all" | "favorites" | "recent" } | { kind: "group"; name: string };
+/** Yang dipilih di kolom kiri pengelola host. `local` berisi terminal lokal, bukan host. */
+export type View = { kind: "all" | "favorites" | "recent" | "local" } | { kind: "group"; name: string };
+
+/** Kunci terminal lokal di pengaturan `disabledHosts`; host memakai id-nya sendiri. */
+export const shellKey = (key: string) => `shell:${key}`;
+
+/** Menonaktifkan atau mengaktifkan lagi `keys`, tanpa kunci ganda. */
+export function withDisabled(current: readonly string[], keys: readonly string[], disabled: boolean): string[] {
+  const rest = current.filter((key) => !keys.includes(key));
+  return disabled ? [...rest, ...keys] : rest;
+}
+
+/** Host yang dinonaktifkan tidak ikut. Grup yang menjadi kosong karenanya juga tidak. */
+export function enabledGroups(groups: HostGroup[], disabled: readonly string[]): HostGroup[] {
+  if (disabled.length === 0) {
+    return groups;
+  }
+  return groups
+    .map(({ name, hosts }) => ({ name, hosts: hosts.filter(({ id }) => !disabled.includes(id)), had: hosts.length }))
+    .filter(({ hosts, had }) => hosts.length > 0 || had === 0)
+    .map(({ name, hosts }) => ({ name, hosts }));
+}
 
 export function address({ username, host, port }: Host): string {
   return `${username}@${host}${port === 22 ? "" : `:${port}`}`;
@@ -21,6 +41,9 @@ export function searchGroups(groups: HostGroup[], query: string): HostGroup[] {
 }
 
 export function hostsIn({ groups, favorites, recent }: HostList, view: View): Host[] {
+  if (view.kind === "local") {
+    return [];
+  }
   if (view.kind === "group") {
     return groups.find(({ name }) => name === view.name)?.hosts ?? [];
   }

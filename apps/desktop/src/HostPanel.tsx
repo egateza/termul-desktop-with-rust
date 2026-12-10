@@ -1,5 +1,5 @@
 import { type KeyboardEvent, useState } from "react";
-import { foldKey, searchGroups, toggleFold } from "./hosts";
+import { enabledGroups, foldKey, searchGroups, shellKey, toggleFold } from "./hosts";
 import { useMessages } from "./i18n";
 import { Icon } from "./icons";
 import { ImportButton, type ImportSource } from "./ImportButton";
@@ -26,10 +26,13 @@ interface Props {
   /** Grup yang ditutup; disimpan di pengaturan. */
   collapsed: readonly string[];
   onCollapsed: (collapsed: string[]) => void;
+  /** Host dan shell yang dinonaktifkan di Kelola host; tidak ditampilkan di sini. */
+  disabled: readonly string[];
 }
 
 export function HostPanel(props: Props) {
-  const { groups, onConnect, onOpenShell, onEdit, onSettings } = props;
+  const { onConnect, onOpenShell, onEdit, onSettings } = props;
+  const groups = enabledGroups(props.groups, props.disabled);
   const t = useMessages();
   const managerKey = useShortcut("openManager");
   const settingsKey = useShortcut("openSettings");
@@ -40,13 +43,16 @@ export function HostPanel(props: Props) {
   const found = searchGroups(groups, query);
   const needle = query.trim().toLowerCase();
   const shells = props.shells.filter(
-    (shell) => !needle || shell.name.toLowerCase().includes(needle) || shell.program.toLowerCase().includes(needle),
+    (shell) =>
+      !props.disabled.includes(shellKey(shell.key)) &&
+      (!needle || shell.name.toLowerCase().includes(needle) || shell.program.toLowerCase().includes(needle)),
   );
   // Selama mencari, semua grup dibuka tanpa mengubah yang tersimpan, seperti versi Java.
   const searching = query.trim() !== "";
   const shellsOpen = searching || !props.collapsed.includes(LOCAL_FOLD);
   const isOpen = (name: string) => searching || !name || !props.collapsed.includes(foldKey(name));
   const hasHosts = groups.some(({ hosts }) => hosts.length > 0);
+  const allDisabled = !hasHosts && props.groups.some(({ hosts }) => hosts.length > 0);
   const first = found[0]?.hosts[0];
   /** Enter pada tombol dihitung klik, yang hanya memilih; Enter di sini yang membuka terminal. */
   const openOnEnter = (key: string, open: () => void) => (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -175,7 +181,7 @@ export function HostPanel(props: Props) {
             </ul>
           </section>
         ))}
-        {found.length === 0 && <p>{hasHosts ? t.panel.noMatch : t.panel.empty}</p>}
+        {found.length === 0 && <p>{hasHosts ? t.panel.noMatch : allDisabled ? t.panel.allDisabled : t.panel.empty}</p>}
       </div>
 
       <div className="hosts-actions">

@@ -738,6 +738,11 @@ export interface Settings {
   icons: IconPack;
   /** Grup di panel host yang ditutup, misalnya `group:Produksi/Data`. */
   collapsedGroups: string[];
+  /**
+   * Host dan terminal lokal yang dinonaktifkan: tidak tampil di panel host, tetapi tetap ada di Kelola host. Isinya id
+   * host, atau `shell:<key>` untuk terminal lokal (lihat `shellKey` di hosts.ts).
+   */
+  disabledHosts: string[];
   /** Shortcut yang diganti user, per aksi di `shortcuts.ts`. Kosong = dimatikan. */
   shortcuts: Record<string, string>;
   /** Aksi yang shortcut-nya dinonaktifkan; kombinasinya tetap di `shortcuts` atau bawaan. */

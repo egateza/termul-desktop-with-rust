@@ -17,6 +17,7 @@ const DEFAULTS: Settings = {
   language: DEFAULT_LANGUAGE,
   icons: "line",
   collapsedGroups: [],
+  disabledHosts: [],
   shortcuts: {},
   disabledShortcuts: [],
   snippetButton: true,

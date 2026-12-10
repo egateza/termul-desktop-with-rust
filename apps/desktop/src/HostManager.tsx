@@ -9,7 +9,7 @@ import {
 import { ConfirmDialog } from "./ConfirmDialog";
 import { closeOnEscape } from "./dialogs";
 import { GroupDialog } from "./GroupDialog";
-import { HostDetail } from "./HostDetail";
+import { HostDetail, ShellDetail } from "./HostDetail";
 import { HostForm } from "./HostForm";
 import {
   address,
@@ -19,9 +19,11 @@ import {
   NO_SELECTION,
   type Selection,
   select,
+  shellKey,
   shifted,
   type View,
 } from "./hosts";
+import { matchesWords } from "./search";
 import { useMessages } from "./i18n";
 import { Icon, type IconName } from "./icons";
 import { ExportDialog } from "./ExportDialog";
@@ -36,6 +38,7 @@ import {
   type HostList,
   javaFound,
   type SaveResult,
+  type ShellChoice,
 } from "./ipc";
 
 /** `host` null = host baru, dengan `group` sebagai grup awalnya. */
@@ -55,6 +58,12 @@ interface Props {
   /** Hasilnya ringkasan untuk ditampilkan, atau `null` kalau dibatalkan. */
   onImport: (source: ImportSource) => Promise<string | null>;
   onNotify: (text: string, options?: { failed?: boolean }) => void;
+  /** Shell yang terpasang, untuk tampilan Terminal lokal. */
+  shells: readonly ShellChoice[];
+  onOpenShell: (shell: ShellChoice) => void;
+  /** Id host dan `shellKey` yang dinonaktifkan: tidak tampil di panel host. */
+  disabled: readonly string[];
+  onDisabled: (keys: string[], disabled: boolean) => void;
   /** Digambar di dalam dialog, karena semua yang di luar dialog modal tertutup dan tidak bisa diklik. */
   onClose: () => void;
 }
@@ -81,6 +90,8 @@ export function HostManager(props: Props) {
   const [managingGroups, setManagingGroups] = useState(false);
   const [deleting, setDeleting] = useState<Host[] | null>(null);
   const [exporting, setExporting] = useState(false);
+  /** Kunci shell yang dipilih di tampilan Terminal lokal. */
+  const [shellPick, setShellPick] = useState<string | null>(null);
 
   useEffect(() => {
     dialog.current?.showModal();
@@ -99,6 +110,9 @@ export function HostManager(props: Props) {
   const inView = hostsIn(list, view);
   const shown = sorting ? inView : inView.filter((host) => matches(host, query));
   const order = shown.map(({ id }) => id);
+  const local = view.kind === "local";
+  const shells = local ? props.shells.filter(({ name, program }) => matchesWords([name, program], query)) : [];
+  const shell = shells.find(({ key }) => key === shellPick) ?? shells[0];
 
   // Tanpa pilihan, baris pertama dianggap terpilih supaya detailnya selalu terisi.
   const picked = shown.filter(({ id }) => selection.ids.includes(id));
@@ -111,9 +125,12 @@ export function HostManager(props: Props) {
     picked.length > 0 || !cursor ? selection : select(NO_SELECTION, order, cursor.id, "only");
 
   const cursorId = cursor?.id;
+  const activeRow = local ? shell && `shell-${shell.key}` : cursorId && `host-${cursorId}`;
   useEffect(() => {
-    document.getElementById(`host-${cursorId}`)?.scrollIntoView({ block: "nearest" });
-  }, [cursorId]);
+    if (activeRow) {
+      document.getElementById(activeRow)?.scrollIntoView({ block: "nearest" });
+    }
+  }, [activeRow]);
 
   const fail = useCallback(
     (reason: unknown) => onNotify(String(reason), { failed: true }),
@@ -214,7 +231,32 @@ export function HostManager(props: Props) {
     pick(select(current, order, host.id, mode));
   };
 
+  const onShellKey = (event: KeyboardEvent) => {
+    const index = shell ? shells.indexOf(shell) : -1;
+    const targets: Record<string, number> = {
+      ArrowUp: index - 1,
+      ArrowDown: index + 1,
+      Home: 0,
+      End: shells.length - 1,
+    };
+    const target = targets[event.key];
+    if (target !== undefined) {
+      event.preventDefault();
+      const next = shells[target];
+      if (next) {
+        setShellPick(next.key);
+      }
+    } else if (event.key === "Enter" && shell) {
+      event.preventDefault();
+      props.onOpenShell(shell);
+    }
+  };
+
   const onListKey = (event: KeyboardEvent) => {
+    if (local) {
+      onShellKey(event);
+      return;
+    }
     const index = cursor ? order.indexOf(cursor.id) : -1;
     const targets: Record<string, number> = {
       ArrowUp: index - 1,
@@ -286,6 +328,7 @@ export function HostManager(props: Props) {
       all: "host",
       favorites: "favorite",
       recent: "history",
+      local: "terminal",
       group: "folder",
     };
     return (
@@ -310,6 +353,7 @@ export function HostManager(props: Props) {
         key={host.id}
         id={`host-${host.id}`}
         className="host-row"
+        data-disabled={props.disabled.includes(host.id) || undefined}
         role="option"
         aria-selected={highlighted.includes(host)}
         onClick={(event) => onRowClick(event, host)}
@@ -356,14 +400,39 @@ export function HostManager(props: Props) {
           <span className="badges">
             <span>{t.manager.badges[host.authMethod]}</span>
             {host.jumpHostId && <span>{t.manager.badgeJump}</span>}
+            {props.disabled.includes(host.id) && <span>{t.manager.badgeDisabled}</span>}
           </span>
         )}
       </div>
     );
   };
 
-  const emptyText =
-    all.length === 0 ? t.panel.empty : inView.length > 0 ? t.panel.noMatch : t.manager.emptyView;
+  const shellRow = (choice: ShellChoice) => {
+    const off = props.disabled.includes(shellKey(choice.key));
+    return (
+      <div
+        key={choice.key}
+        id={`shell-${choice.key}`}
+        className="host-row"
+        data-disabled={off || undefined}
+        role="option"
+        aria-selected={choice === shell}
+        onClick={() => leave(() => setShellPick(choice.key))}
+        onDoubleClick={() => props.onOpenShell(choice)}
+      >
+        <Icon name="terminal" />
+        <span className="row-name" data-tip={choice.name}>
+          {choice.name}
+        </span>
+        <span className="row-address">{choice.program}</span>
+        <span className="badges">{off && <span>{t.manager.badgeDisabled}</span>}</span>
+      </div>
+    );
+  };
+
+  const emptyText = local
+    ? t.manager.noShells
+    : all.length === 0 ? t.panel.empty : inView.length > 0 ? t.panel.noMatch : t.manager.emptyView;
 
   return (
     <>
@@ -410,7 +479,8 @@ export function HostManager(props: Props) {
               }
             }}
           />
-          <span className="muted">{t.manager.count(shown.length, all.length)}</span>
+          {/* Hitungannya untuk host; di tampilan Terminal lokal dibiarkan kosong supaya tombolnya tetap di kanan. */}
+          <span className="muted">{local ? "" : t.manager.count(shown.length, all.length)}</span>
           <ImportButton
             texts={t.import}
             javaFound={javaFound}
@@ -456,6 +526,7 @@ export function HostManager(props: Props) {
               {navItem({ kind: "all" }, t.manager.all, all.length)}
               {navItem({ kind: "favorites" }, t.manager.favorites, list.favorites.length)}
               {navItem({ kind: "recent" }, t.manager.recent, list.recent.length)}
+              {navItem({ kind: "local" }, t.panel.localTerminals, props.shells.length)}
               <h2>{t.manager.groups}</h2>
               {list.groups
                 .filter(({ name }) => name)
@@ -487,8 +558,8 @@ export function HostManager(props: Props) {
             <div className="host-row columns" aria-hidden="true">
               <span />
               <span>{t.manager.columnName}</span>
-              <span className="row-address">{t.manager.columnAddress}</span>
-              <span>{sorting ? "" : t.manager.columnAuth}</span>
+              <span className="row-address">{local ? t.manager.columnProgram : t.manager.columnAddress}</span>
+              <span>{sorting || local ? "" : t.manager.columnAuth}</span>
             </div>
             <div
               ref={rows}
@@ -496,12 +567,12 @@ export function HostManager(props: Props) {
               role="listbox"
               aria-label={t.manager.list}
               aria-multiselectable="true"
-              aria-activedescendant={cursorId && `host-${cursorId}`}
+              aria-activedescendant={activeRow || undefined}
               tabIndex={0}
               onKeyDown={onListKey}
             >
-              {shown.map(row)}
-              {shown.length === 0 && <p className="empty">{emptyText}</p>}
+              {local ? shells.map(shellRow) : shown.map(row)}
+              {(local ? shells : shown).length === 0 && <p className="empty">{emptyText}</p>}
             </div>
           </section>
 
@@ -518,9 +589,18 @@ export function HostManager(props: Props) {
               }}
               onCancel={() => leave(() => {})}
             />
+          ) : local ? (
+            <ShellDetail
+              shell={shell}
+              disabled={!!shell && props.disabled.includes(shellKey(shell.key))}
+              onOpen={props.onOpenShell}
+              onDisabled={(choice, off) => props.onDisabled([shellKey(choice.key)], off)}
+            />
           ) : (
             <HostDetail
               list={list}
+              disabled={props.disabled}
+              onDisabled={(hosts, off) => props.onDisabled(hosts.map(({ id }) => id), off)}
               hosts={all}
               selected={selected}
               onFavorite={toggleFavorite}

@@ -4,6 +4,14 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
 ## 2026-12-10
 
+- **Terminal lokal masuk Kelola host, dan host atau terminal lokal bisa dinonaktifkan** (permintaan user). Kelola host
+  punya tampilan "Terminal lokal" berisi shell yang terdeteksi, dengan tombol Buka dan Nonaktifkan; shell tidak bisa
+  diedit atau dihapus karena daftarnya dideteksi dari shell yang terpasang. Host mendapat tombol Nonaktifkan/Aktifkan
+  di panel detail, juga untuk beberapa host sekaligus. Yang nonaktif tidak tampil di panel host, tetapi tetap ada di
+  Kelola host (redup, dengan badge "nonaktif") dan tetap bisa disambungkan dari sana, juga tetap bisa dipakai sebagai
+  jump host. Grup yang semua host-nya nonaktif ikut tersembunyi di panel. Daftarnya disimpan di pengaturan
+  `disabledHosts` (id host, atau `shell:<key>` untuk terminal lokal), jadi format `profiles.json` tidak berubah. Id
+  host yang dihapus ikut dibuang dari daftar itu.
 - **Ikon Nerd Font di prompt terminal tidak lagi tampil sebagai kotak** (laporan user). Prompt seperti oh-my-posh dan
   starship memakai ikon di area Private Use Unicode, yang tidak diisi font cadangan Windows. Nerd Font yang terpasang
   kini dicari sendiri (`symbolFont.ts`: font Symbols Nerd Font, lalu varian Mono, lalu Nerd Font lain) dan disisipkan

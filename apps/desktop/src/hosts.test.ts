@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  enabledGroups,
   foldKey,
   freeName,
   hostsIn,
@@ -10,6 +11,7 @@ import {
   shifted,
   sshCommand,
   toggleFold,
+  withDisabled,
 } from "./hosts";
 import type { Host, HostList } from "./ipc";
 
@@ -68,6 +70,22 @@ describe("daftar host", () => {
   it("menyembunyikan grup tanpa host", () => {
     expect(searchGroups(LIST.groups, "").map(({ name }) => name)).toEqual(["", "Produksi"]);
     expect(searchGroups(LIST.groups, "web").map(({ name }) => name)).toEqual(["Produksi"]);
+  });
+
+  it("tidak menampilkan host nonaktif, juga grup yang menjadi kosong karenanya", () => {
+    const shown = enabledGroups(LIST.groups, ["lepas", "db"]);
+    expect(shown.map(({ name, hosts }) => [name, ids(hosts)])).toEqual([
+      ["Kosong", []],
+      ["Produksi", ["web"]],
+    ]);
+    expect(enabledGroups(LIST.groups, [])).toBe(LIST.groups);
+    expect(hostsIn(LIST, { kind: "local" })).toEqual([]);
+  });
+
+  it("menonaktifkan dan mengaktifkan lagi tanpa kunci ganda", () => {
+    expect(withDisabled(["a"], ["a", "shell:cmd"], true)).toEqual(["a", "shell:cmd"]);
+    expect(withDisabled(["a", "shell:cmd"], ["a"], false)).toEqual(["shell:cmd"]);
+    expect(withDisabled([], ["b"], false)).toEqual([]);
   });
 });
 

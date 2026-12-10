@@ -12,6 +12,7 @@ import {
   type ReachedHost,
   listSecrets,
   type SecretKind,
+  type ShellChoice,
   stopHostTest,
   testHost,
 } from "./ipc";
@@ -37,6 +38,62 @@ interface Props {
   onDelete: (hosts: Host[]) => void;
   onMove: (hosts: Host[], group: string) => void;
   onError: (reason: unknown) => void;
+  /** Kunci host dan shell yang dinonaktifkan (lihat `shellKey`). */
+  disabled: readonly string[];
+  onDisabled: (hosts: Host[], disabled: boolean) => void;
+}
+
+/** Menonaktifkan atau mengaktifkan lagi host atau shell; yang nonaktif tidak tampil di panel host. */
+function DisableButton({ disabled, onToggle }: { disabled: boolean; onToggle: () => void }) {
+  const t = useMessages();
+  return (
+    <button
+      type="button"
+      className="button disable"
+      data-tip={disabled ? undefined : t.manager.disableTip}
+      onClick={onToggle}
+    >
+      <Icon name={disabled ? "enable" : "disable"} />
+      {disabled ? t.manager.enable : t.manager.disable}
+    </button>
+  );
+}
+
+/** Terminal lokal hanya bisa dibuka dan dinonaktifkan; daftarnya berasal dari shell yang terpasang. */
+export function ShellDetail(props: {
+  shell: ShellChoice | undefined;
+  disabled: boolean;
+  onOpen: (shell: ShellChoice) => void;
+  onDisabled: (shell: ShellChoice, disabled: boolean) => void;
+}) {
+  const { shell, disabled } = props;
+  const t = useMessages();
+  if (!shell) {
+    return <section className="manager-detail muted">{t.manager.noShells}</section>;
+  }
+  return (
+    <section className="manager-detail">
+      <div className="detail-content">
+        <h2>{shell.name}</h2>
+        <p className="muted">{t.panel.localTerminals}</p>
+        {disabled && <p className="disabled-note">{t.manager.disabledNote}</p>}
+        <code>{shell.program}</code>
+        <p className="muted">{t.manager.shellHint}</p>
+      </div>
+      <div className="detail-actions">
+        <button
+          type="button"
+          className="button primary connect"
+          data-tip="Enter"
+          onClick={() => props.onOpen(shell)}
+        >
+          <Icon name="terminal" />
+          {t.manager.openShell}
+        </button>
+        <DisableButton disabled={disabled} onToggle={() => props.onDisabled(shell, !disabled)} />
+      </div>
+    </section>
+  );
 }
 
 export function HostDetail(props: Props) {
@@ -105,6 +162,7 @@ function OneHost({ host, list, hosts, onError, ...actions }: Props & { host: Hos
   }, [host.id, testing, onError]);
 
   const starred = list.favorites.includes(host.id);
+  const off = actions.disabled.includes(host.id);
   const rank = list.recent.indexOf(host.id);
   const jump = hosts.find(({ id }) => id === host.jumpHostId);
   const usedBy = hosts.filter(({ jumpHostId }) => jumpHostId === host.id);
@@ -138,6 +196,7 @@ function OneHost({ host, list, hosts, onError, ...actions }: Props & { host: Hos
         <p className="muted">
           {host.group || t.common.ungrouped} · {t.manager.recentRank(rank < 0 ? null : rank + 1)}
         </p>
+        {off && <p className="disabled-note">{t.manager.disabledNote}</p>}
         <h3>{t.manager.connection}</h3>
         <code>{sshCommand(host, hosts)}</code>
         <dl>
@@ -200,6 +259,7 @@ function OneHost({ host, list, hosts, onError, ...actions }: Props & { host: Hos
           <Icon name="copy" />
           {t.manager.duplicate}
         </button>
+        <DisableButton disabled={off} onToggle={() => actions.onDisabled([host], !off)} />
         <button
           type="button"
           className="button danger"
@@ -215,8 +275,10 @@ function OneHost({ host, list, hosts, onError, ...actions }: Props & { host: Hos
   );
 }
 
-function ManyHosts({ list, selected, onConnect, onDelete, onMove }: Props) {
+function ManyHosts({ list, selected, onConnect, onDelete, onMove, disabled, onDisabled }: Props) {
   const t = useMessages();
+  // Kalau semuanya sudah nonaktif, tombolnya mengaktifkan; selain itu menonaktifkan semuanya.
+  const allOff = selected.every(({ id }) => disabled.includes(id));
   return (
     <section className="manager-detail">
       <div className="detail-content">
@@ -256,6 +318,7 @@ function ManyHosts({ list, selected, onConnect, onDelete, onMove }: Props) {
           <Icon name="terminal" />
           {t.manager.connectMany(selected.length)}
         </button>
+        <DisableButton disabled={allOff} onToggle={() => onDisabled(selected, !allOff)} />
         <button type="button" className="button danger" onClick={() => onDelete(selected)}>
           <Icon name="delete" />
           {t.common.delete}

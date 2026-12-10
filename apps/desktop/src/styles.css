@@ -1167,6 +1167,16 @@ li:hover .host-edit,
   gap: 4px;
 }
 
+/* Host atau shell yang dinonaktifkan: tidak tampil di panel host, di sini dibuat redup. */
+.host-row[data-disabled] > :not(.badges) {
+  opacity: 0.5;
+}
+
+.disabled-note {
+  color: var(--muted-text);
+  font-style: italic;
+}
+
 @container (width < 480px) {
   .host-row {
     grid-template-columns: 24px minmax(0, 1fr) 124px;

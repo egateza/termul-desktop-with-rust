@@ -8,7 +8,7 @@ import { HostPanel } from "./HostPanel";
 import type { ImportSource } from "./ImportButton";
 import { type ActiveWork, activeWork, editsClosedBy, type OpenTab, tabsNeedConfirm } from "./closing";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { address, hostsIn } from "./hosts";
+import { address, hostsIn, withDisabled } from "./hosts";
 import { Icon, IconPackContext } from "./icons";
 import { MessagesContext, messagesFor } from "./i18n";
 import {
@@ -527,6 +527,7 @@ export function App() {
               onError={report}
               collapsed={settings.collapsedGroups}
               onCollapsed={(collapsedGroups) => changeSettings({ collapsedGroups })}
+              disabled={settings.disabledHosts}
               onSettings={() => setSettingsOpen(true)}
               logOpen={logOpen}
               onLog={() => setLogOpen(!logOpen)}
@@ -710,7 +711,12 @@ export function App() {
               list={list}
               start={manager.start}
               onChange={change}
-              onDelete={(ids) => deleteHosts(ids).then(setList)}
+              onDelete={(ids) =>
+                deleteHosts(ids).then((next) => {
+                  setList(next);
+                  changeSettings({ disabledHosts: withDisabled(settings.disabledHosts, ids, false) });
+                })
+              }
               onConnect={(hosts) => {
                 setManager(null);
                 hosts.forEach(connect);
@@ -722,6 +728,15 @@ export function App() {
               }}
               onImport={importFrom}
               onNotify={notify}
+              shells={shells}
+              onOpenShell={(shell) => {
+                setManager(null);
+                openShell(shell);
+              }}
+              disabled={settings.disabledHosts}
+              onDisabled={(keys, off) =>
+                changeSettings({ disabledHosts: withDisabled(settings.disabledHosts, keys, off) })
+              }
               onClose={() => setManager(null)}
             />
           )}
