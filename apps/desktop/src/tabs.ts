@@ -16,3 +16,8 @@ export function cycledTab(ids: readonly number[], active: number, step: 1 | -1):
 export function numberedTab(ids: readonly number[], number: number): number | null {
   return ids[number - 1] ?? null;
 }
+
+/** Daftar tab yang panel file-nya terbuka, setelah panel tab `id` dibuka atau ditutup. Tab lain tidak ikut berubah. */
+export function toggledTab(ids: readonly number[], id: number): number[] {
+  return ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id];
+}

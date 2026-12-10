@@ -4,6 +4,12 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
 ## 2026-12-10
 
+- **Tab baru tidak lagi ikut membuka panel file** (laporan user). Status panel file tadinya satu untuk semua tab:
+  begitu panel dibuka di satu tab (Ctrl+Shift+F, atau "Buka dengan panel file" di menu sebelumnya), setiap tab SSH yang
+  dibuka sesudahnya langsung menampilkan panel file juga. Kini statusnya per tab (`toggledTab`), jadi tab baru selalu
+  mulai dari terminal saja, dan menutup tab ikut membuang statusnya. Sekalian diperbaiki: shortcut panel file membaca
+  tab aktif dari state yang bisa basi, karena handler shortcut global hanya dipasang ulang saat dependensinya berubah;
+  kini lewat `tabKey` yang diperbarui setiap render, seperti shortcut tab lainnya.
 - **Ikon di tab menjadi 16 px** (permintaan user), dari 14 px: ikon terminal lokal, ikon SFTP saja, dan tombol tutup
   tab. Sekarang memakai ukuran bawaan `Icon`, sama dengan ikon lain. Tinggi tab tidak berubah.
 - **Panel host bisa dilipat** (permintaan user). Tombol ikon bilah samping di title bar, tepat setelah wordmark, dan

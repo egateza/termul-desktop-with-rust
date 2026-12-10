@@ -52,7 +52,7 @@ import { SettingsDialog } from "./SettingsDialog";
 import { useTerminalImage } from "./terminalImage";
 import { ShortcutsContext, withKey } from "./ShortcutsContext";
 import { actionFor, CLOSE_WINDOW, comboOf, isGlobal, resolveShortcuts, tabNumberOf, zoomed } from "./shortcuts";
-import { cycledTab, numberedTab } from "./tabs";
+import { cycledTab, numberedTab, toggledTab } from "./tabs";
 import { SnippetManager } from "./SnippetManager";
 import { StatusBar } from "./StatusBar";
 import { SessionToast, Toast } from "./Toast";
@@ -82,7 +82,7 @@ type Tab = {
 const tabName = (tab: Tab) => (tab.kind === "ssh" ? tab.host.name : tab.shell.name);
 
 /** Shortcut yang bekerja pada tab: aksinya, atau nomor tab untuk Ctrl+1..9. */
-type TabKey = "closeTab" | "nextTab" | "previousTab" | "duplicateTab" | "reconnect" | number;
+type TabKey = "closeTab" | "nextTab" | "previousTab" | "duplicateTab" | "reconnect" | "toggleFiles" | number;
 
 const NO_HOSTS: HostList = { groups: [], favorites: [], recent: [] };
 
@@ -95,7 +95,8 @@ export function App() {
   const [edits, setEdits] = useState<EditRow[]>([]);
   const [editsOpen, setEditsOpen] = useState(false);
   const [snippetsOpen, setSnippetsOpen] = useState(false);
-  const [filesOpen, setFilesOpen] = useState(false);
+  /** Tab yang panel file-nya dibuka user. Per tab, supaya tab baru selalu mulai dari terminal saja. */
+  const [filesTabs, setFilesTabs] = useState<number[]>([]);
   const [connected, setConnected] = useState<ReadonlySet<TerminalSession>>(new Set());
   const [vault, setVault] = useState<VaultStatus | null>(null);
   const [list, setList] = useState(NO_HOSTS);
@@ -147,13 +148,21 @@ export function App() {
       return online ? next.add(session) : next;
     });
   }, []);
-  // Hanya saat panelnya dibuka atau ditutup, atau tab SFTP saja menjadi aktif. Pindah tab tetap memfokuskan terminal.
   const filesOnly = tabs.some((tab) => tab.id === active && tab.kind === "ssh" && tab.filesOnly);
-  useEffect(() => {
-    const files = filesOpen || filesOnly;
+  /** Fokus mengikuti panel yang baru dibuka atau ditutup. Pindah tab tetap memfokuskan terminal. */
+  const focusFiles = (files: boolean) => {
     const target = files ? ".file-panel:not([hidden]) .file-list" : ".terminal-pane:not([hidden]) textarea";
-    document.querySelector<HTMLElement>(target)?.focus();
-  }, [filesOpen, filesOnly]);
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(target)?.focus());
+  };
+  const toggleFiles = (id: number) => {
+    setFilesTabs((ids) => toggledTab(ids, id));
+    focusFiles(!filesTabs.includes(id));
+  };
+  useEffect(() => {
+    if (filesOnly) {
+      document.querySelector<HTMLElement>(".file-panel:not([hidden]) .file-list")?.focus();
+    }
+  }, [filesOnly]);
   const { ready: settingsReady, settings, saved, change: changeSettings } = useSettings(report);
   const terminalImage = useTerminalImage(saved, report);
   const t = messagesFor(settings.language);
@@ -246,10 +255,6 @@ export function App() {
         if (!event.repeat) {
           changeSettings({ sidebarHidden: !settings.sidebarHidden });
         }
-      } else if (action === "toggleFiles") {
-        if (!event.repeat && tabs.some((tab) => tab.id === active && tab.kind === "ssh")) {
-          setFilesOpen((open) => !open);
-        }
       } else if (action === "openEdits") {
         setEditsOpen(true);
       } else if (action === "openSnippets") {
@@ -259,7 +264,8 @@ export function App() {
         action === "nextTab" ||
         action === "previousTab" ||
         action === "duplicateTab" ||
-        action === "reconnect"
+        action === "reconnect" ||
+        action === "toggleFiles"
       ) {
         tabKey.current?.(action, event.repeat);
       } else {
@@ -268,7 +274,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [bindings, fontSize, changeSettings, openManager, hasTabs, report]);
+  }, [bindings, fontSize, changeSettings, openManager, hasTabs, report, settings.sidebarHidden]);
 
   const ready = themeReady && settingsReady;
   useEffect(() => {
@@ -310,6 +316,7 @@ export function App() {
       }
     }
     setTabs((existing) => existing.filter((tab) => !closing.has(tab.id)));
+    setFilesTabs((existing) => existing.filter((id) => !closing.has(id)));
     setTransfers((existing) => {
       const next = new Map(existing);
       for (const id of ids) {
@@ -375,6 +382,11 @@ export function App() {
     }
     if (key === "closeTab") {
       askCloseTab(tab.id);
+    } else if (key === "toggleFiles") {
+      // Tab SFTP saja selalu menampilkan panel file, dan terminal lokal tidak punya panel file.
+      if (tab.kind === "ssh" && !tab.filesOnly) {
+        toggleFiles(tab.id);
+      }
     } else if (key === "duplicateTab") {
       duplicateTab(tab);
     } else {
@@ -736,11 +748,11 @@ export function App() {
                     onLocalPanel={(fileLocalPanel) => changeSettings({ fileLocalPanel })}
                     hostName={tab.host.name}
                     connected={connected.has(tab.session)}
-                    visible={(filesOpen || tab.filesOnly) && tab.id === active}
+                    visible={(filesTabs.includes(tab.id) || tab.filesOnly) && tab.id === active}
                     fill={tab.filesOnly}
                     width={settings.filePanelWidth}
                     onWidth={(filePanelWidth) => changeSettings({ filePanelWidth })}
-                    onClose={() => setFilesOpen(false)}
+                    onClose={() => toggleFiles(tab.id)}
                     onNotify={notify}
                     onTransfers={reportTransfers}
                   />

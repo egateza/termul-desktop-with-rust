@@ -1,5 +1,11 @@
 import { expect, it } from "vitest";
-import { cycledTab, numberedTab } from "./tabs";
+import { cycledTab, numberedTab, toggledTab } from "./tabs";
+
+it("panel file dibuka dan ditutup per tab, tanpa mengubah tab lain", () => {
+  expect(toggledTab([], 3)).toEqual([3]);
+  expect(toggledTab([3, 5], 3)).toEqual([5]);
+  expect(toggledTab([5], 3)).toEqual([5, 3]);
+});
 
 it("tab berikutnya dan sebelumnya berputar di ujung", () => {
   const ids = [4, 7, 9];
