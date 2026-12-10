@@ -4,8 +4,15 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
 ## 2026-12-10
 
+- **Tab SFTP saja, tanpa terminal, seperti "Buka SFTP saja" di versi Java** (permintaan user). Dari menu klik kanan
+  host. Rust tetap menyambung dan login seperti biasa (host key, vault, jump host), tetapi tidak membuka channel shell
+  (`ssh_open` dengan `files_only`), jadi di server hanya ada subsystem SFTP. Panel file mengisi seluruh area kerja,
+  tanpa pengatur lebar dan tombol tutup, dan tab-nya bertanda ikon SFTP. Karena tanpa shell tidak ada output yang
+  menandai koneksi putus, `Connection::closed()` di `termul-ssh` memeriksa koneksinya tiap 500 ms; koneksi yang putus
+  disambung ulang otomatis seperti tab terminal. Pengatur sambungan memakai ulang `TerminalView` yang disembunyikan,
+  supaya logika sambung ulang tidak ditulis dua kali. Integration test `koneksi_tanpa_shell_tahu_saat_diputus_server`.
 - **Menu klik kanan di panel host, seperti versi Java** (permintaan user). Isinya tergantung yang diklik:
-  - host: Buka terminal, Buka dengan panel file, Edit, Duplikat, Tambah/Hapus dari favorit, Nonaktifkan, Hapus;
+  - host: Buka terminal, Buka SFTP saja, Edit, Duplikat, Tambah/Hapus dari favorit, Nonaktifkan, Hapus;
   - grup: Host baru di grup ini, Ganti nama, Hapus grup;
   - terminal lokal: Buka terminal, Nonaktifkan;
   - ruang kosong: Host baru.

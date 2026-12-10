@@ -14,7 +14,7 @@ interface Props {
   list: HostList;
   disabled: readonly string[];
   onConnect: (host: Host) => void;
-  /** Menyambung lalu langsung membuka panel file. */
+  /** Tab panel file saja, tanpa terminal. */
   onOpenFiles: (host: Host) => void;
   onOpenShell: (shell: ShellChoice) => void;
   /** Membuka Kelola host dengan form host itu, atau host baru di grup tertentu. */
@@ -65,7 +65,7 @@ export function HostPanelMenu(props: Props) {
           groups: [
             [
               { icon: "terminal", label: t.panel.openTerminal, run: () => props.onConnect(host) },
-              { icon: "sftp", label: t.panel.openWithFiles, run: () => props.onOpenFiles(host) },
+              { icon: "sftp", label: t.panel.openFilesOnly, run: () => props.onOpenFiles(host) },
             ],
             [
               { icon: "edit", label: t.common.edit, run: () => props.onForm({ host, group: "" }) },

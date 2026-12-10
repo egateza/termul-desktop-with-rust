@@ -496,6 +496,27 @@ async fn server_yang_membeku_dianggap_putus() {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "butuh Docker"]
+async fn koneksi_tanpa_shell_tahu_saat_diputus_server() {
+    let server = Server::start().await;
+    let target = server.target(BY_KEY, server.key("ed25519"));
+    let connection = server
+        .connect(&target, &User::answering(&[]))
+        .await
+        .unwrap();
+
+    let still_open = timeout(Duration::from_secs(2), connection.closed()).await;
+    assert!(
+        still_open.is_err(),
+        "koneksi yang masih hidup tidak boleh dianggap putus"
+    );
+
+    server.exec("pkill -f '^sshd: dev' || true");
+    let ended = timeout(Duration::from_secs(10), connection.closed()).await;
+    assert!(ended.is_ok(), "putusnya koneksi tidak terdeteksi");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
 async fn keep_alive_bernama_termul_seperti_versi_java() {
     let server = Server::start().await;
     let target = server.target(BY_KEY, server.key("ed25519"));

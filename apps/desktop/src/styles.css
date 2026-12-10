@@ -2640,6 +2640,18 @@ label.check input {
   display: none;
 }
 
+/* Tab SFTP saja: panel file mengisi area kerja, dan terminal yang tersembunyi tidak memakan tempat. */
+.file-panel[data-fill] {
+  flex: 1;
+  max-width: none;
+  border-left: none;
+}
+
+main[data-files-only] {
+  flex: none;
+  width: 0;
+}
+
 /* Panel PC di kiri, panel server di kanan: lihat LocalPane.tsx. */
 .file-side {
   position: relative;

@@ -73,6 +73,8 @@ type Tab = {
       kind: "ssh";
       /** Saat tab dibuka. Dipakai kalau host-nya sudah dihapus. */
       host: Host;
+      /** Hanya panel file, tanpa terminal. */
+      filesOnly: boolean;
     }
   | { kind: "local"; shell: ShellChoice }
 );
@@ -145,11 +147,13 @@ export function App() {
       return online ? next.add(session) : next;
     });
   }, []);
-  // Hanya saat panelnya dibuka atau ditutup. Pindah tab tetap memfokuskan terminal.
+  // Hanya saat panelnya dibuka atau ditutup, atau tab SFTP saja menjadi aktif. Pindah tab tetap memfokuskan terminal.
+  const filesOnly = tabs.some((tab) => tab.id === active && tab.kind === "ssh" && tab.filesOnly);
   useEffect(() => {
-    const target = filesOpen ? ".file-panel:not([hidden]) .file-list" : ".terminal-pane:not([hidden]) textarea";
+    const files = filesOpen || filesOnly;
+    const target = files ? ".file-panel:not([hidden]) .file-list" : ".terminal-pane:not([hidden]) textarea";
     document.querySelector<HTMLElement>(target)?.focus();
-  }, [filesOpen]);
+  }, [filesOpen, filesOnly]);
   const { ready: settingsReady, settings, saved, change: changeSettings } = useSettings(report);
   const terminalImage = useTerminalImage(saved, report);
   const t = messagesFor(settings.language);
@@ -280,10 +284,10 @@ export function App() {
     }).catch(report);
   }, [ready, report]);
 
-  const connect = (host: Host) => {
+  const connect = (host: Host, filesOnly = false) => {
     const id = nextTab.current++;
-    const session = sshSession(id, host.id);
-    setTabs((existing) => [...existing, { id, kind: "ssh", host, session, reconnects: 0 }]);
+    const session = sshSession(id, host.id, filesOnly);
+    setTabs((existing) => [...existing, { id, kind: "ssh", host, filesOnly, session, reconnects: 0 }]);
     setActive(id);
   };
   const openShell = (shell: ShellChoice) => {
@@ -292,7 +296,7 @@ export function App() {
     setTabs((existing) => [...existing, { id, kind: "local", shell, session, reconnects: 0 }]);
     setActive(id);
   };
-  const duplicateTab = (tab: Tab) => (tab.kind === "ssh" ? connect(tab.host) : openShell(tab.shell));
+  const duplicateTab = (tab: Tab) => (tab.kind === "ssh" ? connect(tab.host, tab.filesOnly) : openShell(tab.shell));
   const closeTabs = (ids: readonly number[]) => {
     const closing = new Set(ids);
     for (const tab of tabs) {
@@ -572,7 +576,10 @@ export function App() {
                     >
                       <button type="button" onClick={() => setActive(tab.id)}>
                         {tab.kind === "ssh" ? (
-                          <span className="environment" data-environment={tab.host.environment} />
+                          <>
+                            <span className="environment" data-environment={tab.host.environment} />
+                            {tab.filesOnly && <Icon name="sftp" size={14} className="shell-icon" />}
+                          </>
                         ) : (
                           <Icon name="terminal" size={14} className="shell-icon" />
                         )}
@@ -644,6 +651,7 @@ export function App() {
               <div className="panes">
                 <main
                   data-terminal={hasTabs || undefined}
+                  data-files-only={filesOnly || undefined}
                   data-image={terminalImage ? "" : undefined}
                 >
                   {terminalImage && hasTabs && (
@@ -662,7 +670,7 @@ export function App() {
                       key={tab.id}
                       session={tab.session}
                       reconnects={tab.reconnects}
-                      active={tab.id === active}
+                      active={tab.id === active && !(tab.kind === "ssh" && tab.filesOnly)}
                       theme={terminal}
                       settings={settings}
                       shortcuts={bindings}
@@ -708,7 +716,8 @@ export function App() {
                     onLocalPanel={(fileLocalPanel) => changeSettings({ fileLocalPanel })}
                     hostName={tab.host.name}
                     connected={connected.has(tab.session)}
-                    visible={filesOpen && tab.id === active}
+                    visible={(filesOpen || tab.filesOnly) && tab.id === active}
+                    fill={tab.filesOnly}
                     width={settings.filePanelWidth}
                     onWidth={(filePanelWidth) => changeSettings({ filePanelWidth })}
                     onClose={() => setFilesOpen(false)}
@@ -730,10 +739,7 @@ export function App() {
               list={list}
               disabled={settings.disabledHosts}
               onConnect={connect}
-              onOpenFiles={(host) => {
-                connect(host);
-                setFilesOpen(true);
-              }}
+              onOpenFiles={(host) => connect(host, true)}
               onOpenShell={openShell}
               onForm={openManager}
               onChange={change}
@@ -753,7 +759,7 @@ export function App() {
               onDelete={removeHosts}
               onConnect={(hosts) => {
                 setManager(null);
-                hosts.forEach(connect);
+                hosts.forEach((host) => connect(host));
               }}
               onSave={async (host, draft) => {
                 const result = await saveHost(host, draft);

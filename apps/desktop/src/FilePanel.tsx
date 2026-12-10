@@ -110,6 +110,8 @@ interface Props {
   connected: boolean;
   /** Panel tab lain tetap hidup, supaya foldernya tidak berubah dan unduhannya tetap terlihat. */
   visible: boolean;
+  /** Tab SFTP saja: panelnya mengisi seluruh area kerja, tanpa pengatur lebar dan tombol tutup. */
+  fill: boolean;
   width: number;
   onWidth: (width: number) => void;
   onClose: () => void;
@@ -823,44 +825,47 @@ export function FilePanel(props: Props) {
       className="file-panel"
       data-dropping={dropping || undefined}
       hidden={!visible}
-      style={{ width: (dragged ?? width) * panes }}
+      data-fill={props.fill || undefined}
+      style={props.fill ? undefined : { width: (dragged ?? width) * panes }}
       data-panes={panes}
       aria-label={t.files.title(hostName)}
       onKeyDown={onPanelKey}
     >
-      <div
-        className="file-resize"
-        role="separator"
-        aria-orientation="vertical"
-        aria-label={t.files.resize}
-        aria-valuemin={WIDTH.min}
-        aria-valuemax={WIDTH.max}
-        aria-valuenow={dragged ?? width}
-        tabIndex={0}
-        onPointerDown={(event) => {
-          event.currentTarget.setPointerCapture(event.pointerId);
-          // Yang tampil bisa lebih sempit dari yang tersimpan, kalau window-nya kecil.
-          drag(clampWidth((event.currentTarget.parentElement?.offsetWidth ?? width * panes) / panes));
-        }}
-        onPointerMove={(event) => {
-          const right = event.currentTarget.parentElement?.getBoundingClientRect().right;
-          if (lastWidth.current !== null && right !== undefined) {
-            drag(clampWidth((right - event.clientX) / panes));
-          }
-        }}
-        onLostPointerCapture={() => {
-          if (lastWidth.current !== null) {
-            onWidth(lastWidth.current);
-            drag(null);
-          }
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-            event.preventDefault();
-            onWidth(clampWidth(width + (event.key === "ArrowLeft" ? 20 : -20)));
-          }
-        }}
-      />
+      {!props.fill && (
+        <div
+          className="file-resize"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={t.files.resize}
+          aria-valuemin={WIDTH.min}
+          aria-valuemax={WIDTH.max}
+          aria-valuenow={dragged ?? width}
+          tabIndex={0}
+          onPointerDown={(event) => {
+            event.currentTarget.setPointerCapture(event.pointerId);
+            // Yang tampil bisa lebih sempit dari yang tersimpan, kalau window-nya kecil.
+            drag(clampWidth((event.currentTarget.parentElement?.offsetWidth ?? width * panes) / panes));
+          }}
+          onPointerMove={(event) => {
+            const right = event.currentTarget.parentElement?.getBoundingClientRect().right;
+            if (lastWidth.current !== null && right !== undefined) {
+              drag(clampWidth((right - event.clientX) / panes));
+            }
+          }}
+          onLostPointerCapture={() => {
+            if (lastWidth.current !== null) {
+              onWidth(lastWidth.current);
+              drag(null);
+            }
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+              event.preventDefault();
+              onWidth(clampWidth(width + (event.key === "ArrowLeft" ? 20 : -20)));
+            }
+          }}
+        />
+      )}
       {localPanel && (
         <LocalPane
           dropId={localDropId}
@@ -939,9 +944,11 @@ export function FilePanel(props: Props) {
         >
           <Icon name="split-right" />
         </button>
-        <button type="button" className="plain" aria-label={t.files.close} data-tip={t.files.close} onClick={onClose}>
-          <Icon name="close" />
-        </button>
+        {!props.fill && (
+          <button type="button" className="plain" aria-label={t.files.close} data-tip={t.files.close} onClick={onClose}>
+            <Icon name="close" />
+          </button>
+        )}
       </div>
       <div className="file-tools file-actions">
         <input

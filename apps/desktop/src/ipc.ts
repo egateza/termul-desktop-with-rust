@@ -909,7 +909,8 @@ export interface TerminalSession {
   close(): Promise<void>;
 }
 
-export function sshSession(id: number, host: string): TerminalSession {
+/** `filesOnly`: koneksi untuk panel file saja, tanpa shell (seperti "Buka SFTP saja" di versi Java). */
+export function sshSession(id: number, host: string, filesOnly = false): TerminalSession {
   return {
     id,
     kind: "ssh",
@@ -918,6 +919,7 @@ export function sshSession(id: number, host: string): TerminalSession {
         id,
         host,
         ...size,
+        filesOnly,
         onOutput: new Channel<ArrayBuffer>(onOutput),
         onState: new Channel<TabState>(onState),
       }),

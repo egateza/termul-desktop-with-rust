@@ -10,7 +10,7 @@ use termul_core::Secret;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio::task::spawn_blocking;
-use tokio::time::timeout;
+use tokio::time::{MissedTickBehavior, interval, timeout};
 
 use crate::host_key::{HostKeyInfo, HostKeyRejection};
 use crate::keepalive::{self, KeepAlive};
@@ -19,6 +19,8 @@ use crate::{KnownHosts, KnownHostsError, Prompter, PtySize, SshError, Target, au
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const CHANNEL_TIMEOUT: Duration = Duration::from_secs(15);
+/// Seberapa sering [`Connection::closed`] memeriksa koneksinya.
+const CLOSED_CHECK: Duration = Duration::from_millis(500);
 /// Membersihkan koneksi yang macet sebelum login, saat keep-alive (`keepalive.rs`) belum berjalan. Lebih lama daripada batas login
 /// OpenSSH (2 menit), jadi tidak memotong user yang sedang mengetik password.
 const INACTIVITY_TIMEOUT: Duration = Duration::from_secs(180);
@@ -343,6 +345,16 @@ impl Connection {
             Ok(Err(SshError::ShellRefused)) => Err(SshError::ExecRefused),
             Ok(result) => result,
             Err(_) => Err(SshError::ExecTimedOut),
+        }
+    }
+
+    /// Selesai saat koneksi ini putus: diputus server, jaringannya hilang, atau server diam terlalu lama (keep-alive).
+    /// Untuk koneksi tanpa shell, misalnya tab SFTP saja, yang tidak punya output untuk menandai putusnya koneksi.
+    pub async fn closed(&self) {
+        let mut ticks = interval(CLOSED_CHECK);
+        ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        while !self.handle.is_closed() {
+            ticks.tick().await;
         }
     }
 

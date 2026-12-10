@@ -383,7 +383,8 @@ pub(crate) fn pty_size(columns: u32, rows: u32) -> PtySize {
     }
 }
 
-/// Membuka koneksi untuk sebuah tab. Dipanggil lagi dengan id yang sama untuk menyambung ulang.
+/// Membuka koneksi untuk sebuah tab. Dipanggil lagi dengan id yang sama untuk menyambung ulang. `files_only` membuka
+/// koneksi untuk panel file saja, tanpa shell, seperti "Buka SFTP saja" di versi Java.
 #[tauri::command]
 #[expect(clippy::too_many_arguments, reason = "argumen command Tauri")]
 pub fn ssh_open(
@@ -394,6 +395,7 @@ pub fn ssh_open(
     host: Uuid,
     columns: u32,
     rows: u32,
+    files_only: bool,
     on_output: Channel<InvokeResponseBody>,
     on_state: Channel<TabState>,
 ) -> Result<(), String> {
@@ -421,6 +423,7 @@ pub fn ssh_open(
                     target,
                     directory,
                     size: pty_size(columns, rows),
+                    files_only,
                     connected: &connected,
                     state: &on_state,
                     screen: &screen,
@@ -542,6 +545,8 @@ struct Session<'a> {
     target: Target,
     directory: Option<String>,
     size: PtySize,
+    /// Tanpa shell: koneksinya hanya untuk panel file.
+    files_only: bool,
     connected: &'a AtomicBool,
     screen: &'a Screen,
     state: &'a Channel<TabState>,
@@ -567,22 +572,35 @@ impl Session<'_> {
             () = self.wait_for_close(&mut input) => return Err(SshError::Cancelled),
         };
         let connection = Arc::new(connection);
-        let (mut output, shell_input) = connection.open_shell(self.size).await?;
+        let shell = if self.files_only {
+            None
+        } else {
+            Some(connection.open_shell(self.size).await?)
+        };
         self.files
             .connected(&connection, address.clone(), self.directory.clone());
         log::info!("{address}: tersambung");
         self.connected.store(true, Ordering::Relaxed);
         let _ = self.state.send(TabState::Connected);
         self.mark_used();
-        if let Some(directory) = &self.directory {
-            shell_input.write(change_directory(directory)).await?;
-        }
 
-        // Keduanya berjalan bersamaan: server yang tidak membaca input tidak boleh menahan output.
-        let exit = tokio::select! {
-            exit = self.pump_output(&mut output) => exit,
-            result = pump_input(&mut input, &shell_input) => result.map(|()| None),
-            _ = closed => Ok(None),
+        let exit = if let Some((mut output, shell_input)) = shell {
+            if let Some(directory) = &self.directory {
+                shell_input.write(change_directory(directory)).await?;
+            }
+            // Keduanya berjalan bersamaan: server yang tidak membaca input tidak boleh menahan output.
+            tokio::select! {
+                exit = self.pump_output(&mut output) => exit,
+                result = pump_input(&mut input, &shell_input) => result.map(|()| None),
+                _ = closed => Ok(None),
+            }
+        } else {
+            // Tanpa shell, tidak ada output yang menandai koneksi putus, jadi koneksinya sendiri yang ditunggu.
+            tokio::select! {
+                () = connection.closed() => Err(SshError::Disconnected),
+                () = self.wait_for_close(&mut input) => Ok(None),
+                _ = closed => Ok(None),
+            }
         };
         self.files.close().await;
         connection.close().await;
@@ -603,7 +621,7 @@ impl Session<'_> {
         });
     }
 
-    /// Selama menyambung, ukuran terakhir diingat dan ketikan diabaikan.
+    /// Selama menyambung, dan di tab tanpa shell, ukuran terakhir diingat dan ketikan diabaikan.
     async fn wait_for_close(&mut self, input: &mut mpsc::Receiver<Input>) {
         while let Some(event) = input.recv().await {
             if let Input::Resize(size) = event {

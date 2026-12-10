@@ -165,7 +165,7 @@ export const en: Messages = {
     menu: (name) => `${name} menu`,
     listMenu: "Host list menu",
     openTerminal: "Open terminal",
-    openWithFiles: "Open with file panel",
+    openFilesOnly: "Open SFTP only",
     newHostInGroup: "New host in this folder",
     deleteGroup: "Delete folder",
     manage: "Manage hosts",

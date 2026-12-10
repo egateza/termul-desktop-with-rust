@@ -195,7 +195,7 @@ export const id = {
     menu: (name: string) => `Menu ${name}`,
     listMenu: "Menu daftar host",
     openTerminal: "Buka terminal",
-    openWithFiles: "Buka dengan panel file",
+    openFilesOnly: "Buka SFTP saja",
     newHostInGroup: "Host baru di grup ini",
     deleteGroup: "Hapus grup",
     manage: "Kelola host",
