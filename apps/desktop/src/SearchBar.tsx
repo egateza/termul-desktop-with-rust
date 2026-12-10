@@ -4,8 +4,8 @@ import { Icon } from "./icons";
 import type { SearchResults } from "./search";
 
 interface Props {
-  /** `false` kalau tidak ditemukan. */
-  onSearch: (text: string, direction: "next" | "previous", typing: boolean) => boolean;
+  /** `false` kalau tidak ditemukan. `matchCase` membedakan huruf besar dan kecil. */
+  onSearch: (text: string, direction: "next" | "previous", typing: boolean, matchCase: boolean) => boolean;
   onClose: () => void;
   /** Berubah setiap pencarian diminta lagi; kolomnya lalu difokuskan dan isinya dipilih. */
   request: number;
@@ -22,9 +22,16 @@ export function SearchBar({ onSearch, onClose, request, results }: Props) {
   }, [request]);
   const [text, setText] = useState("");
   const [found, setFound] = useState(true);
+  const [matchCase, setMatchCase] = useState(false);
 
-  const search = (value: string, direction: "next" | "previous", typing = false) =>
-    setFound(onSearch(value, direction, typing) || value === "");
+  const search = (value: string, direction: "next" | "previous", typing = false, exact = matchCase) =>
+    setFound(onSearch(value, direction, typing, exact) || value === "");
+  /** Hasilnya langsung dihitung ulang, tanpa pindah dari posisi sekarang kalau masih cocok. */
+  const toggleCase = () => {
+    setMatchCase(!matchCase);
+    search(text, "previous", true, !matchCase);
+    input.current?.focus();
+  };
 
   return (
     <form
@@ -39,6 +46,9 @@ export function SearchBar({ onSearch, onClose, request, results }: Props) {
         } else if (event.key === "Enter" && event.shiftKey) {
           event.preventDefault();
           search(text, "next");
+        } else if (event.altKey && event.code === "KeyC") {
+          event.preventDefault();
+          toggleCase();
         }
       }}
     >
@@ -68,6 +78,16 @@ export function SearchBar({ onSearch, onClose, request, results }: Props) {
           </span>
         )
       )}
+      <button
+        type="button"
+        className="button match-case"
+        aria-pressed={matchCase}
+        aria-label={t.terminal.matchCase}
+        data-tip={`${t.terminal.matchCase} (Alt+C)`}
+        onClick={toggleCase}
+      >
+        Aa
+      </button>
       <button type="submit" className="button" data-tip="Enter" aria-label={t.terminal.previous}>
         <Icon name="chevron-down" className="flip" />
       </button>

@@ -430,6 +430,7 @@ export const id = {
     reconnect: "Sambung lagi (Enter)",
     search: "Cari di terminal",
     notFound: "Tidak ada",
+    matchCase: "Bedakan huruf besar dan kecil",
     matches: (current: number, total: number) => `${current} dari ${total}`,
     manyMatches: (total: number) => `Lebih dari ${total}`,
     previous: "Sebelumnya",

@@ -71,6 +71,7 @@ export function TerminalView(props: Props) {
   /** 0 = tertutup. Naik setiap Ctrl+F, supaya kolom pencarian yang sudah terbuka difokuskan lagi. */
   const [searching, setSearching] = useState(0);
   const [results, setResults] = useState<SearchResults | null>(null);
+  const searchCase = useRef(false);
   const [snippets, setSnippets] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
   /**
@@ -490,11 +491,16 @@ export function TerminalView(props: Props) {
         <SearchBar
           request={searching}
           results={results}
-          onSearch={(text, direction, typing) => {
-            const decorations = searchDecorations(theme);
+          onSearch={(text, direction, typing, caseSensitive) => {
+            // Addon menyimpan hasil per kata, tanpa melihat opsi ini, jadi hasil lamanya dibuang dulu.
+            if (searchCase.current !== caseSensitive) {
+              searchCase.current = caseSensitive;
+              search.current?.clearDecorations();
+            }
+            const options = { caseSensitive, decorations: searchDecorations(theme) };
             return direction === "next"
-              ? (search.current?.findNext(text, { decorations }) ?? false)
-              : (search.current?.findPrevious(text, { incremental: typing, decorations }) ?? false);
+              ? (search.current?.findNext(text, options) ?? false)
+              : (search.current?.findPrevious(text, { ...options, incremental: typing }) ?? false);
           }}
           onClose={() => {
             setSearching(0);

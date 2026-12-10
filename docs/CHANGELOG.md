@@ -4,6 +4,11 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
 ## 2026-12-10
 
+- **Pencarian di terminal bisa membedakan huruf besar dan kecil** (permintaan user): tombol "Aa" di form pencarian,
+  atau Alt+C seperti di VS Code. Bawaannya tetap tidak membedakan, dan pilihannya tidak disimpan. Jumlah hasil dan
+  sorotannya langsung dihitung ulang; addon pencarian xterm menyimpan hasil per kata tanpa melihat opsi ini, jadi hasil
+  lamanya dibuang setiap kali opsi berubah. Aturan CSS tombol yang menyala (`aria-pressed`) kini berlaku untuk `.button`
+  juga, bukan hanya `.plain`, sehingga tombol Urutkan di Kelola host ikut terlihat menyala selama mode urut.
 - **Pencarian di terminal menampilkan jumlah hasil** (permintaan user), misalnya "2 dari 3", dan semua kata yang cocok
   diberi bingkai kuning tema terminal; yang sedang dipilih tetap terseleksi. Hanya bingkai, supaya warna teksnya tetap
   terbaca. Sorotan ini memakai API decoration xterm yang masih berstatus proposed, jadi terminal kini dibuat dengan

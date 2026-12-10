@@ -138,7 +138,7 @@ button:not(.button):active:not(:disabled) {
 
 /* Tombol yang sedang terpilih atau menyala tetap terlihat terpilih saat di-hover dan ditekan. */
 :is(.manager, .settings, .releases) nav button[aria-current],
-.plain[aria-pressed="true"] {
+:is(.plain, .button)[aria-pressed="true"] {
   --button-hover: color-mix(in srgb, var(--selection) 85%, var(--foreground));
   --button-active: color-mix(in srgb, var(--selection) 72%, var(--foreground));
 }
@@ -3579,8 +3579,8 @@ progress::-webkit-progress-value {
   border-radius: var(--control-radius);
 }
 
-/* Tombol nyala/mati, misalnya Panel PC: terlihat sedang menyala. */
-.plain[aria-pressed="true"] {
+/* Tombol nyala/mati, misalnya Panel PC atau "Aa" di pencarian: terlihat sedang menyala. */
+:is(.plain, .button)[aria-pressed="true"] {
   color: var(--on-selection);
   background: var(--selection);
 }
