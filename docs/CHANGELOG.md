@@ -4,9 +4,6 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
 ## 2026-12-10
 
-- **Ukuran ikon bawaan menjadi 20 px** (permintaan user), dari 16 px. Berlaku untuk semua `<Icon>` tanpa ukuran
-  sendiri: tombol, menu, Kelola host, Pengaturan, dan panel file. Ukuran 14 dan 12 px yang sengaja dipasang untuk baris
-  rapat (tab, sidebar, toast) tidak berubah. Tombol lipat sidebar ikut bawaan.
 - **Panel host bisa dilipat** (permintaan user). Tombol ikon bilah samping di title bar, tepat setelah wordmark, dan
   shortcut `Ctrl+Shift+B` (bisa diganti di Pengaturan; bukan Ctrl+B, yang dipakai tmux sebagai prefix). Area kerja
   langsung memakai lebar yang dibebaskan. Statusnya disimpan di pengaturan `sidebarHidden`, jadi tetap terlipat setelah
