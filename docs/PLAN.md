@@ -360,6 +360,9 @@ Fitur Fase 3 lainnya:
   Jalankan ulang lalu Enter menjalankannya lagi, dan menutup tab yang sedang menjalankan `ping -t` menghentikan cmd,
   ping, dan conhost tanpa sisa. Menunggu dicoba user. Konfirmasi tutup saat ada perintah yang masih berjalan (versi
   Java) belum dibawa
+- [ ] FTP/FTPS: profil dengan jenis protokol, panel file yang sama dengan SFTP, sertifikat FTPS diverifikasi dan diingat
+  seperti host key, password di vault. Dipindah dari Backlog atas permintaan user 2026-12-10. Acuan: kode, test, dan ADR
+  FTP versi Java; keputusan keamanannya dicatat di ADR
 - [ ] Port forwarding local, remote, dynamic
 - [ ] Split tab
 - [x] Snippet seperti versi Java (ADR 0016): menu di terminal per favorit dan kategori, dengan pencarian, dibuka dan
@@ -398,7 +401,7 @@ Supaya tidak ada kejutan, build macOS dijalankan di CI sejak awal Fase 2.
 
 ## Backlog
 
-Dikerjakan hanya kalau terasa kurang setelah dipakai: FTP/FTPS, highlight teks, theme editor, upload
+Dikerjakan hanya kalau terasa kurang setelah dipakai: highlight teks, theme editor, upload
 antar-server, ikuti folder terminal, dua panel file (lokal dan server), lepas tab, tray, run at startup, menu Explorer, layar
 idle, streak, agent SSH, dan Linux.
 
@@ -444,8 +447,9 @@ sungguhan. MVP meniru perilaku itu supaya profil lama tetap jalan.
 
 ## Langkah berikutnya
 
-Pekerjaan kode (disepakati user 2026-12-09): lima task paritas versi Java di Fase 3 sesuai urutannya, lalu kunci profil
-sensitif (selesai), terminal lokal (selesai), port forwarding, split tab, dan terakhir auto-sudo.
+Pekerjaan kode (disepakati user 2026-12-09, FTP/FTPS disisipkan 2026-12-10): lima task paritas versi Java di Fase 3
+sesuai urutannya, lalu kunci profil sensitif (selesai), terminal lokal (selesai), FTP/FTPS, port forwarding, split tab,
+dan terakhir auto-sudo.
 
 Uji oleh user:
 
