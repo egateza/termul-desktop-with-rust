@@ -12,7 +12,8 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
   karakter kontrolnya dan dipotong 80 karakter. Hasilnya disimpan di field `os` profil, dengan bentuk yang sama dengan
   versi Java, jadi profil hasil impor langsung berikon. Field ini hanya diisi deteksi: form Edit tidak bisa mengubahnya,
   dan nilai yang rusak dibaca sebagai belum terdeteksi. Ikon dipilih dari id, lalu `ID_LIKE` (Linux Mint memakai ikon
-  Ubuntu), lalu ikon Linux; host yang belum terdeteksi memakai ikon host. Environment kini menjadi titik kecil di
+  Ubuntu), lalu ikon Linux; host yang belum terdeteksi memakai ikon host. Ikonnya 20 px di semua tempat (pilihan user), sedikit
+  lebih besar dari ikon lain supaya logonya terbaca. Environment kini menjadi titik kecil di
   sudut ikon, dan tidak tampil untuk "Tanpa environment". Tab SFTP saja tidak mendeteksi: di server dengan
   `MaxSessions 1`, perintahnya bisa merebut satu-satunya channel dari panel file. Ikon `os-*` disalin dari prototyper.
   Sekalian diperbaiki: ikon dengan warna aksen hilang di tab aktif yang berlatar aksen; di sana aksennya kini mengikuti

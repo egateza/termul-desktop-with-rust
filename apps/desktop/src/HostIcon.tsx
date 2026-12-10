@@ -6,7 +6,7 @@ import type { Host } from "./ipc";
 export function HostIcon({ host, icon }: { host: Host; icon?: IconName }) {
   return (
     <span className="host-icon">
-      <Icon name={icon ?? osIcon(host.os)} />
+      <Icon name={icon ?? osIcon(host.os)} size={20} />
       <span className="environment" data-environment={host.environment} />
     </span>
   );
