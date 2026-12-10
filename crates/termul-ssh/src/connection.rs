@@ -7,6 +7,7 @@ use russh::client::{self, Handle, Msg};
 use russh::keys::{Algorithm, PublicKey, PublicKeyOrCertificate};
 use russh::{ChannelMsg, ChannelReadHalf, ChannelWriteHalf, Disconnect, Preferred, SshId};
 use termul_core::Secret;
+use termul_core::os::{OS_RELEASE_COMMAND, OsInfo};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio::task::spawn_blocking;
@@ -348,6 +349,16 @@ impl Connection {
         }
     }
 
+    /// OS server dari `/etc/os-release`. `None` kalau tidak terbaca, misalnya server Windows atau akun yang hanya boleh
+    /// SFTP. Tidak pernah gagal dengan error, karena ini hanya untuk ikon.
+    pub async fn detect_os(&self) -> Option<OsInfo> {
+        let output = self.exec(OS_RELEASE_COMMAND, None, OS_TIMEOUT).await.ok()?;
+        if output.stdout.len() > MAX_OS_OUTPUT {
+            return None;
+        }
+        OsInfo::parse(&String::from_utf8_lossy(&output.stdout))
+    }
+
     /// Selesai saat koneksi ini putus: diputus server, jaringannya hilang, atau server diam terlalu lama (keep-alive).
     /// Untuk koneksi tanpa shell, misalnya tab SFTP saja, yang tidak punya output untuk menandai putusnya koneksi.
     pub async fn closed(&self) {
@@ -379,6 +390,10 @@ impl From<russh::Error> for SshError {
         }
     }
 }
+
+/// Seperti versi Java: `os-release` jauh lebih kecil dari ini, jadi yang lebih besar bukan `os-release`.
+const MAX_OS_OUTPUT: usize = 16 * 1024;
+const OS_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Batas stdout dan stderr yang disimpan dari [`Connection::exec`].
 pub const MAX_EXEC_OUTPUT: usize = 64 * 1024;

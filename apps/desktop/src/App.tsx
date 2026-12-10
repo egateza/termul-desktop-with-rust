@@ -11,6 +11,7 @@ import type { ImportSource } from "./ImportButton";
 import { type ActiveWork, activeWork, editsClosedBy, type OpenTab, tabsNeedConfirm } from "./closing";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { address, hostsIn, withDisabled } from "./hosts";
+import { HostIcon } from "./HostIcon";
 import { Icon, IconPackContext } from "./icons";
 import { MessagesContext, messagesFor } from "./i18n";
 import {
@@ -170,11 +171,15 @@ export function App() {
   const [newest] = updates.releases ?? [];
   const { ready: themeReady, theme, themes, problems, terminal, select, duplicate } = useThemes(report);
 
-  useEffect(() => {
+  const reloadHosts = useCallback(() => {
     listHosts().then(setList, report);
+  }, [report]);
+
+  useEffect(() => {
+    reloadHosts();
     vaultState(setVault).then(setVault, report);
     shellList().then(setShells, report);
-  }, [report]);
+  }, [report, reloadHosts]);
 
   useEffect(() => {
     document.documentElement.lang = t.locale;
@@ -208,9 +213,9 @@ export function App() {
     (start: FormTarget | null) => {
       setManager({ start });
       // Daftar "Terakhir dipakai" diubah Rust setiap kali sebuah host tersambung.
-      listHosts().then(setList, report);
+      reloadHosts();
     },
-    [report],
+    [reloadHosts],
   );
   const bindings = useMemo(
     () => resolveShortcuts(settings.shortcuts, settings.disabledShortcuts),
@@ -607,8 +612,7 @@ export function App() {
                       <button type="button" onClick={() => setActive(tab.id)}>
                         {tab.kind === "ssh" ? (
                           <>
-                            <span className="environment" data-environment={tab.host.environment} />
-                            {tab.filesOnly && <Icon name="sftp" className="shell-icon" />}
+                            <HostIcon host={tab.host} icon={tab.filesOnly ? "sftp" : undefined} />
                           </>
                         ) : (
                           <Icon name="terminal" className="shell-icon" />
@@ -714,6 +718,7 @@ export function App() {
                       onOpenSnippets={() => setSnippetsOpen(true)}
                       onEnded={setSessionNotice}
                       onConnected={markConnected}
+                      onHostChanged={reloadHosts}
                     />
                   ))}
                   <ToastHost>

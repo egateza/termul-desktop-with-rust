@@ -1,6 +1,7 @@
 import { type KeyboardEvent, type MouseEvent, useState } from "react";
 import { enabledGroups, foldKey, searchGroups, shellKey, toggleFold } from "./hosts";
 import { useMessages } from "./i18n";
+import { HostIcon } from "./HostIcon";
 import { Icon } from "./icons";
 import { ImportButton, type ImportSource } from "./ImportButton";
 import { useShortcut, withKey } from "./ShortcutsContext";
@@ -141,7 +142,7 @@ export function HostPanel(props: Props) {
                       onContextMenu={menu({ kind: "shell", shell }, key)}
                       onKeyDown={openOnEnter(key, () => onOpenShell(shell))}
                     >
-                      <Icon name="terminal" size={14} className="shell-icon" />
+                      <Icon name="terminal" className="shell-icon" />
                       <span className="host-name">{shell.name}</span>
                       <span className="host-address">{shell.program}</span>
                     </button>
@@ -182,7 +183,7 @@ export function HostPanel(props: Props) {
                     onContextMenu={menu({ kind: "host", host }, host.id)}
                     onKeyDown={openOnEnter(host.id, () => onConnect(host))}
                   >
-                    <span className="environment" data-environment={host.environment} />
+                    <HostIcon host={host} />
                     <span className="host-name">{host.name}</span>
                     <span className="host-address">
                       {host.username}@{host.host}

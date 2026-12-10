@@ -3,7 +3,7 @@
 //!
 //! Akhir sesi ditampilkan UI sebagai notifikasi singkat dan detailnya masuk log. Di terminal hanya ada output server.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::env;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -18,10 +18,11 @@ use termul_core::Secret;
 use termul_core::profile::{self, HostProfile, ProfileError, ProfileStore, Profiles};
 use termul_ssh::host_key::HostKeyRejection;
 use termul_ssh::{
-    AuthMethod, KnownHosts, PtySize, ShellEvent, ShellInput, ShellOutput, SshError, Target, connect,
+    AuthMethod, Connection, KnownHosts, PtySize, ShellEvent, ShellInput, ShellOutput, SshError,
+    Target, connect,
 };
 use tokio::sync::{Semaphore, mpsc, oneshot};
-use tokio::task::spawn_blocking;
+use tokio::task::{AbortHandle, spawn_blocking};
 use tokio::time::{Instant, timeout_at};
 use uuid::Uuid;
 
@@ -53,6 +54,8 @@ pub enum TabState {
         notice: Notice,
         lost: bool,
     },
+    /// OS server baru terdeteksi atau berubah, dan sudah tersimpan di profil.
+    Os,
 }
 
 /// Koneksi yang sudah tersambung putus di tengah jalan. Shell yang keluar memberi exit code, sedangkan tab yang ditutup
@@ -239,6 +242,8 @@ struct Tab {
 
 pub struct Sessions {
     tabs: Mutex<HashMap<u32, Tab>>,
+    /// Profil yang OS-nya sudah dideteksi selama aplikasi berjalan, seperti versi Java: sekali per profil.
+    detected: Arc<Mutex<HashSet<Uuid>>>,
     profiles: Arc<ProfileStore>,
     known_hosts: Arc<KnownHosts>,
     vault: Arc<Vault>,
@@ -252,6 +257,7 @@ impl Sessions {
     ) -> Self {
         Self {
             tabs: Mutex::default(),
+            detected: Arc::default(),
             profiles,
             known_hosts,
             vault,
@@ -259,7 +265,7 @@ impl Sessions {
     }
 
     fn lock(&self) -> MutexGuard<'_, HashMap<u32, Tab>> {
-        self.tabs.lock().unwrap_or_else(PoisonError::into_inner)
+        lock(&self.tabs)
     }
 
     pub fn files(&self, id: u32) -> Result<Arc<Files>, String> {
@@ -408,6 +414,7 @@ pub fn ssh_open(
     } = sessions.open_tab(id, Some(host), on_output)?;
     let profiles = Arc::clone(&sessions.profiles);
     let used = Arc::clone(&sessions.profiles);
+    let detected = Arc::clone(&sessions.detected);
     let known_hosts = Arc::clone(&sessions.known_hosts);
     let prompter = VaultPrompter {
         vault: Arc::clone(&sessions.vault),
@@ -428,6 +435,7 @@ pub fn ssh_open(
                     state: &on_state,
                     screen: &screen,
                     profiles: used,
+                    detected,
                     files: &files,
                 };
                 let result = session.run(receiver, closed, &known_hosts, &prompter).await;
@@ -441,6 +449,19 @@ pub fn ssh_open(
         end_tab(&connected, &screen, &on_state, ending.notice, lost).await;
     });
     Ok(())
+}
+
+/// Menghentikan deteksi OS saat sesinya selesai, termasuk saat berhenti karena error.
+struct Detection(AbortHandle);
+
+impl Drop for Detection {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 // Command sinkron dijalankan berurutan, jadi urutan ketikan terjaga.
@@ -551,6 +572,7 @@ struct Session<'a> {
     screen: &'a Screen,
     state: &'a Channel<TabState>,
     profiles: Arc<ProfileStore>,
+    detected: Arc<Mutex<HashSet<Uuid>>>,
     files: &'a Files,
 }
 
@@ -583,6 +605,7 @@ impl Session<'_> {
         self.connected.store(true, Ordering::Relaxed);
         let _ = self.state.send(TabState::Connected);
         self.mark_used();
+        let _detection = self.detect_os(&connection);
 
         let exit = if let Some((mut output, shell_input)) = shell {
             if let Some(directory) = &self.directory {
@@ -619,6 +642,40 @@ impl Session<'_> {
                 log::warn!("Daftar terakhir dipakai gagal disimpan. {error}");
             }
         });
+    }
+
+    /// Berjalan di samping sesi, dan berhenti bersamanya. Yang gagal dicoba lagi pada koneksi berikutnya. Tidak di tab
+    /// tanpa shell: di server dengan `MaxSessions 1`, perintahnya bisa merebut satu-satunya channel dari panel file.
+    fn detect_os(&self, connection: &Arc<Connection>) -> Option<Detection> {
+        let id = self.target.profile;
+        if self.files_only || !lock(&self.detected).insert(id) {
+            return None;
+        }
+        let (connection, profiles) = (Arc::clone(connection), Arc::clone(&self.profiles));
+        let (detected, state, address) = (
+            Arc::clone(&self.detected),
+            self.state.clone(),
+            self.target.address(),
+        );
+        let task = tokio::spawn(async move {
+            let Some(os) = connection.detect_os().await else {
+                log::info!("{address}: OS tidak terdeteksi");
+                lock(&detected).remove(&id);
+                return;
+            };
+            log::info!("{address}: OS {}", os.label());
+            let saved =
+                spawn_blocking(move || profiles.update(|profiles| profiles.set_os(id, os))).await;
+            match saved {
+                Ok(Ok((_, true))) => {
+                    let _ = state.send(TabState::Os);
+                }
+                Ok(Ok((_, false))) => {}
+                Ok(Err(error)) => log::warn!("OS host gagal disimpan. {error}"),
+                Err(_) => log::warn!("OS host gagal disimpan"),
+            }
+        });
+        Some(Detection(task.abort_handle()))
     }
 
     /// Selama menyambung, dan di tab tanpa shell, ukuran terakhir diingat dan ketikan diabaikan.

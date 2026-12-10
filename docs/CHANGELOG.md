@@ -4,6 +4,19 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
 ## 2026-12-10
 
+- **Deteksi OS server, dengan ikon OS di panel host, tab, dan Kelola host, seperti versi Java** (permintaan user).
+  Setelah tab terminal tersambung, Rust menjalankan perintah tetap `cat /etc/os-release || cat /usr/lib/os-release`
+  (`Connection::detect_os`, batas 10 detik dan 16 KB) di samping sesi, sekali per profil selama aplikasi berjalan;
+  yang gagal dicoba lagi pada koneksi berikutnya. Isinya dari server, jadi diperlakukan tidak tepercaya
+  (`termul_core::os`, port dari `OsInfo` Java beserta test-nya): id hanya `[a-z0-9._-]` sampai 32 karakter, teks dibuang
+  karakter kontrolnya dan dipotong 80 karakter. Hasilnya disimpan di field `os` profil, dengan bentuk yang sama dengan
+  versi Java, jadi profil hasil impor langsung berikon. Field ini hanya diisi deteksi: form Edit tidak bisa mengubahnya,
+  dan nilai yang rusak dibaca sebagai belum terdeteksi. Ikon dipilih dari id, lalu `ID_LIKE` (Linux Mint memakai ikon
+  Ubuntu), lalu ikon Linux; host yang belum terdeteksi memakai ikon host. Environment kini menjadi titik kecil di
+  sudut ikon, dan tidak tampil untuk "Tanpa environment". Tab SFTP saja tidak mendeteksi: di server dengan
+  `MaxSessions 1`, perintahnya bisa merebut satu-satunya channel dari panel file. Ikon `os-*` disalin dari prototyper.
+  Sekalian diperbaiki: ikon dengan warna aksen hilang di tab aktif yang berlatar aksen; di sana aksennya kini mengikuti
+  warna teks, seperti badge update. Integration test `os_server_terdeteksi_dari_os_release`.
 - **Tab baru tidak lagi ikut membuka panel file** (laporan user). Status panel file tadinya satu untuk semua tab:
   begitu panel dibuka di satu tab (Ctrl+Shift+F, atau "Buka dengan panel file" di menu sebelumnya), setiap tab SSH yang
   dibuka sesudahnya langsung menampilkan panel file juga. Kini statusnya per tab (`toggledTab`), jadi tab baru selalu

@@ -702,6 +702,8 @@ export const id = {
     noSecrets: "Belum ada",
     secretNames: { login: "login", passphrase: "passphrase", sudo: "sudo", root: "root" } satisfies typeof SECRET,
     sensitiveOn: "Ya, paste dikonfirmasi",
+    os: "Sistem operasi",
+    osUnknown: "Belum terdeteksi. Dibaca saat tersambung",
     notes: "Catatan",
     connect: "Connect",
     duplicate: "Duplikat",

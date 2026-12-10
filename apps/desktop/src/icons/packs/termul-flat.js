@@ -4,7 +4,7 @@
 //
 // Arti warna: slate/mist = terminal dan mesin, amber = folder dan kunci, teal = jaringan dan data masuk,
 // pink = data keluar dan bagian aktif, hijau = tambah/berhasil, merah = hapus/gagal.
-import line, { FLAME, FLAME_CORE, FIRE, EMBER } from './termul-line.js';
+import line, { FLAME, FLAME_CORE, FIRE, EMBER, LOGO, BERRY_SEEDS, UBUNTU_DOTS, WINDOWS_PANES, DOCKER_BOXES } from './termul-line.js';
 
 const palette = {
   slate: '#6678b0',
@@ -50,6 +50,8 @@ const R = (color, x, y, w, h, rx) => `<rect fill="{${color}}" x="${x}" y="${y}" 
 const C = (color, x, y, r) => `<circle fill="{${color}}" cx="${x}" cy="${y}" r="${r}"/>`;
 const S = (color, d, w = 2) => `<path stroke="{${color}}" stroke-width="${w}" ${ROUND} d="${d}"/>`;
 const O = (color, x, y, r, w) => `<circle stroke="{${color}}" stroke-width="${w}" cx="${x}" cy="${y}" r="${r}"/>`;
+const HEX = (hex, d) => `<path fill="${hex}" d="${d}"/>`;
+const HC = (hex, x, y, r) => `<circle fill="${hex}" cx="${x}" cy="${y}" r="${r}"/>`;
 const B = (color, d, w = 1.5) => `<path fill="{${color}}" stroke="{${color}}" stroke-width="${w}" ${ROUND} d="${d}"/>`;
 
 const PANEL = R('slate', 2, 4, 20, 16, 3);
@@ -182,6 +184,21 @@ const art = {
   'open-external': [S('slate', 'M10.5 4.5H7a3 3 0 0 0-3 3V17a3 3 0 0 0 3 3h9.5a3 3 0 0 0 3-3v-3.5', 2.75), S('pink', 'M14.5 3.5h6v6M20.5 3.5L12 12', 2.75)],
   'import': [S('slate', 'M14.5 4H18a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3h-3.5', 2.75), S('teal', 'M3 12h11.5M10.75 8l4 4-4 4', 2.75)],
   'export': [S('slate', 'M9.5 4H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h3.5', 2.75), S('pink', 'M9.5 12H21M17 8l4 4-4 4', 2.75)],
+
+  // Sistem operasi: warna khas tiap merek ditulis langsung (tidak ikut palet).
+  'os-linux': [HEX('#3a3f4b', LOGO.tux), HEX('#ffffff', LOGO.tuxBelly + 'z'), HC('#ffffff', 10.5, 7.5, 1.1), HC('#ffffff', 13.5, 7.5, 1.1), HC('#1b1d26', 10.7, 7.6, 0.5), HC('#1b1d26', 13.3, 7.6, 0.5), HEX('#f5b62e', 'M10.25 9.5h3.5L12 11z'), `<rect fill="#f5b62e" x="6" y="18.5" width="5" height="2.5" rx="1.25"/><rect fill="#f5b62e" x="13" y="18.5" width="5" height="2.5" rx="1.25"/>`],
+  'os-ubuntu': [HC('#e95420', 12, 12, 10), `<circle stroke="#ffffff" stroke-width="2" cx="12" cy="12" r="5.5"/>`, ...UBUNTU_DOTS.map(([x, y]) => HC('#e95420', x, y, 2.8) + HC('#ffffff', x, y, 1.8))],
+  'os-debian': [`<path stroke="#d70a53" stroke-width="2.5" stroke-linecap="round" d="${LOGO.debian}"/>`],
+  'os-redhat': [HEX('#ee0000', LOGO.hatCrown), HEX('#ee0000', LOGO.hatBrim)],
+  'os-arch': [HEX('#1793d1', LOGO.arch)],
+  'os-alpine': [HEX('#0d597f', LOGO.hexagon), HEX('#ffffff', LOGO.mountains)],
+  'os-freebsd': [`<path fill="#ab2b28" stroke="#ab2b28" stroke-width="1.5" stroke-linejoin="round" d="${LOGO.horns.replace(/M18/, 'zM18')}z"/>`, HC('#ab2b28', 12, 13, 7.5), `<path stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" d="M8 11a4.5 4.5 0 0 1 3-2.5"/>`],
+  'os-opensuse': [HEX('#73ba25', LOGO.gecko), HC('#ffffff', 16.5, 11, 1.8), HC('#1b1d26', 16.7, 11, 0.8)],
+  'os-windows': WINDOWS_PANES.map(([x, y]) => `<rect fill="#0078d4" x="${x}" y="${y}" width="7.75" height="7.75" rx="1"/>`),
+  'os-macos': [HEX('#a6adbb', LOGO.apple), HEX('#a6adbb', LOGO.appleLeaf)],
+  'os-raspberry-pi': [HEX('#3fae49', LOGO.berryLeaves), HEX('#c51a4a', LOGO.berry), ...BERRY_SEEDS.map(([x, y]) => HC('#ffffff', x, y, 0.8))],
+  'os-docker': [HEX('#2496ed', LOGO.whale), ...DOCKER_BOXES.map(([x, y]) => `<rect fill="#2496ed" x="${x}" y="${y}" width="3" height="3" rx="0.5"/>`), HC('#ffffff', 17.5, 14, 0.8)],
+  'os-routeros': [R('slate', 3, 12.5, 18, 7, 2), S('mist', 'M7 12.5V6.5M17 12.5V6.5', 2), C('green', 7, 16, 1.2), C('aqua', 10, 16, 1.2), S('mist', 'M13.5 16h4', 2)],
 };
 
 export default {

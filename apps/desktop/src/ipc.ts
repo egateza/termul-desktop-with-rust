@@ -195,8 +195,19 @@ export interface HostInput {
   sensitive: boolean | null;
 }
 
+/** OS server hasil deteksi, dari `/etc/os-release`. Isinya dari server, sudah dibersihkan di Rust. */
+export interface OsInfo {
+  id: string;
+  versionId?: string;
+  prettyName?: string;
+  /** Distro induknya, misalnya `["ubuntu", "debian"]` untuk Linux Mint. */
+  idLike?: string[];
+}
+
 export interface Host extends HostInput {
   id: string;
+  /** Tidak ada kalau belum pernah terdeteksi. */
+  os?: OsInfo;
   /** Keputusan akhir dari `sensitive` dan `environment`. */
   guarded: boolean;
 }
@@ -879,7 +890,11 @@ export interface TerminalSize {
 }
 
 /** `lost` = koneksi yang sudah tersambung putus di tengah jalan, jadi tab menyambung ulang sendiri. */
-export type TabState = { kind: "connected" } | { kind: "ended"; notice: SessionNotice; lost: boolean };
+export type TabState =
+  | { kind: "connected" }
+  | { kind: "ended"; notice: SessionNotice; lost: boolean }
+  /** OS host baru terdeteksi dan tersimpan; daftar host perlu dimuat ulang. */
+  | { kind: "os" };
 
 /** Cara sebuah sesi berakhir. Detailnya ada di log. */
 export interface SessionNotice {

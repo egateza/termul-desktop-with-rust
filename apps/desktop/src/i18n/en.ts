@@ -682,6 +682,8 @@ export const en: Messages = {
     noSecrets: "None",
     secretNames: { login: "login", passphrase: "passphrase", sudo: "sudo", root: "root" },
     sensitiveOn: "Yes, pastes are confirmed",
+    os: "Operating system",
+    osUnknown: "Not detected yet. Read when connected",
     notes: "Notes",
     connect: "Connect",
     duplicate: "Duplicate",

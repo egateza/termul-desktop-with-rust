@@ -9,6 +9,8 @@ import {
   hostsIn,
   hostsWithin,
   matches,
+  osIcon,
+  osLabel,
   NO_SELECTION,
   searchGroups,
   select,
@@ -184,4 +186,22 @@ it("grup yang ditutup tersimpan tanpa duplikat dan terurut", () => {
   const closed = toggleFold(toggleFold([], foldKey("Produksi")), foldKey("Dev"));
   expect(closed).toEqual(["group:Dev", "group:Produksi"]);
   expect(toggleFold(closed, foldKey("Produksi"))).toEqual(["group:Dev"]);
+});
+
+describe("OS host", () => {
+  it("memakai ikon distro, lalu distro induknya, lalu ikon Linux", () => {
+    expect(osIcon(undefined)).toBe("host");
+    expect(osIcon({ id: "ubuntu" })).toBe("os-ubuntu");
+    expect(osIcon({ id: "rocky", idLike: ["rhel", "centos", "fedora"] })).toBe("os-redhat");
+    expect(osIcon({ id: "linuxmint", idLike: ["ubuntu", "debian"] })).toBe("os-ubuntu");
+    expect(osIcon({ id: "gentoo" })).toBe("os-linux");
+    // Id dari server tidak boleh mengenai isi prototype objek.
+    expect(osIcon({ id: "constructor", idLike: ["__proto__"] })).toBe("os-linux");
+  });
+
+  it("label seperti versi Java", () => {
+    expect(osLabel({ id: "ubuntu", versionId: "22.04", prettyName: "Ubuntu 22.04.4 LTS" })).toBe("Ubuntu 22.04.4 LTS");
+    expect(osLabel({ id: "alpine", versionId: "3.20.3" })).toBe("alpine 3.20.3");
+    expect(osLabel({ id: "arch" })).toBe("arch");
+  });
 });

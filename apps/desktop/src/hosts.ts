@@ -1,4 +1,5 @@
-import type { Host, HostChange, HostGroup, HostList } from "./ipc";
+import type { IconName } from "./icons";
+import type { Host, HostChange, HostGroup, HostList, OsInfo } from "./ipc";
 import { matchesWords } from "./search";
 
 /** Yang dipilih di kolom kiri pengelola host. `local` berisi terminal lokal, bukan host. */
@@ -22,6 +23,45 @@ export function enabledGroups(groups: HostGroup[], disabled: readonly string[]):
     .map(({ name, hosts }) => ({ name, hosts: hosts.filter(({ id }) => !disabled.includes(id)), had: hosts.length }))
     .filter(({ hosts, had }) => hosts.length > 0 || had === 0)
     .map(({ name, hosts }) => ({ name, hosts }));
+}
+
+// Map, bukan objek biasa: id dari server seperti `constructor` tidak boleh mengenai isi prototype.
+const OS_ICONS: ReadonlyMap<string, IconName> = new Map(Object.entries({
+  ubuntu: "os-ubuntu",
+  debian: "os-debian",
+  raspbian: "os-raspberry-pi",
+  rhel: "os-redhat",
+  centos: "os-redhat",
+  fedora: "os-redhat",
+  rocky: "os-redhat",
+  almalinux: "os-redhat",
+  ol: "os-redhat",
+  amzn: "os-redhat",
+  arch: "os-arch",
+  manjaro: "os-arch",
+  alpine: "os-alpine",
+  freebsd: "os-freebsd",
+  opensuse: "os-opensuse",
+  "opensuse-leap": "os-opensuse",
+  "opensuse-tumbleweed": "os-opensuse",
+  sles: "os-opensuse",
+  suse: "os-opensuse",
+  // Penanda versi Java untuk host yang hanya dibuka lewat SFTP dan OS-nya tidak terbaca.
+  sftp: "sftp",
+} satisfies Record<string, IconName>));
+
+/** Ikon OS host. Distro yang tidak dikenal memakai distro induknya (`ID_LIKE`), lalu ikon Linux. */
+export function osIcon(os: OsInfo | undefined): IconName {
+  if (!os) {
+    return "host";
+  }
+  const ids = [os.id, ...(os.idLike ?? [])];
+  return ids.map((id) => OS_ICONS.get(id)).find((icon) => icon !== undefined) ?? "os-linux";
+}
+
+/** Seperti `OsInfo::label` di Rust: nama lengkapnya, atau id dan versinya. */
+export function osLabel(os: OsInfo): string {
+  return os.prettyName ?? [os.id, os.versionId].filter(Boolean).join(" ");
 }
 
 export function address({ username, host, port }: Host): string {

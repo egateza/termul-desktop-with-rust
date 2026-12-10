@@ -671,3 +671,21 @@ async fn exec_mengirim_stdin_dan_membatasi_output() {
     let after = connection.exec("echo masih", None, limit).await.unwrap();
     assert_eq!(after.stdout, b"masih\n");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn os_server_terdeteksi_dari_os_release() {
+    let server = Server::start().await;
+    let target = server.target(BY_KEY, server.key("ed25519"));
+    let connection = server
+        .connect(&target, &User::answering(&[]))
+        .await
+        .unwrap();
+
+    let os = connection.detect_os().await.unwrap();
+    assert_eq!(
+        (os.id.as_str(), os.version_id.as_deref()),
+        ("debian", Some("12"))
+    );
+    assert!(os.pretty_name.unwrap().starts_with("Debian GNU/Linux 12"));
+}

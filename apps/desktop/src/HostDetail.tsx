@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { address, sshCommand } from "./hosts";
+import { address, osLabel, sshCommand } from "./hosts";
 import { KnownHostsDialog } from "./KnownHostsDialog";
 import { HostTest } from "./HostTest";
 import { useMessages } from "./i18n";
@@ -173,6 +173,7 @@ function OneHost({ host, list, hosts, onError, ...actions }: Props & { host: Hos
     [t.form.jump, jump?.name ?? t.manager.noJump],
     [t.manager.usedBy, usedBy.map(({ name }) => name).join(", ")],
     [t.form.directory, host.initialDirectory ?? t.manager.homeDirectory],
+    [t.manager.os, host.os ? osLabel(host.os) : t.manager.osUnknown],
     [t.form.environment, t.form.environments[host.environment]],
     [t.form.sensitive, host.guarded ? t.manager.sensitiveOn : t.form.no],
     [t.manager.notes, host.notes],

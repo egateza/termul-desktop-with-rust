@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 use crate::files::write_atomic;
 use crate::json::or_default;
+use crate::os::OsInfo;
 
 const VERSION: u32 = 1;
 /// Versi file Ekspor, sama dengan `ProfileTransfer.VERSION` versi Java.
@@ -69,6 +70,13 @@ pub struct HostProfile {
     /// `None` berarti mengikuti environment.
     #[serde(default)]
     pub sensitive: Option<bool>,
+    /// Hasil deteksi OS saat tersambung. Diisi lewat [`Profiles::set_os`], bukan dari form.
+    #[serde(
+        default,
+        deserialize_with = "crate::os::lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub os: Option<OsInfo>,
     /// Field yang belum dipakai versi ini, misalnya `autoSudo`; dipertahankan saat disimpan.
     #[serde(flatten)]
     other: Map<String, Value>,
@@ -418,10 +426,12 @@ impl Profiles {
         match changed.profiles.iter_mut().find(|p| p.id == id) {
             Some(existing) => {
                 profile.other = std::mem::take(&mut existing.other);
+                profile.os = existing.os.take();
                 *existing = profile;
             }
             None => {
                 profile.other = Map::new();
+                profile.os = None;
                 changed.profiles.push(profile);
             }
         }
@@ -449,6 +459,18 @@ impl Profiles {
             list.retain(|id| !ids.contains(id));
         }
         Ok(())
+    }
+
+    /// Menyimpan OS hasil deteksi. `true` kalau berubah.
+    pub fn set_os(&mut self, id: Uuid, os: OsInfo) -> Result<bool, ProfileError> {
+        let host = self
+            .profiles
+            .iter_mut()
+            .find(|p| p.id == id)
+            .ok_or(ProfileError::NotFound)?;
+        let changed = host.os.as_ref() != Some(&os);
+        host.os = Some(os);
+        Ok(changed)
     }
 
     pub fn mark_used(&mut self, id: Uuid) {
@@ -1236,5 +1258,62 @@ mod tests {
             profiles.export(&[id(9)]),
             Err(ProfileError::NothingToExport)
         ));
+    }
+
+    #[test]
+    fn os_hanya_dari_deteksi_dan_ikut_tersalin() {
+        let mut stored = profile(1, "a", "G");
+        stored.os =
+            serde_json::from_value(serde_json::json!({"id": "debian", "versionId": "12"})).ok();
+        let mut profiles = with(vec![stored.clone(), profile(2, "b", "G")]);
+
+        // Form tidak bisa mengganti atau menghapus OS.
+        let mut edited = stored.clone();
+        edited.os = None;
+        profiles.save(edited).unwrap();
+        assert_eq!(profiles.find(id(1)).unwrap().os, stored.os);
+        let mut new = profile(5, "e", "G");
+        new.os = stored.os.clone();
+        profiles.save(new).unwrap();
+        assert_eq!(profiles.find(id(5)).unwrap().os, None);
+
+        let alpine = OsInfo::parse("ID=alpine").unwrap();
+        assert!(profiles.set_os(id(2), alpine.clone()).unwrap());
+        assert!(!profiles.set_os(id(2), alpine.clone()).unwrap());
+        assert!(matches!(
+            profiles.set_os(id(9), alpine),
+            Err(ProfileError::NotFound)
+        ));
+
+        let copy = Change::Duplicate {
+            id: id(1),
+            copy: id(3),
+            name: "c".to_owned(),
+        };
+        profiles.apply(copy).unwrap();
+        assert_eq!(profiles.find(id(3)).unwrap().os, stored.os);
+    }
+
+    #[test]
+    fn os_lama_kosong_atau_rusak_dibaca_sebagai_belum_terdeteksi() {
+        let read = |os: serde_json::Value| {
+            let host: HostProfile = serde_json::from_value(serde_json::json!({
+                "id": id(1), "name": "a", "host": "h", "port": 22, "username": "u", "os": os
+            }))
+            .unwrap();
+            host.os
+        };
+        assert_eq!(read(serde_json::Value::Null), None);
+        assert_eq!(read(serde_json::json!({"id": "<x>"})), None);
+        assert_eq!(read(serde_json::json!("ubuntu")), None);
+        assert_eq!(
+            read(serde_json::json!({"id": "ubuntu"})).map(|os| os.id),
+            Some("ubuntu".into())
+        );
+        assert!(
+            !serde_json::to_string(&profile(1, "a", ""))
+                .unwrap()
+                .contains("\"os\"")
+        );
     }
 }

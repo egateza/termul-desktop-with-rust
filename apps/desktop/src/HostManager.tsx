@@ -25,6 +25,7 @@ import {
 } from "./hosts";
 import { matchesWords } from "./search";
 import { useMessages } from "./i18n";
+import { HostIcon } from "./HostIcon";
 import { Icon, type IconName } from "./icons";
 import { ExportDialog } from "./ExportDialog";
 import { ImportButton, type ImportSource } from "./ImportButton";
@@ -373,7 +374,7 @@ export function HostManager(props: Props) {
           <Icon name="favorite" />
         </span>
         <span className="row-name" data-tip={host.name}>
-          <span className="environment" data-environment={host.environment} />
+          <HostIcon host={host} />
           {host.name}
         </span>
         <span className="row-address">{address(host)}</span>

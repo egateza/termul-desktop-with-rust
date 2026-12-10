@@ -317,10 +317,6 @@ button:not(.button):active:not(:disabled) {
   background: var(--accent);
 }
 
-.titlebar .update-badge .icon {
-  --icon-accent: currentColor;
-}
-
 .titlebar .edits-badge {
   display: flex;
   align-items: center;
@@ -831,6 +827,11 @@ footer {
   text-align: left;
 }
 
+.host .host-icon,
+.host .shell-icon {
+  grid-row: 1 / span 2;
+}
+
 .host-name,
 .host-address {
   grid-column: 2;
@@ -857,13 +858,30 @@ li:hover .host-edit,
   opacity: 100%;
 }
 
+/* Ikon OS host (dan ikon terminal lokal), dengan environment sebagai titik kecil di sudut kanan bawah. */
+.host-icon,
+.shell-icon {
+  flex: none;
+  margin-right: 6px;
+}
+
+.host-icon {
+  position: relative;
+  display: inline-flex;
+  vertical-align: middle;
+}
+
 .environment {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-right: 8px;
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--foreground) 30%, transparent);
+}
+
+.environment[data-environment="NONE"] {
+  display: none;
 }
 
 .environment[data-environment="PROD"] {
@@ -876,15 +894,6 @@ li:hover .host-edit,
 
 .environment[data-environment="DEV"] {
   background: #30a46c;
-}
-
-/* Pengganti titik environment untuk terminal lokal, di daftar host dan di tab. */
-.shell-icon {
-  margin-right: 6px;
-}
-
-.tab .environment[data-environment="NONE"] {
-  display: none;
 }
 
 /* Dialog dan form host */
@@ -3347,6 +3356,12 @@ progress::-webkit-progress-value {
 
 .icon[data-pack="line"] [data-dot][data-accent] {
   fill: var(--icon-accent);
+}
+
+/* Di atas latar aksen atau seleksi, aksennya mengikuti warna teks supaya tidak hilang, misalnya logo Debian di tab aktif. */
+.titlebar .update-badge .icon,
+.tab.active .icon {
+  --icon-accent: currentColor;
 }
 
 .icon.flip {

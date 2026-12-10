@@ -8,6 +8,7 @@ pub mod hooks;
 pub mod image;
 mod json;
 pub mod local_shell;
+pub mod os;
 pub mod paths;
 pub mod profile;
 pub mod secret;

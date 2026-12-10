@@ -48,6 +48,8 @@ interface Props {
   /** `null` = mulai menyambung lagi. */
   onEnded: (session: TerminalSession, notice: SessionNotice | null) => void;
   onConnected: (session: TerminalSession, connected: boolean) => void;
+  /** OS host baru terdeteksi. */
+  onHostChanged: () => void;
 }
 
 export function TerminalView(props: Props) {
@@ -315,6 +317,10 @@ export function TerminalView(props: Props) {
     /** Enter, tombol, atau Ctrl+F5: selama hitung mundur langsung mencoba lagi tanpa menunggu. */
     const connectNow = () => (attempt > 0 ? tryAgain() : connect());
     const onState = (next: TabState) => {
+      if (next.kind === "os") {
+        props.onHostChanged();
+        return;
+      }
       ended = next.kind === "ended";
       live = next.kind === "connected";
       if (disposed) {

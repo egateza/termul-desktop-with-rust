@@ -17,7 +17,29 @@ export const FLAME_CORE = 'M12 18.75a3 3 0 0 1-3-3c0-1.9 1.4-3 2.6-4.5.2 1.3.8 2
 export const FIRE = '#e0262f';
 export const EMBER = '#ff8f80';
 // Strike memakai versi flat berwarna (permintaan pengguna): warna tetap, tidak ikut warna teks atau "Dua warna".
-const FLAT_STRIKE = `<g stroke="none"><path fill="${FIRE}" stroke="${FIRE}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="${FLAME}"/><path fill="${EMBER}" d="${FLAME_CORE}"/></g>`;
+// Bentuk logo OS yang disederhanakan (dipakai juga oleh Termul Flat). Bukan logo resmi.
+export const LOGO = {
+  tux: 'M12 3.5c-2.5 0-4 2-4 4.5v2.5c-1.6 1.8-3 3.9-3 6.2 0 2 2 2.8 4 2.8h6c2 0 4-.8 4-2.8 0-2.3-1.4-4.4-3-6.2V8c0-2.5-1.5-4.5-4-4.5z',
+  tuxBelly: 'M8.5 18.5c-.7-1.1-1-2.3-1-3.6 0-2.4 2-4.4 4.5-4.4s4.5 2 4.5 4.4c0 1.3-.3 2.5-1 3.6',
+  debian: 'M14.5 18.5A7 7 0 1 1 18.5 11c0 3.3-2.4 5.5-5.5 5.5A4.5 4.5 0 0 1 8.5 12 3.5 3.5 0 0 1 12 8.5a2.5 2.5 0 0 1 2.5 2.5',
+  hatCrown: 'M6.5 13l1.3-5.6a2 2 0 0 1 2.5-1.5L12 6.5l1.7-.6a2 2 0 0 1 2.5 1.5L17.5 13z',
+  hatBrim: 'M2.5 13.5c1.8 3 5.5 4.5 10 4.5 4.3 0 7.3-1.3 9-3.5-1-1.2-2.5-1.7-4-1.5-3.5 1.2-7.5 1.2-11 0-1.5-.2-3 .1-4 .5z',
+  arch: 'M12 3L3 21c3-2 5.8-3.5 8.3-3.8-.4-2.8.3-5.2.7-6.2.4 1 1.1 3.4.7 6.2 2.5.3 5.3 1.8 8.3 3.8z',
+  hexagon: 'M12 2.5l8.5 4.9v9.2L12 21.5l-8.5-4.9V7.4z',
+  mountains: 'M6 16l4-4.5 2 2.3 2.2-3 3.8 5.2z',
+  horns: 'M5.5 9C4 7 3.6 4.8 4.2 3.5c1.6.3 3.2 1.6 4.3 3.2M18.5 9c1.5-2 1.9-4.2 1.3-5.5-1.6.3-3.2 1.6-4.3 3.2',
+  gecko: 'M3.5 14c0-4.4 3.8-7.5 9-7.5 4.4 0 8 2.7 8 6.5 0 2.4-1.7 4-4 4H11a2 2 0 0 0 0 4h1.5v1.5H11a3.5 3.5 0 0 1-3.3-4.7C5.3 17.2 3.5 15.9 3.5 14z',
+  apple: 'M12 7.5c1-1 2.3-1.5 3.6-1.3 1.6.2 2.7 1 3.4 2.1-2.6 1.6-2.2 5.5.5 6.6-.8 2.2-2.3 4.6-4 4.6-1.2 0-1.8-.7-3.5-.7s-2.3.7-3.5.7c-2 0-4.5-3.6-4.5-7.5 0-3.2 2-5.5 4.5-5.5 1.3 0 2.5.8 3.5 1z',
+  appleLeaf: 'M12 6.5c0-1.7 1.2-3 2.8-3.2.1 1.7-1.1 3.1-2.8 3.2z',
+  berry: 'M12 8.5c3.3 0 5.5 2.4 5.5 5.5 0 3.6-2.8 6.5-5.5 6.5S6.5 17.6 6.5 14c0-3.1 2.2-5.5 5.5-5.5z',
+  berryLeaves: 'M12 8.5C10.5 5.5 8 4 5.5 4.5c.5 2.5 3 4 6.5 4zM12 8.5c1.5-3 4-4.5 6.5-4-.5 2.5-3 4-6.5 4z',
+  whale: 'M2.5 12.5h16c.7-1.5 1.8-2.2 3-2.2-.1 1.5-.9 2.5-2 2.8-.8 3.9-4.4 6.4-9.5 6.4-4.5 0-7-2.8-7.5-7z',
+};
+export const BERRY_SEEDS = [[9.75, 12.5], [14.25, 12.5], [12, 14.75], [9.75, 17], [14.25, 17]];
+export const UBUNTU_DOTS = [[17.5, 12], [9.25, 7.24], [9.25, 16.76]];
+export const WINDOWS_PANES = [[3.5, 3.5], [12.75, 3.5], [3.5, 12.75], [12.75, 12.75]];
+export const DOCKER_BOXES = [[5, 8.5], [8.5, 8.5], [12, 8.5], [8.5, 5], [12, 5]];
+const FLAT_STRIKE =`<g stroke="none"><path fill="${FIRE}" stroke="${FIRE}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="${FLAME}"/><path fill="${EMBER}" d="${FLAME_CORE}"/></g>`;
 const EYE =p('M2.5 12c2-4 5.3-6.5 9.5-6.5s7.5 2.5 9.5 6.5c-2 4-5.3 6.5-9.5 6.5S4.5 16 2.5 12z');
 
 const icon = (name, label, tags, ...parts) => ({ name, label, tags, body: parts.join('') });
@@ -138,7 +160,7 @@ export default {
       name: 'Umum',
       icons: [
         icon('home', 'Beranda', 'home rumah beranda awal dashboard utama', p('M3.5 11L12 4l8.5 7M5.5 9.5V18a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V9.5'), a(p('M10 20v-4.5a2 2 0 0 1 4 0V20'))),
-        icon('search', 'Cari', 'search find', c(10.5, 10.5, 7), a(p('M15.5 15.5l5 5'))),
+        icon('search', 'Cari','search find', c(10.5, 10.5, 7), a(p('M15.5 15.5l5 5'))),
         icon('settings', 'Pengaturan', 'settings slider preferensi', p('M3.5 7h9M17.5 7h3M3.5 17h3M11.5 17h9'), a(c(15, 7, 2.5)), a(c(9, 17, 2.5))),
         icon('display-settings', 'Pengaturan tampilan', 'tampilan appearance display tema kontras monitor layar', r(3.5, 3.5, 17, 12.5, 2.5), p('M12 16v4.5M8.5 20.5h7'), a(c(12, 9.75, 3.25)), a('<path data-dot d="M12 6.5a3.25 3.25 0 0 1 0 6.5z"/>')),
         icon('add', 'Tambah', 'plus baru', p('M12 4.5v15M4.5 12h15')),
@@ -169,6 +191,25 @@ export default {
         icon('open-external', 'Buka di luar', 'external link jendela', p('M11 4.5H6.5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V13'), a(p('M14.5 3.5h6v6M20.5 3.5l-9 9'))),
         icon('import', 'Impor', 'import impor masuk muat load buka berkas', p('M14.5 4.5H18a2.5 2.5 0 0 1 2.5 2.5v10a2.5 2.5 0 0 1-2.5 2.5h-3.5'), a(p('M3.5 12h11M11 8.5l3.5 3.5-3.5 3.5'))),
         icon('export', 'Ekspor', 'export ekspor keluar simpan save', p('M9.5 4.5H6A2.5 2.5 0 0 0 3.5 7v10A2.5 2.5 0 0 0 6 19.5h3.5'), a(p('M9.5 12h11M17 8.5l3.5 3.5-3.5 3.5'))),
+      ],
+    },
+    {
+      id: 'os',
+      name: 'Sistem operasi',
+      icons: [
+        icon('os-linux', 'Linux', 'linux tux os sistem operasi penguin', p(LOGO.tux), p(LOGO.tuxBelly), dot(10.5, 7.5, 0.7), dot(13.5, 7.5, 0.7), a(p('M10.5 9.75L12 10.75l1.5-1M7 20.5h3.5M13.5 20.5H17'))),
+        icon('os-ubuntu', 'Ubuntu', 'ubuntu linux os canonical', c(12, 12, 5.5), ...UBUNTU_DOTS.map(([x, y]) => a(c(x, y, 2)))),
+        icon('os-debian', 'Debian', 'debian linux os', a(p(LOGO.debian))),
+        icon('os-redhat', 'Red Hat / Fedora', 'redhat red hat rhel fedora centos rocky alma linux os', p(LOGO.hatCrown), p(LOGO.hatBrim), a(p('M7 11.5c3 1 7 1 10 0'))),
+        icon('os-arch', 'Arch Linux', 'arch linux os manjaro', p(LOGO.arch)),
+        icon('os-alpine', 'Alpine', 'alpine linux os container', p(LOGO.hexagon), a(p(LOGO.mountains))),
+        icon('os-freebsd', 'FreeBSD', 'freebsd bsd unix os', c(12, 13, 7), a(p(LOGO.horns))),
+        icon('os-opensuse', 'openSUSE', 'opensuse suse sles linux os', p(LOGO.gecko), a(dot(16.5, 11, 1.1))),
+        icon('os-windows', 'Windows', 'windows microsoft os', ...WINDOWS_PANES.map(([x, y]) => r(x, y, 7.75, 7.75, 1))),
+        icon('os-macos', 'macOS', 'macos mac apple os darwin', p(LOGO.apple), a(p(LOGO.appleLeaf))),
+        icon('os-raspberry-pi', 'Raspberry Pi', 'raspberry pi raspbian raspios linux os', p(LOGO.berry), ...BERRY_SEEDS.map(([x, y]) => dot(x, y, 0.8)), a(p(LOGO.berryLeaves))),
+        icon('os-docker', 'Docker', 'docker container kontainer os', p(LOGO.whale), ...DOCKER_BOXES.map(([x, y]) => a(r(x, y, 3, 3, 0.5)))),
+        icon('os-routeros', 'RouterOS (MikroTik)', 'routeros mikrotik winbox router os jaringan', r(3, 12.5, 18, 7, 2), p('M7 12.5V6.5M17 12.5V6.5'), a(dot(7, 16, 1)), a(dot(10, 16, 1)), a(p('M13.5 16h4'))),
       ],
     },
   ],
