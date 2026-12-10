@@ -4,6 +4,18 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
 ## 2026-12-10
 
+- **Menu klik kanan di panel host, seperti versi Java** (permintaan user). Isinya tergantung yang diklik:
+  - host: Buka terminal, Buka dengan panel file, Edit, Duplikat, Tambah/Hapus dari favorit, Nonaktifkan, Hapus;
+  - grup: Host baru di grup ini, Ganti nama, Hapus grup;
+  - terminal lokal: Buka terminal, Nonaktifkan;
+  - ruang kosong: Host baru.
+
+  Yang tidak dibawa dari Java: bagian FTP (Rust belum punya FTP), "Jadikan default" untuk terminal lokal, pilih banyak
+  host di panel, dan submenu profil sensitif. Menunya ada di `HostPanelMenu.tsx` dan memakai ulang `Menu`,
+  `ConfirmDialog`, dan `FileFieldDialog` (sekarang juga dipakai untuk ganti nama grup).
+
+  Penyatuan duplikasi: `groupParent`, `groupLabel`, dan `hostsWithin` pindah dari `GroupDialog` ke `hosts.ts`, dan
+  pembuatan permintaan duplikat host menjadi `duplicateChange`, yang dipakai Kelola host dan menu ini.
 - **Grid titik dengan lensa kursor di workspace kosong** (permintaan user). Selama belum ada tab, area kanan berisi
   grid titik redup. Titik di sekitar kursor membesar, menyala dengan warna aksen, dan terdorong keluar seperti di bawah
   kaca pembesar; lensanya mengejar kursor dengan halus dan memudar saat kursor keluar. Ini menggantikan jejak partikel

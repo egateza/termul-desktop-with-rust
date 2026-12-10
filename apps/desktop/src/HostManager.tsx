@@ -13,7 +13,7 @@ import { HostDetail, ShellDetail } from "./HostDetail";
 import { HostForm } from "./HostForm";
 import {
   address,
-  freeName,
+  duplicateChange,
   hostsIn,
   matches,
   NO_SELECTION,
@@ -211,9 +211,9 @@ export function HostManager(props: Props) {
   const toggleFavorite = ({ id }: Host) =>
     run(onChange({ kind: "setFavorite", id, favorite: !list.favorites.includes(id) }));
   const duplicate = (host: Host) => {
-    const copy = crypto.randomUUID();
-    const name = freeName(all, (number) => t.manager.copyName(host.name, number));
-    const copied = onChange({ kind: "duplicate", id: host.id, copy, name }).then((next) => {
+    const request = duplicateChange(host, all, t.manager.copyName);
+    const { copy } = request;
+    const copied = onChange(request).then((next) => {
       setQuery("");
       setView({ kind: "group", name: host.group });
       setSelection({ ids: [copy], anchor: copy, cursor: copy });

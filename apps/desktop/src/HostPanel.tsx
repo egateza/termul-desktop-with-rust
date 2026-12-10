@@ -1,10 +1,17 @@
-import { type KeyboardEvent, useState } from "react";
+import { type KeyboardEvent, type MouseEvent, useState } from "react";
 import { enabledGroups, foldKey, searchGroups, shellKey, toggleFold } from "./hosts";
 import { useMessages } from "./i18n";
 import { Icon } from "./icons";
 import { ImportButton, type ImportSource } from "./ImportButton";
 import { useShortcut, withKey } from "./ShortcutsContext";
 import { type Host, type HostGroup, javaFound, type ShellChoice } from "./ipc";
+
+/** Yang diklik kanan di panel host; `empty` adalah ruang kosong di bawah daftar. */
+export type PanelTarget =
+  | { kind: "host"; host: Host }
+  | { kind: "group"; name: string }
+  | { kind: "shell"; shell: ShellChoice }
+  | { kind: "empty" };
 
 /** Kunci lipatan bagian terminal lokal; grup host memakai awalan `group:` (lihat `foldKey`). */
 const LOCAL_FOLD = "local";
@@ -28,6 +35,8 @@ interface Props {
   onCollapsed: (collapsed: string[]) => void;
   /** Host dan shell yang dinonaktifkan di Kelola host; tidak ditampilkan di sini. */
   disabled: readonly string[];
+  /** Klik kanan; menunya digambar App (lihat `HostPanelMenu`). */
+  onMenu: (target: PanelTarget, at: { x: number; y: number }) => void;
 }
 
 export function HostPanel(props: Props) {
@@ -54,6 +63,15 @@ export function HostPanel(props: Props) {
   const hasHosts = groups.some(({ hosts }) => hosts.length > 0);
   const allDisabled = !hasHosts && props.groups.some(({ hosts }) => hosts.length > 0);
   const first = found[0]?.hosts[0];
+  /** Klik kanan juga memilih barisnya, seperti versi Java, supaya jelas menunya untuk yang mana. */
+  const menu = (target: PanelTarget, key?: string) => (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (key) {
+      setSelected(key);
+    }
+    props.onMenu(target, { x: event.clientX, y: event.clientY });
+  };
   /** Enter pada tombol dihitung klik, yang hanya memilih; Enter di sini yang membuka terminal. */
   const openOnEnter = (key: string, open: () => void) => (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key === "Enter" && !event.repeat) {
@@ -93,7 +111,7 @@ export function HostPanel(props: Props) {
         </button>
       </form>
 
-      <div className="host-list">
+      <div className="host-list" onContextMenu={menu({ kind: "empty" })}>
         {shells.length > 0 && (
           <section>
             <h2>
@@ -111,7 +129,7 @@ export function HostPanel(props: Props) {
             </h2>
             <ul hidden={!shellsOpen}>
               {shells.map((shell) => {
-                const key = `shell:${shell.key}`;
+                const key = shellKey(shell.key);
                 return (
                   <li key={key}>
                     <button
@@ -120,6 +138,7 @@ export function HostPanel(props: Props) {
                       aria-current={key === selected || undefined}
                       onClick={() => setSelected(key)}
                       onDoubleClick={() => onOpenShell(shell)}
+                      onContextMenu={menu({ kind: "shell", shell }, key)}
                       onKeyDown={openOnEnter(key, () => onOpenShell(shell))}
                     >
                       <Icon name="terminal" size={14} className="shell-icon" />
@@ -142,6 +161,7 @@ export function HostPanel(props: Props) {
                   aria-expanded={isOpen(name)}
                   disabled={searching}
                   onClick={() => props.onCollapsed(toggleFold(props.collapsed, foldKey(name)))}
+                  onContextMenu={menu({ kind: "group", name })}
                 >
                   <Icon name="chevron-down" size={14} className={isOpen(name) ? undefined : "folded"} />
                   <span>{name.replaceAll("/", " / ")}</span>
@@ -159,6 +179,7 @@ export function HostPanel(props: Props) {
                     data-tip={host.notes ?? undefined}
                     onClick={() => setSelected(host.id)}
                     onDoubleClick={() => onConnect(host)}
+                    onContextMenu={menu({ kind: "host", host }, host.id)}
                     onKeyDown={openOnEnter(host.id, () => onConnect(host))}
                   >
                     <span className="environment" data-environment={host.environment} />

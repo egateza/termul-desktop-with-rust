@@ -1,4 +1,4 @@
-import type { Host, HostGroup, HostList } from "./ipc";
+import type { Host, HostChange, HostGroup, HostList } from "./ipc";
 import { matchesWords } from "./search";
 
 /** Yang dipilih di kolom kiri pengelola host. `local` berisi terminal lokal, bukan host. */
@@ -102,6 +102,33 @@ export function shifted(ids: string[], id: string, step: -1 | 1): string[] | nul
   const next = ids.filter((other) => other !== id);
   next.splice(to, 0, id);
   return next;
+}
+
+/** Grup induk dari `group`, atau "" untuk grup paling atas. */
+export function groupParent(group: string): string {
+  return group.slice(0, Math.max(group.lastIndexOf("/"), 0));
+}
+
+/** Nama grup tanpa induknya. */
+export function groupLabel(group: string): string {
+  return group.slice(group.lastIndexOf("/") + 1);
+}
+
+/** Jumlah host di `group` beserta subgrupnya, yang menjadi tanpa grup kalau grup itu dihapus. */
+export function hostsWithin(groups: HostGroup[], group: string): number {
+  return groups
+    .filter(({ name }) => name && (name === group || name.startsWith(`${group}/`)))
+    .reduce((sum, { hosts }) => sum + hosts.length, 0);
+}
+
+/** Perubahan untuk menduplikat `host` dengan id baru dan nama salinan yang belum dipakai. */
+export function duplicateChange(
+  host: Host,
+  all: Host[],
+  copyName: (name: string, number: number) => string,
+): Extract<HostChange, { kind: "duplicate" }> {
+  const name = freeName(all, (number) => copyName(host.name, number));
+  return { kind: "duplicate", id: host.id, copy: crypto.randomUUID(), name };
 }
 
 /** Nama pertama yang belum dipakai host lain. */

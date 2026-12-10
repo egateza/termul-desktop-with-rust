@@ -18,7 +18,7 @@ interface Props {
   onClose: () => void;
 }
 
-/** Dialog satu isian untuk panel file: folder baru, ganti nama, dan ubah izin. */
+/** Dialog satu isian: folder baru, ganti nama, dan ubah izin di panel file, juga ganti nama grup host. */
 export function FileFieldDialog(props: Props) {
   const { title, label, accept, initial = "", selected, valid, hint, onSubmit, onClose } = props;
   const t = useMessages();

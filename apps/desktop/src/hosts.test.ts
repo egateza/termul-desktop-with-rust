@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  duplicateChange,
   enabledGroups,
   foldKey,
   freeName,
+  groupLabel,
+  groupParent,
   hostsIn,
+  hostsWithin,
   matches,
   NO_SELECTION,
   searchGroups,
@@ -80,6 +84,28 @@ describe("daftar host", () => {
     ]);
     expect(enabledGroups(LIST.groups, [])).toBe(LIST.groups);
     expect(hostsIn(LIST, { kind: "local" })).toEqual([]);
+  });
+
+  it("memecah nama grup bertingkat dan menghitung host di dalamnya beserta subgrupnya", () => {
+    expect(groupParent("A/B/C")).toBe("A/B");
+    expect(groupParent("A")).toBe("");
+    expect(groupLabel("A/B/C")).toBe("C");
+    const groups = [
+      { name: "", hosts: [host("lepas")] },
+      { name: "A", hosts: [host("a1")] },
+      { name: "A/B", hosts: [host("b1"), host("b2")] },
+      { name: "AB", hosts: [host("lain")] },
+    ];
+    expect(hostsWithin(groups, "A")).toBe(3);
+    expect(hostsWithin(groups, "A/B")).toBe(2);
+  });
+
+  it("menduplikat dengan id baru dan nama salinan yang belum dipakai", () => {
+    const all = [host("web"), host("web (salinan)", { id: "x" })];
+    const copyName = (name: string, number: number) => (number === 1 ? `${name} (salinan)` : `${name} (salinan ${number})`);
+    const request = duplicateChange(host("web"), all, copyName);
+    expect(request).toMatchObject({ kind: "duplicate", id: "web", name: "web (salinan 2)" });
+    expect(request.copy).not.toBe("web");
   });
 
   it("menonaktifkan dan mengaktifkan lagi tanpa kunci ganda", () => {

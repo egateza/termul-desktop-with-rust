@@ -5,7 +5,8 @@ import { baseName, printable } from "./files";
 import { FilePanel } from "./FilePanel";
 import { type FormTarget, HostManager } from "./HostManager";
 import { DotGrid } from "./DotGrid";
-import { HostPanel } from "./HostPanel";
+import { HostPanel, type PanelTarget } from "./HostPanel";
+import { HostPanelMenu } from "./HostPanelMenu";
 import type { ImportSource } from "./ImportButton";
 import { type ActiveWork, activeWork, editsClosedBy, type OpenTab, tabsNeedConfirm } from "./closing";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -135,6 +136,8 @@ export function App() {
   >(null);
   /** Menu klik kanan tab: tab-nya dan posisi klik. */
   const [tabMenu, setTabMenu] = useState<{ id: number; x: number; y: number } | null>(null);
+  const [panelMenu, setPanelMenu] = useState<{ target: PanelTarget; at: { x: number; y: number } } | null>(null);
+  const closePanelMenu = useCallback(() => setPanelMenu(null), []);
   const markConnected = useCallback((session: TerminalSession, online: boolean) => {
     setConnected((existing) => {
       const next = new Set(existing);
@@ -436,6 +439,13 @@ export function App() {
     setList(next);
     return next;
   };
+  /** Id host yang dihapus ikut dibuang dari daftar host nonaktif. */
+  const removeHosts = async (ids: string[]) => {
+    setList(await deleteHosts(ids));
+    changeSettings({ disabledHosts: withDisabled(settings.disabledHosts, ids, false) });
+  };
+  const setDisabled = (keys: string[], off: boolean) =>
+    changeSettings({ disabledHosts: withDisabled(settings.disabledHosts, keys, off) });
   const appToasts = (
     <>
       {problems
@@ -529,6 +539,7 @@ export function App() {
               collapsed={settings.collapsedGroups}
               onCollapsed={(collapsedGroups) => changeSettings({ collapsedGroups })}
               disabled={settings.disabledHosts}
+              onMenu={(target, at) => setPanelMenu({ target, at })}
               onSettings={() => setSettingsOpen(true)}
               logOpen={logOpen}
               onLog={() => setLogOpen(!logOpen)}
@@ -712,17 +723,34 @@ export function App() {
           </div>
           <StatusBar onError={report} />
 
+          {panelMenu && (
+            <HostPanelMenu
+              target={panelMenu.target}
+              at={panelMenu.at}
+              list={list}
+              disabled={settings.disabledHosts}
+              onConnect={connect}
+              onOpenFiles={(host) => {
+                connect(host);
+                setFilesOpen(true);
+              }}
+              onOpenShell={openShell}
+              onForm={openManager}
+              onChange={change}
+              onDelete={removeHosts}
+              onDisabled={setDisabled}
+              onNotify={notify}
+              onError={report}
+              onClose={closePanelMenu}
+            />
+          )}
+
           {manager && (
             <HostManager
               list={list}
               start={manager.start}
               onChange={change}
-              onDelete={(ids) =>
-                deleteHosts(ids).then((next) => {
-                  setList(next);
-                  changeSettings({ disabledHosts: withDisabled(settings.disabledHosts, ids, false) });
-                })
-              }
+              onDelete={removeHosts}
               onConnect={(hosts) => {
                 setManager(null);
                 hosts.forEach(connect);
@@ -740,9 +768,7 @@ export function App() {
                 openShell(shell);
               }}
               disabled={settings.disabledHosts}
-              onDisabled={(keys, off) =>
-                changeSettings({ disabledHosts: withDisabled(settings.disabledHosts, keys, off) })
-              }
+              onDisabled={setDisabled}
               onClose={() => setManager(null)}
             />
           )}
