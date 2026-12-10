@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { address, osLabel, sshCommand } from "./hosts";
+import { address, isFtp, osLabel, sshCommand } from "./hosts";
 import { KnownHostsDialog } from "./KnownHostsDialog";
 import { HostTest } from "./HostTest";
 import { useMessages } from "./i18n";
 import { Icon } from "./icons";
 import {
+  forgetFtpsCertificate,
   type Host,
   type HostList,
   type HostTestProgress,
@@ -38,6 +39,7 @@ interface Props {
   onDelete: (hosts: Host[]) => void;
   onMove: (hosts: Host[], group: string) => void;
   onError: (reason: unknown) => void;
+  onNotify: (text: string) => void;
   /** Kunci host dan shell yang dinonaktifkan (lihat `shellKey`). */
   disabled: readonly string[];
   onDisabled: (hosts: Host[], disabled: boolean) => void;
@@ -162,18 +164,21 @@ function OneHost({ host, list, hosts, onError, ...actions }: Props & { host: Hos
   }, [host.id, testing, onError]);
 
   const starred = list.favorites.includes(host.id);
+  const ftp = isFtp(host);
   const off = actions.disabled.includes(host.id);
   const rank = list.recent.indexOf(host.id);
   const jump = hosts.find(({ id }) => id === host.jumpHostId);
   const usedBy = hosts.filter(({ jumpHostId }) => jumpHostId === host.id);
   const stored = secrets?.map((kind) => t.manager.secretNames[kind]).join(", ");
   const facts: [label: string, value: string | null][] = [
+    [t.form.protocol, t.form.protocols[host.protocol]],
     [t.form.auth, t.form.authMethods[host.authMethod]],
     [t.manager.secrets, secrets ? stored || t.manager.noSecrets : "–"],
-    [t.form.jump, jump?.name ?? t.manager.noJump],
+    [t.form.jump, ftp ? null : (jump?.name ?? t.manager.noJump)],
     [t.manager.usedBy, usedBy.map(({ name }) => name).join(", ")],
     [t.form.directory, host.initialDirectory ?? t.manager.homeDirectory],
-    [t.manager.os, host.os ? osLabel(host.os) : t.manager.osUnknown],
+    // OS hanya dideteksi lewat SSH.
+    [t.manager.os, host.os ? osLabel(host.os) : ftp ? null : t.manager.osUnknown],
     [t.form.environment, t.form.environments[host.environment]],
     [t.form.sensitive, host.guarded ? t.manager.sensitiveOn : t.form.no],
     [t.manager.notes, host.notes],
@@ -230,23 +235,43 @@ function OneHost({ host, list, hosts, onError, ...actions }: Props & { host: Hos
           data-tip="Enter"
           onClick={() => actions.onConnect([host])}
         >
-          <Icon name="terminal" />
+          <Icon name={ftp ? "sftp" : "terminal"} />
           {t.manager.connect}
         </button>
-        <button
-          type="button"
-          className="button test"
-          data-tip={t.test.tip}
-          disabled={testing}
-          onClick={() => setTest(newTest())}
-        >
-          <Icon name="check" />
-          {t.test.button}
-        </button>
-        <button type="button" className="button" data-tip={t.knownHosts.tip} onClick={() => setKeysOpen(true)}>
-          <Icon name="fingerprint" />
-          {t.knownHosts.button}
-        </button>
+        {!ftp && (
+          <>
+            <button
+              type="button"
+              className="button test"
+              data-tip={t.test.tip}
+              disabled={testing}
+              onClick={() => setTest(newTest())}
+            >
+              <Icon name="check" />
+              {t.test.button}
+            </button>
+            <button type="button" className="button" data-tip={t.knownHosts.tip} onClick={() => setKeysOpen(true)}>
+              <Icon name="fingerprint" />
+              {t.knownHosts.button}
+            </button>
+          </>
+        )}
+        {ftp && host.protocol !== "FTP" && (
+          <button
+            type="button"
+            className="button"
+            data-tip={t.ftps.forgetTip}
+            onClick={() =>
+              forgetFtpsCertificate(host.id).then(
+                (forgotten) => forgotten && actions.onNotify(t.ftps.forgotten),
+                onError,
+              )
+            }
+          >
+            <Icon name="fingerprint" />
+            {t.ftps.forget}
+          </button>
+        )}
         <button type="button" className="button edit" data-tip="F2" onClick={() => actions.onEdit(host)}>
           <Icon name="edit" />
           {t.common.edit}

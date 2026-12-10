@@ -14,6 +14,13 @@ const AUTH: Record<Host["authMethod"], string> = {
   PASSWORD: "Password",
 };
 
+const PROTOCOL: Record<HostInput["protocol"], string> = {
+  SSH: "SSH (terminal dan file)",
+  FTPS: "FTPS (file saja)",
+  FTPS_IMPLICIT: "FTPS implisit, port 990 (file saja)",
+  FTP: "FTP tanpa enkripsi (file saja)",
+};
+
 const ENVIRONMENT: Record<HostInput["environment"], string> = {
   NONE: "Tidak ditentukan",
   DEV: "Development",
@@ -203,6 +210,7 @@ export const id = {
     listMenu: "Menu daftar host",
     openTerminal: "Buka terminal",
     openFilesOnly: "Buka SFTP saja",
+    openFiles: "Buka panel file",
     newHostInGroup: "Host baru di grup ini",
     deleteGroup: "Hapus grup",
     manage: "Kelola host",
@@ -361,6 +369,10 @@ export const id = {
     host: "Alamat host",
     port: "Port",
     username: "Username",
+    protocol: "Protokol",
+    protocols: PROTOCOL,
+    plainFtp:
+      "FTP biasa mengirim username, password, dan isi file tanpa enkripsi. Pakai FTPS kalau server mendukungnya.",
     auth: "Login",
     authMethods: AUTH,
     keyPath: "Lokasi private key",
@@ -421,6 +433,12 @@ export const id = {
     previous: "Sebelumnya",
     next: "Berikutnya",
     closeSearch: "Tutup pencarian",
+  },
+
+  ftps: {
+    forget: "Lupakan sertifikat FTPS",
+    forgetTip: "Kalau admin server mengganti sertifikatnya; sambungan berikutnya menanyakannya lagi",
+    forgotten: "Sertifikat FTPS dilupakan. Sambungan berikutnya akan menanyakannya lagi",
   },
 
   knownHosts: {

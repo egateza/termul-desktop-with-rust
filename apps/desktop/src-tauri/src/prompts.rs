@@ -10,6 +10,7 @@ use termul_core::Secret;
 use termul_platform::dialog::{self, DialogError, Palette, Rgb, SecretPrompt};
 use termul_platform::dpapi;
 use termul_platform::open_file::{self, FileType};
+use termul_sftp::ftp::Certificate;
 use termul_ssh::host_key::HostKeyInfo;
 use termul_ssh::{Answer, Prompter, Target};
 use termul_vault::{KeyProtector, KeyProtectorError};
@@ -252,6 +253,28 @@ impl NativePrompter {
         self.confirm("Hapus file di PC", message).await
     }
 
+    pub async fn plain_ftp(&self, host: &str) -> bool {
+        let message = format!(
+            "FTP biasa mengirim username, password, dan isi file ke {host} tanpa enkripsi. Siapa pun di jaringan yang \
+             sama bisa membacanya.\n\nPakai FTPS kalau server mendukungnya. Tetap simpan dengan FTP biasa?"
+        );
+        self.confirm("FTP tanpa enkripsi", message).await
+    }
+
+    /// Sertifikat FTPS yang tidak lolos validasi OS, misalnya self-signed (TOFU, ADR 0018).
+    pub async fn trust_certificate(&self, certificate: &Certificate) -> bool {
+        let message = format!(
+            "Sertifikat FTPS {}:{} tidak lolos pemeriksaan: {}.\n\n{}\n{}\n\n\
+             Cocokkan fingerprint di atas dengan milik server. Percayai dan simpan?",
+            certificate.host,
+            certificate.port,
+            certificate.reason,
+            certificate.fingerprint,
+            certificate.fingerprint_hex,
+        );
+        self.confirm("Sertifikat FTPS baru", message).await
+    }
+
     pub async fn forget_host_keys(&self, message: String) -> bool {
         self.confirm("Hapus host key", message).await
     }
@@ -297,7 +320,7 @@ impl Prompter for NativePrompter {
 
     fn password<'a>(&'a self, target: &'a Target, attempt: u32) -> Answer<'a, Option<Secret>> {
         self.ask(
-            "Password SSH",
+            "Password login",
             format!("{}Password untuk {}", retry(attempt), target.address()),
         )
     }

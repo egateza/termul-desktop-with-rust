@@ -5,6 +5,7 @@ mod background;
 mod bookmarks;
 mod commands;
 mod edits;
+mod ftp;
 mod host_test;
 mod hosts;
 mod instance;
@@ -48,6 +49,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let profiles = Arc::new(ProfileStore::new(paths.profiles_file()));
     let known_hosts = Arc::new(KnownHosts::new(paths.known_hosts_file()));
+    let certs = Arc::new(termul_sftp::ftp::KnownCerts::new(
+        paths.ftps_known_certs_file(),
+    ));
     let config = Arc::new(ConfigStore::new(paths.config_file()));
     let vault = Arc::new(vault::Vault::new(
         &paths,
@@ -83,8 +87,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .manage(ssh::Sessions::new(
             profiles,
             known_hosts,
+            Arc::clone(&certs),
             Arc::clone(&vault),
         ))
+        .manage(certs)
         .manage(vault)
         .manage(prompts::NativePrompter::default())
         .manage(local_term::LocalShells::default())
@@ -131,6 +137,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             hosts::host_export_preview,
             hosts::host_export,
             hosts::host_java_found,
+            ftp::ftps_forget,
             known_hosts::known_host_list,
             known_hosts::known_host_remove,
             known_hosts::known_host_open_folder,

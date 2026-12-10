@@ -144,7 +144,7 @@ impl Sftp {
     }
 }
 
-fn require_entry(path: &str) -> Result<(), SftpError> {
+pub(crate) fn require_entry(path: &str) -> Result<(), SftpError> {
     if paths::is_entry(path) {
         Ok(())
     } else {
@@ -152,7 +152,7 @@ fn require_entry(path: &str) -> Result<(), SftpError> {
     }
 }
 
-fn new_path(directory: &str, name: &str) -> Result<String, SftpError> {
+pub(crate) fn new_path(directory: &str, name: &str) -> Result<String, SftpError> {
     if !directory.starts_with('/') || !paths::is_new_name(name) {
         return Err(SftpError::RemoteName(name.to_owned()));
     }

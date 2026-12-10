@@ -5,6 +5,7 @@
 
 mod download;
 pub mod edit;
+pub mod ftp;
 mod manage;
 pub mod paths;
 pub mod root;
@@ -344,6 +345,125 @@ impl Sftp {
         // Hasilnya sudah di tangan; kegagalan menutup tidak mengubah apa pun.
         let _ = self.0.close(handle).await;
         result.map(|truncated| (files, truncated))
+    }
+}
+
+/// Sumber file panel: SFTP lewat koneksi SSH, atau FTP. Operasinya sama, kecuali yang hanya ada di SFTP (edit sebagai
+/// root, dan pemeriksaan pemilik file).
+pub enum Remote {
+    Sftp(std::sync::Arc<Sftp>),
+    Ftp(Box<ftp::Ftp>),
+}
+
+impl Remote {
+    /// `None` untuk FTP.
+    pub fn sftp(&self) -> Option<std::sync::Arc<Sftp>> {
+        match self {
+            Self::Sftp(sftp) => Some(std::sync::Arc::clone(sftp)),
+            Self::Ftp(_) => None,
+        }
+    }
+
+    pub async fn canonicalize(&self, path: &str) -> Result<String, SftpError> {
+        match self {
+            Self::Sftp(sftp) => sftp.canonicalize(path).await,
+            Self::Ftp(ftp) => ftp.canonicalize(path).await,
+        }
+    }
+
+    pub async fn list(&self, directory: &str) -> Result<Listing, SftpError> {
+        match self {
+            Self::Sftp(sftp) => sftp.list(directory).await,
+            Self::Ftp(ftp) => ftp.list(directory).await,
+        }
+    }
+
+    pub async fn version(&self, path: &str) -> Result<Option<Version>, SftpError> {
+        match self {
+            Self::Sftp(sftp) => sftp.version(path).await,
+            Self::Ftp(ftp) => ftp.version(path).await,
+        }
+    }
+
+    pub async fn plan_download(
+        &self,
+        sources: &[String],
+        target: &std::path::Path,
+    ) -> Result<Plan, SftpError> {
+        match self {
+            Self::Sftp(sftp) => sftp.plan_download(sources, target).await,
+            Self::Ftp(ftp) => ftp.plan_download(sources, target).await,
+        }
+    }
+
+    pub async fn download(
+        &self,
+        plan: Plan,
+        overwrite: bool,
+        progress: &(dyn Fn(u64) + Sync),
+    ) -> Result<Summary, SftpError> {
+        match self {
+            Self::Sftp(sftp) => sftp.download(plan, overwrite, progress).await,
+            Self::Ftp(ftp) => ftp.download(plan, overwrite, progress).await,
+        }
+    }
+
+    pub async fn existing(&self, plan: &UploadPlan) -> Result<Vec<String>, SftpError> {
+        match self {
+            Self::Sftp(sftp) => sftp.existing(plan).await,
+            Self::Ftp(ftp) => ftp.existing(plan).await,
+        }
+    }
+
+    pub async fn upload(
+        &self,
+        plan: UploadPlan,
+        overwrite: bool,
+        cancelled: &tokio_util::sync::CancellationToken,
+        progress: &(dyn Fn(u64) + Sync),
+    ) -> Result<Summary, SftpError> {
+        match self {
+            Self::Sftp(sftp) => sftp.upload(plan, overwrite, cancelled, progress).await,
+            Self::Ftp(ftp) => ftp.upload(plan, overwrite, cancelled, progress).await,
+        }
+    }
+
+    pub async fn make_directory(&self, directory: &str, name: &str) -> Result<(), SftpError> {
+        match self {
+            Self::Sftp(sftp) => sftp.make_directory(directory, name).await,
+            Self::Ftp(ftp) => ftp.make_directory(directory, name).await,
+        }
+    }
+
+    pub async fn rename(&self, path: &str, name: &str) -> Result<(), SftpError> {
+        match self {
+            Self::Sftp(sftp) => sftp.rename(path, name).await,
+            Self::Ftp(ftp) => ftp.rename(path, name).await,
+        }
+    }
+
+    pub async fn set_mode(&self, path: &str, mode: u32) -> Result<(), SftpError> {
+        match self {
+            Self::Sftp(sftp) => sftp.set_mode(path, mode).await,
+            Self::Ftp(ftp) => ftp.set_mode(path, mode).await,
+        }
+    }
+
+    pub async fn delete(
+        &self,
+        sources: &[String],
+        progress: &(dyn Fn(u64) + Sync),
+    ) -> Result<u64, SftpError> {
+        match self {
+            Self::Sftp(sftp) => sftp.delete(sources, progress).await,
+            Self::Ftp(ftp) => ftp.delete(sources, progress).await,
+        }
+    }
+
+    pub async fn close(&self) {
+        if let Self::Ftp(ftp) = self {
+            ftp.close().await;
+        }
     }
 }
 

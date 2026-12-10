@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import { HostSecrets } from "./HostSecrets";
+import { isFtp, PROTOCOLS, portFor } from "./hosts";
 import { useMessages } from "./i18n";
 import type { Host, HostGroup, HostInput } from "./ipc";
 
@@ -23,6 +24,7 @@ const EMPTY: HostInput = {
   host: "",
   port: 22,
   username: "",
+  protocol: "SSH",
   authMethod: "AGENT",
   privateKeyPath: null,
   jumpHostId: null,
@@ -43,6 +45,7 @@ export function HostForm({ host, group, groups, onSave, saving, onTouch, onCance
   const [draft] = useState(() => crypto.randomUUID());
 
   const showError = useCallback((reason: unknown) => setError(String(reason)), []);
+  const ftp = isFtp(value);
 
   const set = (change: Partial<HostInput>) => {
     onTouch();
@@ -107,42 +110,77 @@ export function HostForm({ host, group, groups, onSave, saving, onTouch, onCance
             </div>
             {text("username", t.form.username, true)}
             <label className="wide">
-              {t.form.jump}
+              {t.form.protocol}
               <select
                 className="field"
-                name="jumpHostId"
-                value={value.jumpHostId ?? ""}
-                onChange={(event) => set({ jumpHostId: event.target.value || null })}
+                name="protocol"
+                value={value.protocol}
+                onChange={(event) => {
+                  const protocol = event.target.value as Host["protocol"];
+                  setPort(String(portFor(Number(port), value.protocol, protocol)));
+                  set({ protocol });
+                }}
               >
-                <option value="">{t.form.noJump}</option>
-                {groups
-                  .flatMap(({ hosts }) => hosts)
-                  .filter(({ id }) => id !== host?.id)
-                  .map(({ id, name }) => (
-                    <option key={id} value={id}>
-                      {name}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <label className="wide">
-              {t.form.auth}
-              <select
-                className="field"
-                name="authMethod"
-                value={value.authMethod}
-                onChange={(event) => set({ authMethod: event.target.value as Host["authMethod"] })}
-              >
-                {(["AGENT", "KEY", "PASSWORD"] as const).map((method) => (
-                  <option key={method} value={method}>
-                    {t.form.authMethods[method]}
+                {PROTOCOLS.map((protocol) => (
+                  <option key={protocol} value={protocol}>
+                    {t.form.protocols[protocol]}
                   </option>
                 ))}
               </select>
             </label>
-            {value.authMethod === "KEY" &&
+            {value.protocol === "FTP" && (
+              <p className="wide form-warning" role="note">
+                {t.form.plainFtp}
+              </p>
+            )}
+            {!ftp && (
+              <>
+                <label className="wide">
+                  {t.form.jump}
+                  <select
+                    className="field"
+                    name="jumpHostId"
+                    value={value.jumpHostId ?? ""}
+                    onChange={(event) => set({ jumpHostId: event.target.value || null })}
+                  >
+                    <option value="">{t.form.noJump}</option>
+                    {groups
+                      .flatMap(({ hosts }) => hosts)
+                      .filter((other) => other.id !== host?.id && !isFtp(other))
+                      .map(({ id, name }) => (
+                        <option key={id} value={id}>
+                          {name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <label className="wide">
+                  {t.form.auth}
+                  <select
+                    className="field"
+                    name="authMethod"
+                    value={value.authMethod}
+                    onChange={(event) => set({ authMethod: event.target.value as Host["authMethod"] })}
+                  >
+                    {(["AGENT", "KEY", "PASSWORD"] as const).map((method) => (
+                      <option key={method} value={method}>
+                        {t.form.authMethods[method]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            )}
+            {!ftp &&
+              value.authMethod === "KEY" &&
               text("privateKeyPath", t.form.keyPath, true, "~/.ssh/id_ed25519")}
-            <HostSecrets host={host} draft={draft} onDraft={onTouch} onError={showError} />
+            <HostSecrets
+              host={host}
+              draft={draft}
+              ftp={ftp}
+              onDraft={onTouch}
+              onError={showError}
+            />
             <label>
               {t.form.environment}
               <select

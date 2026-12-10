@@ -3,9 +3,9 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { FileFieldDialog } from "./FileFieldDialog";
 import type { FormTarget } from "./HostManager";
 import type { PanelTarget } from "./HostPanel";
-import { duplicateChange, groupLabel, hostsIn, hostsWithin, shellKey } from "./hosts";
+import { duplicateChange, groupLabel, hostsIn, hostsWithin, isFtp, shellKey } from "./hosts";
 import { useMessages } from "./i18n";
-import type { Host, HostChange, HostList, ShellChoice } from "./ipc";
+import { forgetFtpsCertificate, type Host, type HostChange, type HostList, type ShellChoice } from "./ipc";
 import { Menu, type MenuItem } from "./Menu";
 
 interface Props {
@@ -55,6 +55,9 @@ export function HostPanelMenu(props: Props) {
     };
   };
 
+  const forgetCertificate = (host: Host) =>
+    forgetFtpsCertificate(host.id).then((forgotten) => forgotten && onNotify(t.ftps.forgotten), onError);
+
   const items = (): { label: string; groups: MenuItem[][] } => {
     switch (target.kind) {
       case "host": {
@@ -63,10 +66,23 @@ export function HostPanelMenu(props: Props) {
         return {
           label: t.panel.menu(host.name),
           groups: [
-            [
-              { icon: "terminal", label: t.panel.openTerminal, run: () => props.onConnect(host) },
-              { icon: "sftp", label: t.panel.openFilesOnly, run: () => props.onOpenFiles(host) },
-            ],
+            isFtp(host)
+              ? [
+                  { icon: "sftp", label: t.panel.openFiles, run: () => props.onConnect(host) },
+                  ...(host.protocol === "FTP"
+                    ? []
+                    : [
+                        {
+                          icon: "fingerprint" as const,
+                          label: t.ftps.forget,
+                          run: () => forgetCertificate(host),
+                        },
+                      ]),
+                ]
+              : [
+                  { icon: "terminal", label: t.panel.openTerminal, run: () => props.onConnect(host) },
+                  { icon: "sftp", label: t.panel.openFilesOnly, run: () => props.onOpenFiles(host) },
+                ],
             [
               { icon: "edit", label: t.common.edit, run: () => props.onForm({ host, group: "" }) },
               {

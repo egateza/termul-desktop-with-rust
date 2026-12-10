@@ -56,6 +56,7 @@ kelonggaran karena bahasanya baru bagimu, dan karena masalah window native harus
 | Terminal | `@xterm/xterm`: renderer WebGL saat latar terminal penuh, renderer DOM saat latarnya tembus atau bergambar (WebGL menebalkan huruf di atas latar transparan) |
 | Async | `tokio` |
 | SSH / SFTP | `russh` / `russh-sftp` |
+| FTP / FTPS | `suppaftp` dengan `rustls` dan verifier sertifikat OS (ADR 0018) |
 | API Windows | crate `windows` (DWM, DPAPI, window procedure) |
 | Vault | `argon2`, `aes-gcm`, `zeroize` |
 | Data | `serde` + JSON |
@@ -214,7 +215,8 @@ Dibuat di Fase 0 bagian B dan sudah diuji ke container. Server staging tetap men
 - [x] Model profil dengan arti field yang sama seperti versi Java, ditulis atomic.
   Bedanya: host yang masih dipakai sebagai jump host tidak bisa dihapus. Versi Java mengubah pemakainya menjadi koneksi
   langsung
-- [x] Impor `profiles.json` dan `known_hosts`; profil FTP dilewati dan disebutkan.
+- [x] Impor `profiles.json` dan `known_hosts`; profil FTP dilewati dan disebutkan. Sejak FTP/FTPS (2026-12-10) profil FTP
+  ikut diimpor.
   Host yang sudah ada tidak diubah, dan host yang sudah dikenal tidak mendapat host key tambahan. Diuji dengan data palsu
 - [x] Panel host, form profil, multi-tab
 - [~] Satu koneksi dipakai bersama beberapa tab, jump host, keep-alive, reconnect.
@@ -360,9 +362,16 @@ Fitur Fase 3 lainnya:
   Jalankan ulang lalu Enter menjalankannya lagi, dan menutup tab yang sedang menjalankan `ping -t` menghentikan cmd,
   ping, dan conhost tanpa sisa. Menunggu dicoba user. Konfirmasi tutup saat ada perintah yang masih berjalan (versi
   Java) belum dibawa
-- [ ] FTP/FTPS: profil dengan jenis protokol, panel file yang sama dengan SFTP, sertifikat FTPS diverifikasi dan diingat
-  seperti host key, password di vault. Dipindah dari Backlog atas permintaan user 2026-12-10. Acuan: kode, test, dan ADR
-  FTP versi Java; keputusan keamanannya dicatat di ADR
+- [~] FTP/FTPS (ADR 0018): profil dengan jenis protokol, panel file yang sama dengan SFTP, sertifikat FTPS diverifikasi
+  dan diingat seperti host key, password di vault. Dipindah dari Backlog atas permintaan user 2026-12-10, dikerjakan
+  bertahap. Tahap 1 selesai 2026-12-10: protokol di form (FTPS, FTPS implisit, FTP biasa dengan peringatan dan
+  konfirmasi native), profil FTP dari Java ikut diimpor, tab FTP hanya panel file, sertifikat FTPS ditanyakan lewat
+  dialog native sebelum password lalu disimpan di `ftps_known_certs`, sertifikat yang berubah ditolak, "Lupakan
+  sertifikat FTPS" di menu dan detail host, lalu lihat isi folder, unduh, unggah (file sementara lalu rename), folder
+  baru, ganti nama, chmod, dan hapus. Diuji dengan integration test ke vsftpd (`--test vsftpd`: FTPS eksplisit dengan
+  `require_ssl_reuse`, FTPS implisit, FTP biasa, password salah, sertifikat berubah, upload dibatalkan), dan lewat
+  aplikasi ke container yang sama. Menunggu dicoba user ke server FTP sungguhan. Tahap 2: edit file dengan editor lokal
+  untuk host FTP
 - [ ] Port forwarding local, remote, dynamic
 - [ ] Split tab
 - [x] Snippet seperti versi Java (ADR 0016): menu di terminal per favorit dan kategori, dengan pencarian, dibuka dan

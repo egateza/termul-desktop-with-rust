@@ -171,6 +171,7 @@ export const en: Messages = {
     listMenu: "Host list menu",
     openTerminal: "Open terminal",
     openFilesOnly: "Open SFTP only",
+    openFiles: "Open file panel",
     newHostInGroup: "New host in this folder",
     deleteGroup: "Delete folder",
     manage: "Manage hosts",
@@ -328,6 +329,14 @@ export const en: Messages = {
     host: "Host address",
     port: "Port",
     username: "Username",
+    protocol: "Protocol",
+    protocols: {
+      SSH: "SSH (terminal and files)",
+      FTPS: "FTPS (files only)",
+      FTPS_IMPLICIT: "Implicit FTPS, port 990 (files only)",
+      FTP: "FTP without encryption (files only)",
+    },
+    plainFtp: "Plain FTP sends the username, password, and file contents unencrypted. Use FTPS if the server supports it.",
     auth: "Sign-in",
     authMethods: {
       AGENT: "Key in ~/.ssh, then password",
@@ -400,6 +409,12 @@ export const en: Messages = {
     previous: "Previous",
     next: "Next",
     closeSearch: "Close search",
+  },
+
+  ftps: {
+    forget: "Forget FTPS certificate",
+    forgetTip: "If the server admin replaced the certificate; the next connection asks about it again",
+    forgotten: "FTPS certificate forgotten. The next connection will ask about it again",
   },
 
   knownHosts: {

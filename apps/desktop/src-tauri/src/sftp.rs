@@ -13,10 +13,12 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::{State, WebviewWindow};
+use termul_core::Secret;
 use termul_sftp::edit::{Synced, Uploaded};
+use termul_sftp::ftp::{ConnectError, Ftp, FtpTarget};
 use termul_sftp::paths::is_entry;
 use termul_sftp::root::Password;
-use termul_sftp::{Entry, Kind, Listing, Sftp, SftpError, Summary, UploadPlan, Version};
+use termul_sftp::{Entry, Kind, Listing, Remote, Sftp, SftpError, Summary, UploadPlan, Version};
 use termul_ssh::{Connection, SshError};
 use tokio::sync::{Mutex, RwLock};
 use tokio::time::timeout;
@@ -33,6 +35,7 @@ const MAX_TRANSFERS: usize = 20;
 const MAX_SKIPPED_SHOWN: usize = 100;
 const NOT_CONNECTED: &str = "Tab belum tersambung";
 pub const INVALID_PATH: &str = "Path di server tidak valid";
+const NOT_FOR_FTP: &str = "Belum bisa untuk host FTP";
 /// Waktu untuk menghapus file sementara di server sebelum koneksinya ditutup.
 const CLEANUP_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -44,25 +47,50 @@ pub enum FilesError {
     Ssh(#[from] SshError),
     #[error(transparent)]
     Sftp(#[from] SftpError),
+    #[error(transparent)]
+    Ftp(#[from] ConnectError),
     /// Pesan untuk user, misalnya dari vault.
     #[error("{0}")]
     Message(String),
 }
 
 struct Online {
-    /// Lemah: pemilik koneksi tetap task tab, dan panel file tidak boleh menahannya.
-    connection: Weak<Connection>,
+    link: Link,
     /// Untuk log.
     address: String,
     directory: Option<String>,
+}
+
+enum Link {
+    /// Lemah: pemilik koneksi tetap task tab, dan panel file tidak boleh menahannya.
+    Ssh(Weak<Connection>),
+    /// Satu koneksi FTP hanya bisa satu transfer, jadi pekerjaan lain login lagi dengan password yang sama.
+    Ftp(FtpLogin),
+}
+
+/// Untuk login ulang selama tab FTP terbuka (ADR 0018). Password-nya di-zero saat tab ditutup.
+pub struct FtpLogin {
+    pub target: FtpTarget,
+    pub password: Secret,
+    /// Sertifikat yang dipercaya user untuk server ini.
+    pub known: Option<String>,
+    /// Sertifikat koneksi pertama tab ini; koneksi berikutnya wajib sama.
+    pub pinned: Option<String>,
+}
+
+impl FtpLogin {
+    async fn connect(&self) -> Result<Ftp, FilesError> {
+        let known = self.known.clone();
+        Ok(Ftp::connect(&self.target, &self.password, known, self.pinned.clone()).await?)
+    }
 }
 
 /// Panel file satu koneksi. Menyambung ulang membuat yang baru.
 #[derive(Default)]
 pub struct Files {
     online: OnceLock<Online>,
-    /// Channel untuk melihat isi folder, dibuka saat pertama dibutuhkan.
-    browser: Mutex<Option<Arc<Sftp>>>,
+    /// Untuk melihat isi folder, dibuka saat pertama dibutuhkan.
+    browser: Mutex<Option<Arc<Remote>>>,
     /// Satu transfer pada satu waktu. Yang lain menunggu sesuai urutan.
     turn: Mutex<()>,
     /// Dipegang selama file yang diedit dikirim. Tidak menunggu transfer lain, karena user baru saja menyimpannya.
@@ -80,7 +108,23 @@ impl Files {
     ) {
         // Hanya dipanggil sekali per koneksi.
         let _ = self.online.set(Online {
-            connection: Arc::downgrade(connection),
+            link: Link::Ssh(Arc::downgrade(connection)),
+            address,
+            directory,
+        });
+    }
+
+    /// Tab FTP. `first` adalah koneksi yang baru login, dipakai untuk melihat isi folder.
+    pub async fn connected_ftp(
+        &self,
+        login: FtpLogin,
+        first: Ftp,
+        address: String,
+        directory: Option<String>,
+    ) {
+        *self.browser.lock().await = Some(Arc::new(Remote::Ftp(Box::new(first))));
+        let _ = self.online.set(Online {
+            link: Link::Ftp(login),
             address,
             directory,
         });
@@ -89,6 +133,9 @@ impl Files {
     /// Menghentikan semua pekerjaan. Dipanggil sebelum koneksinya ditutup.
     pub async fn close(&self) {
         self.closed.cancel();
+        if let Some(browser) = self.browser.lock().await.take() {
+            browser.close().await;
+        }
         // Upload yang sedang berjalan memegang gilirannya sampai file sementaranya terhapus.
         let stopped = async {
             drop(self.turn.lock().await);
@@ -114,7 +161,7 @@ impl Files {
         remote: &str,
     ) -> Result<Uploaded, FilesError> {
         let _saving = self.saving.read().await;
-        let sftp = self.until_closed(self.worker()).await?;
+        let sftp = self.until_closed(self.sftp_worker()).await?;
         // Tidak lewat `until_closed`: pembatalan harus sempat menghapus file sementara di server.
         match synced.upload(&sftp, local, remote, &self.closed).await {
             Err(SftpError::Cancelled) => Err(SshError::Disconnected.into()),
@@ -124,8 +171,10 @@ impl Files {
 
     /// Koneksi tab ini, untuk menjalankan perintah seperti sudo.
     pub fn connection(&self) -> Result<Arc<Connection>, FilesError> {
-        let connection = self.online()?.connection.upgrade();
-        connection.ok_or(FilesError::NotConnected)
+        match &self.online()?.link {
+            Link::Ssh(connection) => connection.upgrade().ok_or(FilesError::NotConnected),
+            Link::Ftp(_) => Err(FilesError::Message(NOT_FOR_FTP.to_owned())),
+        }
     }
 
     /// Mengirim perubahan file root lewat sudo, dengan backup, hook validasi, dan rollback.
@@ -139,7 +188,7 @@ impl Files {
     ) -> Result<Uploaded, FilesError> {
         let _saving = self.saving.read().await;
         let connection = self.connection()?;
-        let sftp = self.until_closed(self.worker()).await?;
+        let sftp = self.until_closed(self.sftp_worker()).await?;
         let uploaded = synced.upload_as_root(&sftp, &connection, local, remote, hook, password);
         self.until_closed(async { Ok(uploaded.await?) }).await
     }
@@ -160,13 +209,18 @@ impl Files {
             .ok_or(FilesError::NotConnected)
     }
 
-    async fn open(&self) -> Result<Sftp, FilesError> {
-        let connection = self.online()?.connection.upgrade();
-        let connection = connection.ok_or(FilesError::NotConnected)?;
-        Ok(Sftp::open(connection.open_sftp().await?).await?)
+    async fn open(&self) -> Result<Remote, FilesError> {
+        match &self.online()?.link {
+            Link::Ssh(connection) => {
+                let connection = connection.upgrade().ok_or(FilesError::NotConnected)?;
+                let sftp = Sftp::open(connection.open_sftp().await?).await?;
+                Ok(Remote::Sftp(Arc::new(sftp)))
+            }
+            Link::Ftp(login) => Ok(Remote::Ftp(Box::new(login.connect().await?))),
+        }
     }
 
-    async fn browser(&self) -> Result<Arc<Sftp>, FilesError> {
+    async fn browser(&self) -> Result<Arc<Remote>, FilesError> {
         let mut browser = self.browser.lock().await;
         if let Some(sftp) = &*browser {
             return Ok(Arc::clone(sftp));
@@ -176,21 +230,31 @@ impl Files {
         Ok(sftp)
     }
 
-    /// Channel sendiri untuk pekerjaan yang lama, supaya isi folder lain tetap cepat dibuka. Server yang membatasi jumlah
-    /// channel memakai yang sudah ada.
-    pub async fn worker(&self) -> Result<Arc<Sftp>, FilesError> {
+    /// Channel atau koneksi sendiri untuk pekerjaan yang lama, supaya isi folder lain tetap cepat dibuka. Server yang
+    /// membatasi jumlahnya memakai yang sudah ada.
+    pub async fn worker(&self) -> Result<Arc<Remote>, FilesError> {
         match self.open().await {
-            Ok(sftp) => Ok(Arc::new(sftp)),
+            Ok(remote) => Ok(Arc::new(remote)),
             Err(FilesError::Ssh(SshError::SftpRefused)) => self.browser().await,
+            // Server FTP yang membatasi koneksi per alamat.
+            Err(FilesError::Ftp(ConnectError::Refused { .. })) => self.browser().await,
             Err(error) => Err(error),
         }
+    }
+
+    /// Untuk edit file, yang baru ada untuk SFTP.
+    pub async fn sftp_worker(&self) -> Result<Arc<Sftp>, FilesError> {
+        let worker = self.worker().await?;
+        worker
+            .sftp()
+            .ok_or_else(|| FilesError::Message(NOT_FOR_FTP.to_owned()))
     }
 
     /// Server bisa menutup channel SFTP yang lama tidak dipakai, jadi dicoba sekali lagi dengan channel baru. `work` harus
     /// aman diulang.
     async fn with_browser<T, F: Future<Output = Result<T, FilesError>>>(
         &self,
-        work: impl Fn(Arc<Sftp>) -> F,
+        work: impl Fn(Arc<Remote>) -> F,
     ) -> Result<T, FilesError> {
         let sftp = self.browser().await?;
         match work(Arc::clone(&sftp)).await {
@@ -238,7 +302,7 @@ impl Files {
         result.map_err(|error| error.to_string())
     }
 
-    async fn list_with(&self, sftp: &Sftp, path: Option<&str>) -> Result<Folder, FilesError> {
+    async fn list_with(&self, sftp: &Remote, path: Option<&str>) -> Result<Folder, FilesError> {
         if let Some(path) = path {
             return Ok(read_folder(sftp, path).await?);
         }
@@ -358,7 +422,7 @@ impl From<Entry> for FolderEntry {
     }
 }
 
-async fn read_folder(sftp: &Sftp, path: &str) -> Result<Folder, SftpError> {
+async fn read_folder(sftp: &Remote, path: &str) -> Result<Folder, SftpError> {
     let path = sftp.canonicalize(from_home(path)).await?;
     let Listing { entries, truncated } = sftp.list(&path).await?;
     Ok(Folder {
@@ -684,7 +748,7 @@ pub enum Change {
 }
 
 impl Change {
-    async fn apply(&self, sftp: &Sftp) -> Result<(), SftpError> {
+    async fn apply(&self, sftp: &Remote) -> Result<(), SftpError> {
         match self {
             Self::MakeDirectory { directory, name } => sftp.make_directory(directory, name).await,
             Self::Rename { path, name } => sftp.rename(path, name).await,
@@ -769,7 +833,7 @@ mod tests {
     fn online() -> Files {
         let files = Files::default();
         let _ = files.online.set(Online {
-            connection: Weak::new(),
+            link: Link::Ssh(Weak::new()),
             address: "dev@db".to_owned(),
             directory: None,
         });

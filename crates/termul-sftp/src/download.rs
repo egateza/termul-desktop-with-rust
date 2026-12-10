@@ -19,21 +19,32 @@ use crate::{CHUNK, Kind, MAX_DEPTH, MAX_ITEMS, Sftp, SftpError, Summary, Version
 const READS_AT_ONCE: usize = 32;
 const WRITE_BUFFER: usize = 256 * 1024;
 
-struct Job {
-    remote: Vec<u8>,
-    local: PathBuf,
-    size: u64,
+pub(crate) struct Job {
+    pub(crate) remote: Vec<u8>,
+    pub(crate) local: PathBuf,
+    pub(crate) size: u64,
+}
+
+/// Menyalin satu file dari server. Bagian yang sama untuk SFTP dan FTP ada di [`run_download`].
+pub(crate) trait Fetch: Sync {
+    /// Jumlah byte yang tersalin.
+    fn fetch(
+        &self,
+        job: &Job,
+        overwrite: bool,
+        progress: &(dyn Fn(u64) + Sync),
+    ) -> impl Future<Output = Result<u64, SftpError>> + Send;
 }
 
 /// Yang akan diunduh. Isi folder dibaca dulu, supaya jumlah byte-nya diketahui sejak awal.
 #[derive(Default)]
 pub struct Plan {
     /// File atau folder di tingkat teratas.
-    roots: Vec<PathBuf>,
+    pub(crate) roots: Vec<PathBuf>,
     /// Induk selalu sebelum isinya.
-    directories: Vec<PathBuf>,
-    files: Vec<Job>,
-    skipped: Vec<String>,
+    pub(crate) directories: Vec<PathBuf>,
+    pub(crate) files: Vec<Job>,
+    pub(crate) skipped: Vec<String>,
     bytes: u64,
 }
 
@@ -57,7 +68,7 @@ impl Plan {
         existing
     }
 
-    fn add(&mut self, remote: Vec<u8>, local: PathBuf, size: u64) {
+    pub(crate) fn add(&mut self, remote: Vec<u8>, local: PathBuf, size: u64) {
         self.bytes = self.bytes.saturating_add(size);
         self.files.push(Job {
             remote,
@@ -66,7 +77,7 @@ impl Plan {
         });
     }
 
-    fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.files.len() + self.directories.len() + self.skipped.len()
     }
 }
@@ -158,35 +169,7 @@ impl Sftp {
         overwrite: bool,
         progress: &(dyn Fn(u64) + Sync),
     ) -> Result<Summary, SftpError> {
-        for directory in &plan.directories {
-            tokio::fs::create_dir_all(directory)
-                .await
-                .map_err(|source| local_error(directory, source))?;
-        }
-        let only_one = plan.files.len() == 1 && plan.directories.is_empty();
-        let mut summary = Summary {
-            files: 0,
-            bytes: 0,
-            skipped: plan.skipped,
-        };
-        for job in &plan.files {
-            let before = summary.bytes;
-            let copied = self
-                .download_file(job, overwrite, &|done| progress(before + done))
-                .await;
-            match copied {
-                Ok(bytes) => {
-                    summary.files += 1;
-                    summary.bytes += bytes;
-                }
-                Err(error) if !only_one && error.is_about_one_entry() => {
-                    let path = String::from_utf8_lossy(&job.remote).into_owned();
-                    summary.skipped.push(path);
-                }
-                Err(error) => return Err(error),
-            }
-        }
-        Ok(summary)
+        run_download(self, plan, overwrite, progress).await
     }
 
     /// Mengunduh satu file ke path lokal tertentu, dan menimpa yang sudah ada. Hasilnya versi sebelum dibaca: kalau
@@ -238,9 +221,7 @@ impl Sftp {
         progress: &(dyn Fn(u64) + Sync),
     ) -> Result<u64, SftpError> {
         let failed = |source| local_error(&job.local, source);
-        let temp = create_temp(&job.local).await.map_err(failed)?;
-        let file = temp.reopen().map_err(failed)?;
-        let mut output = BufWriter::with_capacity(WRITE_BUFFER, File::from_std(file));
+        let (temp, mut output) = Output::create(&job.local).await?;
         let mut done = 0;
 
         // Bagian yang ukurannya sudah diketahui dibaca dengan banyak permintaan sekaligus. Tanpa itu, kecepatannya
@@ -276,23 +257,7 @@ impl Sftp {
             ended = data.len() < CHUNK as usize;
         }
 
-        output.flush().await.map_err(failed)?;
-        drop(output);
-        let target = job.local.clone();
-        let saved = spawn_blocking(move || {
-            if overwrite {
-                temp.persist(target)
-            } else {
-                temp.persist_noclobber(target)
-            }
-            .map(drop)
-            .map_err(|error| error.error)
-        });
-        saved
-            .await
-            .map_err(io::Error::from)
-            .and_then(|saved| saved)
-            .map_err(failed)?;
+        Output::finish(temp, output, &job.local, overwrite).await?;
         Ok(done)
     }
 
@@ -341,7 +306,100 @@ impl Sftp {
     }
 }
 
-fn local_error(path: &Path, source: io::Error) -> SftpError {
+impl Fetch for Sftp {
+    fn fetch(
+        &self,
+        job: &Job,
+        overwrite: bool,
+        progress: &(dyn Fn(u64) + Sync),
+    ) -> impl Future<Output = Result<u64, SftpError>> + Send {
+        self.download_file(job, overwrite, progress)
+    }
+}
+
+/// Membuat folder, lalu menyalin file satu per satu. Kalau ada lebih dari satu, yang gagal karena dirinya sendiri dilewati.
+pub(crate) async fn run_download(
+    source: &impl Fetch,
+    plan: Plan,
+    overwrite: bool,
+    progress: &(dyn Fn(u64) + Sync),
+) -> Result<Summary, SftpError> {
+    for directory in &plan.directories {
+        tokio::fs::create_dir_all(directory)
+            .await
+            .map_err(|error| local_error(directory, error))?;
+    }
+    let only_one = plan.files.len() == 1 && plan.directories.is_empty();
+    let mut summary = Summary {
+        files: 0,
+        bytes: 0,
+        skipped: plan.skipped,
+    };
+    for job in &plan.files {
+        let before = summary.bytes;
+        let copied = source
+            .fetch(job, overwrite, &|done| progress(before + done))
+            .await;
+        match copied {
+            Ok(bytes) => {
+                summary.files += 1;
+                summary.bytes += bytes;
+            }
+            Err(error) if !only_one && error.is_about_one_entry() => {
+                let path = String::from_utf8_lossy(&job.remote).into_owned();
+                summary.skipped.push(path);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(summary)
+}
+
+/// File lokal hasil download: ditulis ke file sementara di folder tujuan, lalu dipindah ke tempatnya.
+pub(crate) struct Output;
+
+impl Output {
+    pub(crate) async fn create(
+        local: &Path,
+    ) -> Result<(NamedTempFile, BufWriter<File>), SftpError> {
+        let failed = |source| local_error(local, source);
+        let temp = create_temp(local).await.map_err(failed)?;
+        let file = temp.reopen().map_err(failed)?;
+        Ok((
+            temp,
+            BufWriter::with_capacity(WRITE_BUFFER, File::from_std(file)),
+        ))
+    }
+
+    /// Tanpa `overwrite`, file yang muncul di tujuan selama download tidak ditimpa.
+    pub(crate) async fn finish(
+        temp: NamedTempFile,
+        mut output: BufWriter<File>,
+        local: &Path,
+        overwrite: bool,
+    ) -> Result<(), SftpError> {
+        let failed = |source| local_error(local, source);
+        output.flush().await.map_err(failed)?;
+        drop(output);
+        let target = local.to_owned();
+        let saved = spawn_blocking(move || {
+            if overwrite {
+                temp.persist(target)
+            } else {
+                temp.persist_noclobber(target)
+            }
+            .map(drop)
+            .map_err(|error| error.error)
+        });
+        saved
+            .await
+            .map_err(io::Error::from)
+            .and_then(|saved| saved)
+            .map_err(failed)
+    }
+}
+
+pub(crate) fn local_error(path: &Path, source: io::Error) -> SftpError {
     SftpError::Local {
         path: path.to_owned(),
         source,

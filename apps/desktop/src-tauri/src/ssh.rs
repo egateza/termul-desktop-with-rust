@@ -16,6 +16,7 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{State, WebviewWindow};
 use termul_core::Secret;
 use termul_core::profile::{self, HostProfile, ProfileError, ProfileStore, Profiles};
+use termul_sftp::ftp::KnownCerts;
 use termul_ssh::host_key::HostKeyRejection;
 use termul_ssh::{
     AuthMethod, Connection, KnownHosts, PtySize, ShellEvent, ShellInput, ShellOutput, SshError,
@@ -27,6 +28,7 @@ use tokio::time::{Instant, timeout_at};
 use uuid::Uuid;
 
 use crate::edits::Edits;
+use crate::ftp::{self, FtpEnd, FtpHost};
 use crate::prompts::NativePrompter;
 use crate::sftp::Files;
 use crate::vault::{Found, SecretKind, Vault, VaultPrompter, label};
@@ -128,6 +130,25 @@ impl Ending {
         }
     }
 
+    fn ftp(address: &str, result: Result<(), FtpEnd>) -> Self {
+        match result {
+            Ok(()) => Self::new(address, Ok(None)),
+            Err(FtpEnd::Cancelled) => Self::new(address, Err(SshError::Cancelled)),
+            Err(error) => {
+                let message = error.to_string();
+                let severity = if error.is_security() {
+                    Severity::Security
+                } else {
+                    Severity::Error
+                };
+                Self {
+                    detail: format!("{address}: {message}"),
+                    notice: Notice { message, severity },
+                }
+            }
+        }
+    }
+
     fn failed(message: String) -> Self {
         Self {
             detail: message.clone(),
@@ -154,6 +175,9 @@ pub fn summary(error: &SshError) -> String {
 /// Tujuan dan folder awal dari daftar host. Webview hanya menyebut id-nya.
 pub fn resolve(profiles: &Profiles, host: Uuid) -> Result<(Target, Option<String>), ProfileError> {
     let route = profiles.route(host)?;
+    if route[0].protocol.is_ftp() {
+        return Err(ProfileError::NotSsh);
+    }
     let directory = route[0].initial_directory.clone();
     let mut jump = None;
     for profile in route[1..].iter().rev() {
@@ -242,6 +266,7 @@ struct Tab {
 
 pub struct Sessions {
     tabs: Mutex<HashMap<u32, Tab>>,
+    certs: Arc<KnownCerts>,
     /// Profil yang OS-nya sudah dideteksi selama aplikasi berjalan, seperti versi Java: sekali per profil.
     detected: Arc<Mutex<HashSet<Uuid>>>,
     profiles: Arc<ProfileStore>,
@@ -253,10 +278,12 @@ impl Sessions {
     pub fn new(
         profiles: Arc<ProfileStore>,
         known_hosts: Arc<KnownHosts>,
+        certs: Arc<KnownCerts>,
         vault: Arc<Vault>,
     ) -> Self {
         Self {
             tabs: Mutex::default(),
+            certs,
             detected: Arc::default(),
             profiles,
             known_hosts,
@@ -416,15 +443,36 @@ pub fn ssh_open(
     let used = Arc::clone(&sessions.profiles);
     let detected = Arc::clone(&sessions.detected);
     let known_hosts = Arc::clone(&sessions.known_hosts);
+    let certs = Arc::clone(&sessions.certs);
     let prompter = VaultPrompter {
         vault: Arc::clone(&sessions.vault),
         manual: prompter.for_window(&window),
     };
     tauri::async_runtime::spawn(async move {
-        let loaded = spawn_blocking(move || resolve(&profiles.load()?, host)).await;
+        let loaded = spawn_blocking(move || {
+            let profiles = profiles.load()?;
+            let profile = profiles.get(host)?;
+            if profile.protocol.is_ftp() {
+                return Ok(Opening::Ftp(FtpHost::of(profile)));
+            }
+            resolve(&profiles, host).map(|(target, directory)| Opening::Ssh(target, directory))
+        });
         let mut lost = false;
-        let ending = match loaded {
-            Ok(Ok((target, directory))) => {
+        let ending = match loaded.await {
+            Ok(Ok(Opening::Ftp(ftp_host))) => {
+                let address = ftp_host.target.address();
+                let started = || {
+                    connected.store(true, Ordering::Relaxed);
+                    let _ = on_state.send(TabState::Connected);
+                    mark_used(&used, host);
+                };
+                let result = ftp::run(
+                    ftp_host, &files, &certs, &prompter, receiver, closed, started,
+                )
+                .await;
+                Ending::ftp(&address, result)
+            }
+            Ok(Ok(Opening::Ssh(target, directory))) => {
                 let address = target.address();
                 let session = Session {
                     target,
@@ -449,6 +497,25 @@ pub fn ssh_open(
         end_tab(&connected, &screen, &on_state, ending.notice, lost).await;
     });
     Ok(())
+}
+
+/// Untuk daftar "Terakhir dipakai". Tidak ditunggu, dan kegagalannya tidak mengganggu sesi.
+fn mark_used(profiles: &Arc<ProfileStore>, id: Uuid) {
+    let profiles = Arc::clone(profiles);
+    spawn_blocking(move || {
+        let marked = profiles.update(|profiles| {
+            profiles.mark_used(id);
+            Ok(())
+        });
+        if let Err(error) = marked {
+            log::warn!("Daftar terakhir dipakai gagal disimpan. {error}");
+        }
+    });
+}
+
+enum Opening {
+    Ssh(Target, Option<String>),
+    Ftp(FtpHost),
 }
 
 /// Menghentikan deteksi OS saat sesinya selesai, termasuk saat berhenti karena error.
@@ -630,18 +697,8 @@ impl Session<'_> {
         exit
     }
 
-    /// Untuk daftar "Terakhir dipakai". Tidak ditunggu, dan kegagalannya tidak mengganggu sesi.
     fn mark_used(&self) {
-        let (profiles, id) = (Arc::clone(&self.profiles), self.target.profile);
-        spawn_blocking(move || {
-            let marked = profiles.update(|profiles| {
-                profiles.mark_used(id);
-                Ok(())
-            });
-            if let Err(error) = marked {
-                log::warn!("Daftar terakhir dipakai gagal disimpan. {error}");
-            }
-        });
+        mark_used(&self.profiles, self.target.profile);
     }
 
     /// Berjalan di samping sesi, dan berhenti bersamanya. Yang gagal dicoba lagi pada koneksi berikutnya. Tidak di tab

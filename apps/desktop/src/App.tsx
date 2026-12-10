@@ -10,7 +10,7 @@ import { HostPanelMenu } from "./HostPanelMenu";
 import type { ImportSource } from "./ImportButton";
 import { type ActiveWork, activeWork, editsClosedBy, type OpenTab, tabsNeedConfirm } from "./closing";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { address, hostsIn, withDisabled } from "./hosts";
+import { address, hostsIn, isFtp, withDisabled } from "./hosts";
 import { HostIcon } from "./HostIcon";
 import { Icon, IconPackContext } from "./icons";
 import { MessagesContext, messagesFor } from "./i18n";
@@ -299,7 +299,9 @@ export function App() {
     }).catch(report);
   }, [ready, report]);
 
-  const connect = (host: Host, filesOnly = false) => {
+  const connect = (host: Host, onlyFiles = false) => {
+    // Host FTP hanya punya panel file.
+    const filesOnly = onlyFiles || isFtp(host);
     const id = nextTab.current++;
     const session = sshSession(id, host.id, filesOnly);
     setTabs((existing) => [...existing, { id, kind: "ssh", host, filesOnly, session, reconnects: 0 }]);
@@ -800,7 +802,9 @@ export function App() {
               }}
               onSave={async (host, draft) => {
                 const result = await saveHost(host, draft);
-                setList(result.list);
+                if (result) {
+                  setList(result.list);
+                }
                 return result;
               }}
               onImport={importFrom}

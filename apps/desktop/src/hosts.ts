@@ -182,7 +182,29 @@ export function freeName(hosts: Host[], format: (number: number) => string): str
 }
 
 /** Perintah OpenSSH yang setara, hanya untuk ditampilkan. */
+export type Protocol = Host["protocol"];
+
+export const PROTOCOLS: readonly Protocol[] = ["SSH", "FTPS", "FTPS_IMPLICIT", "FTP"];
+
+const DEFAULT_PORT: Record<Protocol, number> = { SSH: 22, FTPS: 21, FTPS_IMPLICIT: 990, FTP: 21 };
+
+/** Host yang hanya punya panel file: tanpa terminal, jump host, dan key. */
+export function isFtp({ protocol }: Pick<Host, "protocol">): boolean {
+  return protocol !== "SSH";
+}
+
+/** Port saat protokol diganti: bawaan protokol lama diganti bawaan yang baru, port pilihan user tidak diubah. */
+export function portFor(port: number, from: Protocol, to: Protocol): number {
+  return port === DEFAULT_PORT[from] ? DEFAULT_PORT[to] : port;
+}
+
+/** Cara menyambung dari luar TermUL, untuk ditampilkan dan disalin. */
 export function sshCommand(host: Host, hosts: Host[]): string {
+  if (isFtp(host)) {
+    const scheme = host.protocol === "FTP" ? "ftp" : "ftps";
+    const port = host.port === DEFAULT_PORT[host.protocol] ? "" : `:${host.port}`;
+    return `${scheme}://${host.username}@${host.host}${port}`;
+  }
   const byId = new Map(hosts.map((other) => [other.id, other]));
   const jumps: Host[] = [];
   let jump = host.jumpHostId ? byId.get(host.jumpHostId) : undefined;

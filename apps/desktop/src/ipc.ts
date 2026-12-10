@@ -184,6 +184,8 @@ export interface HostInput {
   host: string;
   port: number;
   username: string;
+  /** Selain SSH hanya membuka panel file, login dengan password (ADR 0018). */
+  protocol: "SSH" | "FTPS" | "FTPS_IMPLICIT" | "FTP";
   /** `AGENT` = key default di ~/.ssh, lalu password. */
   authMethod: "KEY" | "AGENT" | "PASSWORD";
   privateKeyPath: string | null;
@@ -263,8 +265,11 @@ export interface SaveResult {
   secretsProblem: string | null;
 }
 
-/** Tanpa `id` berarti host baru, dengan password yang sudah diisi lewat `draftSecret(draft, …)`. */
-export function saveHost(host: HostInput | Host, draft: string): Promise<SaveResult> {
+/**
+ * Tanpa `id` berarti host baru, dengan password yang sudah diisi lewat `draftSecret(draft, …)`. `null` kalau user
+ * membatalkan, misalnya di konfirmasi FTP tanpa enkripsi.
+ */
+export function saveHost(host: HostInput | Host, draft: string): Promise<SaveResult | null> {
   return invoke("host_save", { host, draft });
 }
 
@@ -351,6 +356,11 @@ export function listKnownHosts(host: string | null): Promise<KnownHost[]> {
 /** Konfirmasinya dialog native. Hasilnya jumlah yang dihapus, atau `null` kalau dibatalkan. */
 export function removeKnownHosts(lines: string[]): Promise<number | null> {
   return invoke("known_host_remove", { lines });
+}
+
+/** Konfirmasinya dialog native. `false` kalau dibatalkan atau belum ada sertifikat yang dipercaya. */
+export function forgetFtpsCertificate(id: string): Promise<boolean> {
+  return invoke("ftps_forget", { id });
 }
 
 export function openKnownHostsFolder(): Promise<void> {

@@ -700,7 +700,7 @@ impl Edits {
 
     /// Mengambil versi terbaru dari server, kecuali kalau salinan lokalnya berisi perubahan.
     async fn refresh(&self, app: &AppHandle, files: &Files, edit: &Edit) -> Result<(), OpenError> {
-        let sftp = files.worker().await?;
+        let sftp = files.sftp_worker().await?;
         let mut synced = edit.synced.lock().await;
         if has_changes(edit, &synced).await || sftp.version(&edit.remote).await? == synced.version()
         {
@@ -1042,7 +1042,7 @@ impl<'a> Source<'a> {
         path: &str,
         reporter: Option<&'a Reporter>,
     ) -> Result<Self, FilesError> {
-        let sftp = files.worker().await?;
+        let sftp = files.sftp_worker().await?;
         let remote = sftp.canonicalize(path).await?;
         let version = sftp.version(&remote).await?;
         let version = version.ok_or_else(|| SftpError::NotFound(remote.clone()))?;

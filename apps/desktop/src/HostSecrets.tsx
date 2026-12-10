@@ -13,18 +13,21 @@ import {
 } from "./ipc";
 
 const KINDS: SecretKind[] = ["login", "passphrase", "sudo", "root"];
+/** FTP hanya login dengan password. */
+const FTP_KINDS: SecretKind[] = ["login"];
 
 interface Props {
   /** `null` = host baru: password menunggu di Rust sampai form disimpan. */
   host: Host | null;
   draft: string;
+  ftp: boolean;
   /** Password host baru terisi, tetapi belum disimpan. */
   onDraft: () => void;
   onError: (reason: unknown) => void;
 }
 
 /** Password diketik di dialog native, jadi di sini hanya terlihat mana yang sudah diisi. */
-export function HostSecrets({ host, draft, onDraft, onError }: Props) {
+export function HostSecrets({ host, draft, ftp, onDraft, onError }: Props) {
   const t = useMessages();
   const id = host?.id;
   const [filled, setFilled] = useState<SecretKind[]>([]);
@@ -62,7 +65,7 @@ export function HostSecrets({ host, draft, onDraft, onError }: Props) {
   return (
     <fieldset className="secrets wide">
       <legend>{t.secrets.title}</legend>
-      {KINDS.map((kind) => {
+      {(ftp ? FTP_KINDS : KINDS).map((kind) => {
         const combo = kind === "sudo" ? sudoKey : kind === "root" ? rootKey : "";
         const label = withKey(t.secrets.kinds[kind], combo);
         const exists = filled.includes(kind);

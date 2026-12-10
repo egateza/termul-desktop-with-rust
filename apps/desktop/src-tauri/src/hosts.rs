@@ -11,7 +11,7 @@ use tauri::{State, WebviewWindow};
 use termul_core::AppPaths;
 use termul_core::files::write_atomic;
 use termul_core::profile::{
-    Change, HostProfile, ImportReport, ProfileError, ProfileStore, Profiles,
+    Change, HostProfile, ImportReport, ProfileError, ProfileStore, Profiles, Protocol,
 };
 use termul_ssh::KnownHosts;
 use tokio::task::spawn_blocking;
@@ -217,7 +217,7 @@ pub async fn host_save(
     prompter: State<'_, NativePrompter>,
     mut host: serde_json::Map<String, serde_json::Value>,
     draft: Option<Uuid>,
-) -> Result<SaveResult, String> {
+) -> Result<Option<SaveResult>, String> {
     // Password host yang sudah ada disimpan lewat `secret_store`.
     let draft = draft.filter(|_| !host.contains_key("id"));
     host.entry("id")
@@ -225,6 +225,23 @@ pub async fn host_save(
     let host: HostProfile = serde_json::from_value(host.into())
         .map_err(|error| format!("Isian tidak valid: {error}"))?;
     let (id, name) = (host.id, host.name.clone());
+    if host.protocol == Protocol::Ftp {
+        // Seperti versi Java: FTP tanpa enkripsi dikonfirmasi saat pertama dipilih.
+        let profiles = Arc::clone(&hosts.profiles);
+        let before = spawn_blocking(move || {
+            profiles
+                .load()
+                .map(|profiles| profiles.find(id).map(|p| p.protocol))
+        });
+        let before = before
+            .await
+            .map_err(|_| "Daftar host gagal diproses")?
+            .map_err(message)?;
+        let dialogs = prompter.for_window(&window);
+        if before != Some(Protocol::Ftp) && !dialogs.plain_ftp(&host.host).await {
+            return Ok(None);
+        }
+    }
     let profiles = Arc::clone(&hosts.profiles);
     let saved = spawn_blocking(move || profiles.update(|profiles| profiles.save(host)));
     let saved = saved.await.map_err(|_| "Daftar host gagal diproses")?;
@@ -245,10 +262,10 @@ pub async fn host_save(
             })
         }
     };
-    Ok(SaveResult {
+    Ok(Some(SaveResult {
         list: HostList::from(&profiles),
         secrets_problem,
-    })
+    }))
 }
 
 /// Password host itu di vault ikut dihapus.

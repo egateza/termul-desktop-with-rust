@@ -31,16 +31,31 @@ const CLEANUP_TIMEOUT: Duration = Duration::from_secs(5);
 /// File sementara untuk menimpa file lama hanya bisa dibaca pemiliknya, sampai mode file lama dipasang.
 const PRIVATE: u32 = 0o600;
 
-struct Job {
-    local: PathBuf,
-    remote: String,
+pub(crate) struct Job {
+    pub(crate) local: PathBuf,
+    pub(crate) remote: String,
 }
 
-type Source<'a> = &'a mut (dyn AsyncRead + Send + Unpin);
+pub(crate) type Source<'a> = &'a mut (dyn AsyncRead + Send + Unpin);
+
+/// Mengirim satu file ke server. Bagian yang sama untuk SFTP dan FTP ada di [`run_upload`].
+pub(crate) trait Put: Sync {
+    /// Folder `path` ada setelahnya, baru atau sudah ada.
+    fn ensure_directory(&self, path: &str) -> impl Future<Output = Result<(), SftpError>> + Send;
+
+    fn put(
+        &self,
+        source: Source<'_>,
+        job: &Job,
+        expected: Expected,
+        cancelled: &CancellationToken,
+        progress: &(dyn Fn(u64) + Sync),
+    ) -> impl Future<Output = Result<Version, SftpError>> + Send;
+}
 
 /// Yang boleh diganti di tujuan.
 #[derive(Clone, Copy)]
-enum Expected {
+pub(crate) enum Expected {
     Anything,
     /// Tujuannya belum ada.
     Nothing,
@@ -52,7 +67,7 @@ enum Expected {
 #[derive(Default)]
 pub struct UploadPlan {
     /// File atau folder di tingkat teratas.
-    roots: Vec<String>,
+    pub(crate) roots: Vec<String>,
     /// Induk selalu sebelum isinya.
     directories: Vec<String>,
     files: Vec<Job>,
@@ -194,49 +209,7 @@ impl Sftp {
         cancelled: &CancellationToken,
         progress: &(dyn Fn(u64) + Sync),
     ) -> Result<Summary, SftpError> {
-        for directory in &plan.directories {
-            if cancelled.is_cancelled() {
-                return Err(SftpError::Cancelled);
-            }
-            self.ensure_directory(directory).await?;
-        }
-        let expected = if overwrite {
-            Expected::Anything
-        } else {
-            Expected::Nothing
-        };
-        let only_one = plan.files.len() == 1 && plan.directories.is_empty();
-        let mut summary = Summary {
-            files: 0,
-            bytes: 0,
-            skipped: plan.skipped,
-        };
-        for job in &plan.files {
-            if cancelled.is_cancelled() {
-                return Err(SftpError::Cancelled);
-            }
-            let before = summary.bytes;
-            let report = |done| progress(before + done);
-            // Dibuka sebelum apa pun dibuat di server.
-            let uploaded = match File::open(&job.local).await {
-                Ok(mut source) => {
-                    self.upload_file(&mut source, job, expected, cancelled, &report)
-                        .await
-                }
-                Err(error) => Err(read_error(&job.local, error)),
-            };
-            match uploaded {
-                Ok(version) => {
-                    summary.files += 1;
-                    summary.bytes += version.size;
-                }
-                Err(error) if !only_one && error.is_about_one_entry() => {
-                    summary.skipped.push(error.to_string());
-                }
-                Err(error) => return Err(error),
-            }
-        }
-        Ok(summary)
+        run_upload(self, plan, overwrite, cancelled, progress).await
     }
 
     /// Mengganti isi `remote` dengan `content`, yang dibaca dari `local`. Kalau `expected` sudah bukan versi yang ada di
@@ -284,7 +257,7 @@ impl Sftp {
         kept
     }
 
-    async fn ensure_directory(&self, path: &str) -> Result<(), SftpError> {
+    async fn make_missing_directory(&self, path: &str) -> Result<(), SftpError> {
         let made = self.0.mkdir(path, FileAttributes::empty()).await;
         let Err(error) = made else { return Ok(()) };
         // Kode kegagalannya sama untuk "sudah ada" dan sebab lain, jadi diperiksa.
@@ -553,6 +526,78 @@ impl Sftp {
     }
 }
 
+impl Put for Sftp {
+    fn ensure_directory(&self, path: &str) -> impl Future<Output = Result<(), SftpError>> + Send {
+        self.make_missing_directory(path)
+    }
+
+    fn put(
+        &self,
+        source: Source<'_>,
+        job: &Job,
+        expected: Expected,
+        cancelled: &CancellationToken,
+        progress: &(dyn Fn(u64) + Sync),
+    ) -> impl Future<Output = Result<Version, SftpError>> + Send {
+        self.upload_file(source, job, expected, cancelled, progress)
+    }
+}
+
+/// Membuat folder, lalu mengirim file satu per satu. Kalau ada lebih dari satu, yang gagal karena dirinya sendiri
+/// dilewati.
+pub(crate) async fn run_upload(
+    target: &impl Put,
+    plan: UploadPlan,
+    overwrite: bool,
+    cancelled: &CancellationToken,
+    progress: &(dyn Fn(u64) + Sync),
+) -> Result<Summary, SftpError> {
+    for directory in &plan.directories {
+        if cancelled.is_cancelled() {
+            return Err(SftpError::Cancelled);
+        }
+        target.ensure_directory(directory).await?;
+    }
+    let expected = if overwrite {
+        Expected::Anything
+    } else {
+        Expected::Nothing
+    };
+    let only_one = plan.files.len() == 1 && plan.directories.is_empty();
+    let mut summary = Summary {
+        files: 0,
+        bytes: 0,
+        skipped: plan.skipped,
+    };
+    for job in &plan.files {
+        if cancelled.is_cancelled() {
+            return Err(SftpError::Cancelled);
+        }
+        let before = summary.bytes;
+        let report = |done| progress(before + done);
+        // Dibuka sebelum apa pun dibuat di server.
+        let uploaded = match File::open(&job.local).await {
+            Ok(mut source) => {
+                target
+                    .put(&mut source, job, expected, cancelled, &report)
+                    .await
+            }
+            Err(error) => Err(read_error(&job.local, error)),
+        };
+        match uploaded {
+            Ok(version) => {
+                summary.files += 1;
+                summary.bytes += version.size;
+            }
+            Err(error) if !only_one && error.is_about_one_entry() => {
+                summary.skipped.push(error.to_string());
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(summary)
+}
+
 fn check(
     expected: Expected,
     existing: Option<&FileAttributes>,
@@ -575,7 +620,7 @@ fn private() -> FileAttributes {
 }
 
 /// Kosong di akhir file.
-async fn read_chunk(source: Source<'_>) -> io::Result<Vec<u8>> {
+pub(crate) async fn read_chunk(source: Source<'_>) -> io::Result<Vec<u8>> {
     let mut chunk = Vec::with_capacity(CHUNK as usize);
     let mut limited = source.take(u64::from(CHUNK));
     limited.read_to_end(&mut chunk).await?;
@@ -590,12 +635,12 @@ fn directory_of(path: &[u8]) -> &[u8] {
 }
 
 /// Di folder yang sama, supaya rename-nya tidak menyalin. Nama aslinya tidak dipakai karena bisa terlalu panjang.
-fn sibling(path: &[u8], extension: &str) -> Vec<u8> {
+pub(crate) fn sibling(path: &[u8], extension: &str) -> Vec<u8> {
     let name = format!(".termul-{}.{extension}", Uuid::new_v4().simple());
     paths::join(directory_of(path), name)
 }
 
-fn read_error(path: &Path, source: io::Error) -> SftpError {
+pub(crate) fn read_error(path: &Path, source: io::Error) -> SftpError {
     SftpError::LocalRead {
         path: path.to_owned(),
         source,

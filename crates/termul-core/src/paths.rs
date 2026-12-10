@@ -131,6 +131,11 @@ impl AppPaths {
         self.config_dir.join("known_hosts")
     }
 
+    /// Sertifikat FTPS yang dipercaya user, sama dengan nama file versi Java.
+    pub fn ftps_known_certs_file(&self) -> PathBuf {
+        self.config_dir.join("ftps_known_certs")
+    }
+
     pub fn vault_file(&self) -> PathBuf {
         self.config_dir.join("vault.bin")
     }

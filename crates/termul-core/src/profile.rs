@@ -34,6 +34,27 @@ pub enum AuthMethod {
     Password,
 }
 
+/// Cara menyambung, seperti `Protocol` versi Java. Selain SSH hanya membuka panel file, dengan password (ADR 0018).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Protocol {
+    /// Terminal dan SFTP.
+    #[default]
+    Ssh,
+    /// FTP dengan TLS eksplisit (`AUTH TLS`), biasanya port 21.
+    Ftps,
+    /// FTP dengan TLS sejak awal, biasanya port 990.
+    FtpsImplicit,
+    /// FTP tanpa enkripsi: username, password, dan isi file terbaca di jaringan.
+    Ftp,
+}
+
+impl Protocol {
+    pub fn is_ftp(self) -> bool {
+        self != Self::Ssh
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Environment {
@@ -55,6 +76,8 @@ pub struct HostProfile {
     pub host: String,
     pub port: u16,
     pub username: String,
+    #[serde(default, deserialize_with = "or_default")]
+    pub protocol: Protocol,
     #[serde(default, deserialize_with = "or_default")]
     pub auth_method: AuthMethod,
     #[serde(default)]
@@ -92,6 +115,10 @@ pub enum ProfileError {
     InvalidPort,
     #[error("Jump host tidak ditemukan. Pilih ulang di pengaturan host")]
     JumpNotFound,
+    #[error("Jump host harus host SSH")]
+    JumpNotSsh,
+    #[error("Host FTP hanya punya panel file, tanpa terminal")]
+    NotSsh,
     #[error("Jump host berputar kembali ke host yang sama, atau rantainya terlalu panjang")]
     JumpLoop,
     #[error("Masih dipakai sebagai jump host oleh: {0}")]
@@ -160,15 +187,16 @@ impl HostProfile {
         if self.port == 0 {
             return Err(ProfileError::InvalidPort);
         }
+        if self.protocol.is_ftp() {
+            // FTP hanya mengenal password, dan tidak bisa lewat jump host.
+            self.auth_method = AuthMethod::Password;
+            self.private_key_path = None;
+            self.jump_host_id = None;
+        }
         if self.auth_method == AuthMethod::Key && self.private_key_path.is_none() {
             return Err(ProfileError::Missing("File private key"));
         }
         Ok(self)
-    }
-
-    fn is_ftp(&self) -> bool {
-        let protocol = self.other.get("protocol").and_then(Value::as_str);
-        protocol.is_some_and(|protocol| protocol != "SSH")
     }
 }
 
@@ -344,7 +372,11 @@ impl Profiles {
             if route.len() > MAX_JUMPS || route.iter().any(|profile| profile.id == next) {
                 return Err(ProfileError::JumpLoop);
             }
-            route.push(self.find(next).ok_or(ProfileError::JumpNotFound)?);
+            let jump = self.find(next).ok_or(ProfileError::JumpNotFound)?;
+            if jump.protocol.is_ftp() {
+                return Err(ProfileError::JumpNotSsh);
+            }
+            route.push(jump);
         }
         Ok(route)
     }
@@ -625,7 +657,7 @@ impl Profiles {
         let mut source = Self::parse(file)?;
 
         // File-nya bisa berasal dari orang lain. Field yang belum dikenal, misalnya auto-sudo, tidak boleh ikut aktif.
-        for profile in source.profiles.iter_mut().filter(|p| !p.is_ftp()) {
+        for profile in &mut source.profiles {
             profile.other.clear();
         }
         let checked = |groups: Vec<String>| groups.iter().flat_map(|g| checked_group(g)).collect();
@@ -693,19 +725,16 @@ impl Profiles {
                 continue;
             }
             let name = profile.name.clone();
-            let reason = if profile.is_ftp() {
-                "FTP belum didukung".to_owned()
-            } else {
-                match profile.normalized() {
-                    Ok(profile) => {
-                        self.profiles.push(profile);
-                        report.added += 1;
-                        continue;
-                    }
-                    Err(error) => error.to_string(),
+            match profile.normalized() {
+                Ok(profile) => {
+                    self.profiles.push(profile);
+                    report.added += 1;
                 }
-            };
-            report.skipped.push(SkippedHost { name, reason });
+                Err(error) => report.skipped.push(SkippedHost {
+                    name,
+                    reason: error.to_string(),
+                }),
+            }
         }
         self.groups.extend(source.groups);
         append_new(&mut self.group_order, source.group_order);
@@ -822,15 +851,20 @@ mod tests {
     }"#;
 
     #[test]
-    fn impor_melewati_ftp_dan_mempertahankan_field_lain() {
+    fn impor_membawa_ftp_dan_mempertahankan_field_lain() {
         let mut profiles = Profiles::default();
 
         let report = profiles.import(JAVA.as_bytes()).unwrap();
 
-        assert_eq!((report.added, report.existing), (2, 0));
-        assert_eq!(report.skipped.len(), 1);
-        assert_eq!(report.skipped[0].name, "arsip");
-        assert_eq!(profiles.favorites, [id(1)]);
+        assert_eq!((report.added, report.existing), (3, 0));
+        assert!(report.skipped.is_empty());
+        assert_eq!(profiles.favorites, [id(3), id(1)]);
+        let ftp = profiles.find(id(3)).unwrap();
+        assert_eq!(
+            (ftp.protocol, ftp.auth_method),
+            (Protocol::Ftps, AuthMethod::Password)
+        );
+        assert_eq!(profiles.find(id(1)).unwrap().protocol, Protocol::Ssh);
         let route = profiles.route(id(1)).unwrap();
         assert_eq!(route.len(), 2);
         assert_eq!(route[1].name, "bastion");
@@ -849,7 +883,7 @@ mod tests {
 
         let report = profiles.import(JAVA.as_bytes()).unwrap();
 
-        assert_eq!((report.added, report.existing), (0, 2));
+        assert_eq!((report.added, report.existing), (0, 3));
         assert_eq!(profiles, before);
         assert_eq!(profiles.find(id(1)).unwrap().other["autoSudo"], true);
     }
@@ -871,10 +905,12 @@ mod tests {
 
         let report = profiles.import_file(EXPORTED.as_bytes()).unwrap();
 
-        assert_eq!((report.added, report.skipped.len()), (1, 1));
+        assert_eq!((report.added, report.skipped.len()), (2, 0));
         assert!(profiles.find(id(1)).unwrap().other.is_empty());
+        assert_eq!(profiles.find(id(2)).unwrap().protocol, Protocol::Ftp);
         assert_eq!(profiles.favorites, [id(1)]);
-        assert_eq!(group_names(&profiles), ["Zeta", "Alfa", "Alfa/Dalam"]);
+        // "" untuk host FTP yang tanpa grup.
+        assert_eq!(group_names(&profiles), ["", "Zeta", "Alfa", "Alfa/Dalam"]);
     }
 
     #[test]
@@ -888,9 +924,9 @@ mod tests {
 
         assert_eq!(
             group_names(&profiles),
-            ["Alfa", "Alfa/Dalam", "Beta", "Zeta"]
+            ["", "Alfa", "Alfa/Dalam", "Beta", "Zeta"]
         );
-        assert_eq!((report.added, report.existing), (0, 1));
+        assert_eq!((report.added, report.existing), (0, 2));
         assert_eq!(profiles, before);
     }
 
@@ -1258,6 +1294,35 @@ mod tests {
             profiles.export(&[id(9)]),
             Err(ProfileError::NothingToExport)
         ));
+    }
+
+    #[test]
+    fn host_ftp_selalu_dengan_password_dan_tidak_bisa_menjadi_jump_host() {
+        let mut ftp = profile(2, "ftp", "");
+        ftp.protocol = Protocol::Ftps;
+        ftp.auth_method = AuthMethod::Key;
+        ftp.private_key_path = Some("C:\\key".to_owned());
+        ftp.jump_host_id = Some(id(3));
+        let mut profiles = with(vec![profile(3, "c", "")]);
+        profiles.save(ftp).unwrap();
+        let saved = profiles.find(id(2)).unwrap();
+        assert_eq!(
+            (
+                saved.auth_method,
+                &saved.private_key_path,
+                saved.jump_host_id
+            ),
+            (AuthMethod::Password, &None, None)
+        );
+        assert!(
+            serde_json::to_string(saved)
+                .unwrap()
+                .contains(r#""protocol":"FTPS""#)
+        );
+
+        let mut ssh = profile(1, "ssh", "");
+        ssh.jump_host_id = Some(id(2));
+        assert!(matches!(profiles.save(ssh), Err(ProfileError::JumpNotSsh)));
     }
 
     #[test]

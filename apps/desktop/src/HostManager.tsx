@@ -55,7 +55,8 @@ interface Props {
   onChange: (change: HostChange) => Promise<HostList>;
   onDelete: (ids: string[]) => Promise<void>;
   onConnect: (hosts: Host[]) => void;
-  onSave: (host: HostInput, draft: string) => Promise<SaveResult>;
+  /** `null` kalau dibatalkan user; form-nya tetap terbuka. */
+  onSave: (host: HostInput, draft: string) => Promise<SaveResult | null>;
   /** Hasilnya ringkasan untuk ditampilkan, atau `null` kalau dibatalkan. */
   onImport: (source: ImportSource) => Promise<string | null>;
   onNotify: (text: string, options?: { failed?: boolean }) => void;
@@ -166,7 +167,11 @@ export function HostManager(props: Props) {
   const save = async (input: HostInput, draft: string) => {
     setSaving(true);
     try {
-      const { list: next, secretsProblem } = await props.onSave(input, draft);
+      const result = await props.onSave(input, draft);
+      if (!result) {
+        return;
+      }
+      const { list: next, secretsProblem } = result;
       const known = new Set(all.map(({ id }) => id));
       const id = form?.host?.id;
       const saved = hostsIn(next, { kind: "all" }).find((host) =>
@@ -610,6 +615,7 @@ export function HostManager(props: Props) {
               onDuplicate={duplicate}
               onDelete={setDeleting}
               onError={fail}
+              onNotify={onNotify}
               onMove={(hosts, target) =>
                 run(
                   onChange({ kind: "moveHosts", ids: hosts.map(({ id }) => id), group: target }),

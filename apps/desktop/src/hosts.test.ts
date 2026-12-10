@@ -15,6 +15,8 @@ import {
   searchGroups,
   select,
   shifted,
+  isFtp,
+  portFor,
   sshCommand,
   toggleFold,
   withDisabled,
@@ -29,6 +31,7 @@ function host(id: string, change: Partial<Host> = {}): Host {
     host: `${id}.contoh`,
     port: 22,
     username: "dev",
+    protocol: "SSH",
     authMethod: "AGENT",
     privateKeyPath: null,
     jumpHostId: null,
@@ -173,6 +176,20 @@ describe("perintah ssh", () => {
     expect(sshCommand(db, [luar, dalam, db])).toBe(
       'ssh -p 2211 -i "~/.ssh/kunci kerja" -J dev@luar.contoh:2222,dev@dalam.contoh dev@db.contoh',
     );
+  });
+
+  it("host FTP ditulis sebagai alamat ftp", () => {
+    expect(sshCommand(host("web", { protocol: "FTPS", port: 21 }), [])).toBe("ftps://dev@web.contoh");
+    expect(sshCommand(host("lama", { protocol: "FTP", port: 2121 }), [])).toBe("ftp://dev@lama.contoh:2121");
+    expect(sshCommand(host("arsip", { protocol: "FTPS_IMPLICIT", port: 990 }), [])).toBe("ftps://dev@arsip.contoh");
+  });
+
+  it("port bawaan ikut protokol, port pilihan user tetap", () => {
+    expect(portFor(22, "SSH", "FTPS")).toBe(21);
+    expect(portFor(21, "FTPS", "FTPS_IMPLICIT")).toBe(990);
+    expect(portFor(2222, "SSH", "FTP")).toBe(2222);
+    expect(isFtp({ protocol: "FTP" })).toBe(true);
+    expect(isFtp({ protocol: "SSH" })).toBe(false);
   });
 
   it("berhenti kalau jump host berputar", () => {

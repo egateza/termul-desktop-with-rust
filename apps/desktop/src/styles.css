@@ -1201,6 +1201,12 @@ li:hover .host-edit,
   font-style: italic;
 }
 
+/* Pilihan di form yang mengurangi keamanan, misalnya FTP tanpa enkripsi. */
+.form-warning {
+  margin: 0;
+  color: var(--guard);
+}
+
 @container (width < 480px) {
   .host-row {
     grid-template-columns: 24px minmax(0, 1fr) 124px;
