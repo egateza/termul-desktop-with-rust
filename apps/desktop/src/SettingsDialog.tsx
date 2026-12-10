@@ -31,6 +31,7 @@ import { matchesWords } from "./search";
 import { ShortcutRecorder } from "./ShortcutRecorder";
 import { useShortcut } from "./ShortcutsContext";
 import { GLOBAL_ACTIONS, resolveShortcuts, TERMINAL_ACTIONS, withDisabled } from "./shortcuts";
+import { useSymbolFont } from "./symbolFont";
 import { cssFont, terminalFontFamily, themeFont } from "./theme";
 import type { Updates } from "./useUpdates";
 
@@ -107,6 +108,7 @@ function Row({ title, hint, preview, children }: RowProps) {
 export function SettingsDialog(props: Props) {
   const { theme, themes, settings, vault, onSettings, onError } = props;
   const t = useMessages();
+  const symbols = useSymbolFont();
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
   const settingsKey = useShortcut("openSettings");
@@ -263,7 +265,7 @@ export function SettingsDialog(props: Props) {
         preview={
           <code
             className="terminal-sample"
-            style={{ fontFamily: terminalFontFamily(settings.font), fontSize: settings.fontSize }}
+            style={{ fontFamily: terminalFontFamily(settings.font, symbols), fontSize: settings.fontSize }}
           >
             {TERMINAL_SAMPLE}
           </code>

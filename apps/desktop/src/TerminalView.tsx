@@ -15,6 +15,7 @@ import { runsImmediately } from "./paste";
 import { SearchBar } from "./SearchBar";
 import { SnippetButton } from "./SnippetButton";
 import { SnippetMenu } from "./SnippetMenu";
+import { useSymbolFont } from "./symbolFont";
 import { ignoreAltSelect, ignoreClickJitter, rightClickCopyPaste, WORD_SEPARATOR } from "./selection";
 import { SensitiveLock } from "./sensitiveLock";
 import { actionFor, type Action, CLOSE_WINDOW, comboOf, isGlobal, tabNumberOf } from "./shortcuts";
@@ -406,10 +407,11 @@ export function TerminalView(props: Props) {
   }, [reconnects]);
 
   const { font, fontSize, scrollback } = settings;
+  const symbols = useSymbolFont();
   useEffect(() => {
     const term = terminal.current;
     if (term) {
-      term.options.fontFamily = terminalFontFamily(font);
+      term.options.fontFamily = terminalFontFamily(font, symbols);
       term.options.fontSize = fontSize;
       term.options.scrollback = scrollback;
       // Tab tersembunyi dihitung ulang oleh ResizeObserver saat ditampilkan.
@@ -417,7 +419,7 @@ export function TerminalView(props: Props) {
         fitter.current?.fit();
       }
     }
-  }, [font, fontSize, scrollback]);
+  }, [font, fontSize, scrollback, symbols]);
 
   /**
    * Renderer WebGL menggambar huruf di atas latar transparan tanpa anti-aliasing yang benar, sehingga semua huruf terlihat

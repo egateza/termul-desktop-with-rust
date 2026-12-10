@@ -2,6 +2,14 @@
 
 Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
+## 2026-12-10
+
+- **Ikon Nerd Font di prompt terminal tidak lagi tampil sebagai kotak** (laporan user). Prompt seperti oh-my-posh dan
+  starship memakai ikon di area Private Use Unicode, yang tidak diisi font cadangan Windows. Nerd Font yang terpasang
+  kini dicari sendiri (`symbolFont.ts`: font Symbols Nerd Font, lalu varian Mono, lalu Nerd Font lain) dan disisipkan
+  di rantai font terminal setelah font pilihan user dan Cascadia Mono, jadi hanya dipakai untuk glyph yang tidak ada di
+  font itu. Tanpa pengaturan baru. Kalau tidak ada Nerd Font yang terpasang, ikonnya tetap kotak.
+
 ## 2026-12-09
 
 - **Merah penanda host sensitif menjadi satu variabel CSS `--guard`** (penyatuan duplikasi). Warnanya tadinya ditulis

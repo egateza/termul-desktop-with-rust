@@ -115,10 +115,13 @@ export function cssFont(name: string): string {
   return `"${name.replaceAll('"', "").replaceAll("\\", "")}"`;
 }
 
-/** Font terminal beserta cadangannya. Kosong = font bawaan. */
-export function terminalFontFamily(font: string): string {
-  const fallback = '"Cascadia Mono", Consolas, monospace';
-  return font ? `${cssFont(font)}, ${fallback}` : fallback;
+/**
+ * Font terminal beserta cadangannya. Kosong = font bawaan. `symbols` = Nerd Font untuk ikon prompt (lihat
+ * `symbolFont.ts`), dipakai hanya untuk glyph yang tidak ada di font sebelumnya.
+ */
+export function terminalFontFamily(font: string, symbols: string | null = null): string {
+  const chain = [font && cssFont(font), '"Cascadia Mono"', symbols && cssFont(symbols), "Consolas", "monospace"];
+  return chain.filter(Boolean).join(", ");
 }
 
 export function themeFont({ style }: Theme): string {
