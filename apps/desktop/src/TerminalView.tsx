@@ -67,7 +67,8 @@ export function TerminalView(props: Props) {
   // Dibaca saat bell datang; pilihannya boleh berubah selama tab hidup.
   const bell = useRef(settings);
   bell.current = settings;
-  const [searching, setSearching] = useState(false);
+  /** 0 = tertutup. Naik setiap Ctrl+F, supaya kolom pencarian yang sudah terbuka difokuskan lagi. */
+  const [searching, setSearching] = useState(0);
   const [snippets, setSnippets] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
   /**
@@ -270,7 +271,7 @@ export function TerminalView(props: Props) {
         }
       } else if (action === "terminalSearch") {
         if (down) {
-          setSearching(true);
+          setSearching((request) => request + 1);
         }
       } else if (action === "snippetMenu") {
         // Kalau menunya terbuka tetapi fokus ada di terminal, shortcut yang sama menutupnya.
@@ -477,15 +478,16 @@ export function TerminalView(props: Props) {
   return (
     <div className="terminal-pane" data-guarded={guarded || undefined} hidden={!active}>
       <div className="terminal-host" ref={host} />
-      {searching && (
+      {searching > 0 && (
         <SearchBar
+          request={searching}
           onSearch={(text, direction, typing) =>
             direction === "next"
               ? (search.current?.findNext(text) ?? false)
               : (search.current?.findPrevious(text, { incremental: typing }) ?? false)
           }
           onClose={() => {
-            setSearching(false);
+            setSearching(0);
             terminal.current?.clearSelection();
             terminal.current?.focus();
           }}

@@ -4,6 +4,9 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
 ## 2026-12-10
 
+- **Ctrl+F memfokuskan lagi kolom pencarian terminal yang sudah terbuka** (laporan user). Sebelumnya, setelah user
+  mengklik terminal, Ctrl+F tidak berbuat apa-apa karena kolomnya hanya difokuskan saat pertama muncul (`autoFocus`),
+  jadi kolomnya harus diklik dulu. Kini setiap Ctrl+F memfokuskan kolom itu dan memilih isinya, seperti di browser.
 - **Deteksi OS server, dengan ikon OS di panel host, tab, dan Kelola host, seperti versi Java** (permintaan user).
   Setelah tab terminal tersambung, Rust menjalankan perintah tetap `cat /etc/os-release || cat /usr/lib/os-release`
   (`Connection::detect_os`, batas 10 detik dan 16 KB) di samping sesi, sekali per profil selama aplikasi berjalan;

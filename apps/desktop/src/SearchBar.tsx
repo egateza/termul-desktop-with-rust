@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMessages } from "./i18n";
 import { Icon } from "./icons";
 
@@ -6,10 +6,17 @@ interface Props {
   /** `false` kalau tidak ditemukan. */
   onSearch: (text: string, direction: "next" | "previous", typing: boolean) => boolean;
   onClose: () => void;
+  /** Berubah setiap pencarian diminta lagi; kolomnya lalu difokuskan dan isinya dipilih. */
+  request: number;
 }
 
-export function SearchBar({ onSearch, onClose }: Props) {
+export function SearchBar({ onSearch, onClose, request }: Props) {
   const t = useMessages();
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    input.current?.focus();
+    input.current?.select();
+  }, [request]);
   const [text, setText] = useState("");
   const [found, setFound] = useState(true);
 
@@ -37,8 +44,8 @@ export function SearchBar({ onSearch, onClose }: Props) {
         aria-label={t.terminal.search}
         aria-invalid={!found}
         placeholder={t.terminal.search}
+        ref={input}
         spellCheck={false}
-        autoFocus
         value={text}
         onChange={({ target }) => {
           setText(target.value);
