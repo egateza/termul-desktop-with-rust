@@ -2276,6 +2276,15 @@ main[data-terminal][data-image] {
   background: var(--background);
 }
 
+/* Lebar tetap, supaya tombol di sebelahnya tidak bergeser saat angkanya berubah. */
+.search-count {
+  min-width: 9ch;
+  color: var(--muted-text);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
 .search-bar [aria-invalid="true"] {
   border-color: var(--danger);
 }

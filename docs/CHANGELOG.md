@@ -4,6 +4,10 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
 ## 2026-12-10
 
+- **Pencarian di terminal menampilkan jumlah hasil** (permintaan user), misalnya "2 dari 3", dan semua kata yang cocok
+  diberi bingkai kuning tema terminal; yang sedang dipilih tetap terseleksi. Hanya bingkai, supaya warna teksnya tetap
+  terbaca. Sorotan ini memakai API decoration xterm yang masih berstatus proposed, jadi terminal kini dibuat dengan
+  `allowProposedApi`. Lebih dari 1000 hasil ditulis "Lebih dari 1000", karena xterm berhenti menyorot di situ.
 - **Ctrl+F memfokuskan lagi kolom pencarian terminal yang sudah terbuka** (laporan user). Sebelumnya, setelah user
   mengklik terminal, Ctrl+F tidak berbuat apa-apa karena kolomnya hanya difokuskan saat pertama muncul (`autoFocus`),
   jadi kolomnya harus diklik dulu. Kini setiap Ctrl+F memfokuskan kolom itu dan memilih isinya, seperti di browser.

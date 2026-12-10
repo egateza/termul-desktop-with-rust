@@ -406,6 +406,8 @@ export const en: Messages = {
     reconnect: "Reconnect (Enter)",
     search: "Search the terminal",
     notFound: "Not found",
+    matches: (current, total) => `${current} of ${total}`,
+    manyMatches: (total) => `More than ${total}`,
     previous: "Previous",
     next: "Next",
     closeSearch: "Close search",

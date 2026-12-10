@@ -13,6 +13,7 @@ import { PasteDialog } from "./PasteDialog";
 import { delayBefore } from "./reconnect";
 import { runsImmediately } from "./paste";
 import { SearchBar } from "./SearchBar";
+import { type SearchResults, searchDecorations } from "./search";
 import { SnippetButton } from "./SnippetButton";
 import { SnippetMenu } from "./SnippetMenu";
 import { useSymbolFont } from "./symbolFont";
@@ -69,6 +70,7 @@ export function TerminalView(props: Props) {
   bell.current = settings;
   /** 0 = tertutup. Naik setiap Ctrl+F, supaya kolom pencarian yang sudah terbuka difokuskan lagi. */
   const [searching, setSearching] = useState(0);
+  const [results, setResults] = useState<SearchResults | null>(null);
   const [snippets, setSnippets] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
   /**
@@ -115,6 +117,8 @@ export function TerminalView(props: Props) {
       wordSeparator: WORD_SEPARATOR,
       // Bawaannya Alt+klik mengirim tombol panah ke server untuk memindah kursor prompt.
       altClickMovesCursor: false,
+      // Sorotan hasil pencarian memakai `registerDecoration`, yang masih berstatus proposed di xterm.
+      allowProposedApi: true,
     });
     const fit = new FitAddon();
     const finder = new SearchAddon();
@@ -124,6 +128,10 @@ export function TerminalView(props: Props) {
     terminal.current = term;
     fitter.current = fit;
     search.current = finder;
+    // Hanya terkirim kalau pencariannya memakai sorotan (`searchDecorations`).
+    finder.onDidChangeResults(({ resultIndex, resultCount }) =>
+      setResults({ index: resultIndex, count: resultCount }),
+    );
 
     /** Di host sensitif, teks yang langsung berjalan ditahan dulu untuk dikonfirmasi. `true` = ditahan. */
     const holdPaste = (text: string) => {
@@ -481,13 +489,17 @@ export function TerminalView(props: Props) {
       {searching > 0 && (
         <SearchBar
           request={searching}
-          onSearch={(text, direction, typing) =>
-            direction === "next"
-              ? (search.current?.findNext(text) ?? false)
-              : (search.current?.findPrevious(text, { incremental: typing }) ?? false)
-          }
+          results={results}
+          onSearch={(text, direction, typing) => {
+            const decorations = searchDecorations(theme);
+            return direction === "next"
+              ? (search.current?.findNext(text, { decorations }) ?? false)
+              : (search.current?.findPrevious(text, { incremental: typing, decorations }) ?? false);
+          }}
           onClose={() => {
             setSearching(0);
+            setResults(null);
+            search.current?.clearDecorations();
             terminal.current?.clearSelection();
             terminal.current?.focus();
           }}

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMessages } from "./i18n";
 import { Icon } from "./icons";
+import type { SearchResults } from "./search";
 
 interface Props {
   /** `false` kalau tidak ditemukan. */
@@ -8,9 +9,11 @@ interface Props {
   onClose: () => void;
   /** Berubah setiap pencarian diminta lagi; kolomnya lalu difokuskan dan isinya dipilih. */
   request: number;
+  /** Jumlah hasil dan posisi yang sedang dipilih. */
+  results: SearchResults | null;
 }
 
-export function SearchBar({ onSearch, onClose, request }: Props) {
+export function SearchBar({ onSearch, onClose, request, results }: Props) {
   const t = useMessages();
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -52,7 +55,19 @@ export function SearchBar({ onSearch, onClose, request }: Props) {
           search(target.value, "previous", true);
         }}
       />
-      {!found && <span role="status">{t.terminal.notFound}</span>}
+      {!found ? (
+        <span role="status">{t.terminal.notFound}</span>
+      ) : (
+        text &&
+        results &&
+        results.count > 0 && (
+          <span role="status" className="search-count">
+            {results.index < 0
+              ? t.terminal.manyMatches(results.count)
+              : t.terminal.matches(results.index + 1, results.count)}
+          </span>
+        )
+      )}
       <button type="submit" className="button" data-tip="Enter" aria-label={t.terminal.previous}>
         <Icon name="chevron-down" className="flip" />
       </button>

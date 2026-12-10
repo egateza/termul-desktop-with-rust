@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { matchesWords } from "./search";
+import { matchesWords, searchDecorations } from "./search";
 
 test("setiap kata harus ada di salah satu kolom, tanpa peduli huruf besar/kecil", () => {
   const fields = ["Buka Pengaturan", "Ctrl+,"];
@@ -16,4 +16,15 @@ test("query kosong cocok dengan semuanya", () => {
 
 test("kata tidak boleh menyeberang antar kolom", () => {
   expect(matchesWords(["Ctrl", "K"], "ctrlk")).toBe(false);
+});
+
+test("sorotan pencarian memakai kuning tema, atau cadangan kalau bukan #RRGGBB", () => {
+  expect(searchDecorations({ yellow: "#aabbcc", brightYellow: "#ddeeff" })).toMatchObject({
+    matchBorder: "#aabbcc",
+    activeMatchBorder: "#ddeeff",
+  });
+  const fallback = searchDecorations({ yellow: "rgba(1,2,3,0.5)", brightYellow: undefined });
+  expect(fallback.matchBorder).toMatch(/^#[0-9a-f]{6}$/i);
+  expect(fallback.activeMatchColorOverviewRuler).toMatch(/^#[0-9a-f]{6}$/i);
+  expect(searchDecorations(undefined).matchOverviewRuler).toMatch(/^#[0-9a-f]{6}$/i);
 });
