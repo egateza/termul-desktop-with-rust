@@ -27,6 +27,8 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
   terminal tidak tampil dan lebarnya 0, sehingga notifikasi ikut tidak terlihat. Saat panel file terbuka di samping
   terminal, notifikasi muncul di pojok area terminal, bukan di pojok kanan bawah tampilan. Kini acuannya `.panes`, yaitu
   terminal bersama panel file.
+- **Teks "Tidak ada file yang sedang diedit" tidak lagi terlipat per kata** (laporan user). Barisnya ikut memakai grid
+  baris file yang kolom pertamanya 16 px untuk ikon; kini memakai gaya `.empty` yang sudah ada.
 
 ## 2026-12-10
 

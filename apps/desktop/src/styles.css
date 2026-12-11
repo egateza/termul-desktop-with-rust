@@ -1467,6 +1467,12 @@ li:hover .host-edit,
   padding: 10px 12px;
 }
 
+/* Tanpa grid baris file: kolom ikonnya 16px, sehingga teksnya terlipat per kata. */
+.edit-list li.empty {
+  display: block;
+  padding: 24px;
+}
+
 .edit-list li + li {
   border-top: 1px solid var(--border);
 }

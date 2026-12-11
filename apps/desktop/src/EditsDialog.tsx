@@ -85,7 +85,7 @@ export function EditsDialog({ edits, onError, onClose }: Props) {
             </div>
           </li>
         ))}
-        {edits.length === 0 && <li className="muted">{t.edits.empty}</li>}
+        {edits.length === 0 && <li className="empty muted">{t.edits.empty}</li>}
       </ul>
       <div className="form-actions">
         <button type="button" className="button cancel" onClick={() => dialog.current?.close()}>
