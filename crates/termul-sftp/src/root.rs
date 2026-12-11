@@ -148,7 +148,9 @@ impl Sftp {
     }
 
     /// Mengganti isi `remote` dengan `content` lewat sudo, dengan hook validasi `hook` (boleh kosong). Kalau `expected` sudah
-    /// bukan versi yang ada di server, hasilnya [`SftpError::Changed`] dan tidak ada yang diganti.
+    /// bukan versi yang ada di server, hasilnya [`SftpError::Changed`] dan tidak ada yang diganti. `progress` menerima
+    /// jumlah byte yang sudah dikirim ke file sementara; setelah semuanya terkirim, script sudo yang memasangnya.
+    #[expect(clippy::too_many_arguments, reason = "semua dibutuhkan script sudo")]
     pub async fn install_as_root(
         &self,
         connection: &Connection,
@@ -157,6 +159,7 @@ impl Sftp {
         expected: Option<Version>,
         hook: &str,
         password: Password,
+        progress: &(dyn Fn(u64) + Sync),
     ) -> Result<Installed, SftpError> {
         if !paths::is_entry(remote) {
             return Err(SftpError::RemoteName(remote.to_owned()));
@@ -164,7 +167,7 @@ impl Sftp {
         let directory = format!("/tmp/termul-{}", Uuid::new_v4().simple());
         let staged = paths::join_text(&directory, "isi");
         let result = async {
-            self.stage(&directory, &staged, content).await?;
+            self.stage(&directory, &staged, content, progress).await?;
             let size = content.len() as u64;
             let command = command(remote, &staged, hook, keep_backups(size), expected);
             let limit = TIMEOUT + Duration::from_secs(size / (1024 * 1024));
@@ -183,7 +186,13 @@ impl Sftp {
     }
 
     /// Folder baru, jadi tidak mungkin milik orang lain atau symlink, dan isinya hanya bisa dibaca user ini.
-    async fn stage(&self, directory: &str, staged: &str, content: &[u8]) -> Result<(), SftpError> {
+    async fn stage(
+        &self,
+        directory: &str,
+        staged: &str,
+        content: &[u8],
+        progress: &(dyn Fn(u64) + Sync),
+    ) -> Result<(), SftpError> {
         let made = self.0.mkdir(directory, private(0o700)).await;
         made.map_err(|error| SftpError::new(error, directory))?;
         let flags = OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE;
@@ -202,6 +211,7 @@ impl Sftp {
             if written.is_err() {
                 break;
             }
+            progress(offset + chunk.len() as u64);
         }
         let closed = self.0.close(handle).await.map(drop);
         written

@@ -50,6 +50,7 @@ pub fn settings_save(
     settings: Settings,
 ) -> Result<Settings, String> {
     let settings = settings.normalized();
+    crate::texts::set_language(&settings.language);
     let saved = settings.clone();
     config
         .update(|config| config.settings = saved)

@@ -14,6 +14,7 @@ use tokio::task::spawn_blocking;
 use uuid::Uuid;
 
 use crate::prompts::NativePrompter;
+use crate::texts;
 
 /// Yang disebut satu per satu di dialog konfirmasi.
 const SHOWN: usize = 5;
@@ -122,7 +123,10 @@ pub fn known_host_open_folder(paths: State<'_, AppPaths>) -> Result<(), String> 
 }
 
 fn label(entry: &KnownHost) -> String {
-    let hosts = entry.hosts.as_deref().unwrap_or("(nama di-hash)");
+    let hosts = entry
+        .hosts
+        .as_deref()
+        .unwrap_or(texts::current().hashed_host);
     let mut short: String = hosts.chars().take(80).collect();
     if short.len() < hosts.len() {
         short.push('…');
@@ -134,7 +138,8 @@ fn label(entry: &KnownHost) -> String {
 }
 
 fn confirmation(entries: &[KnownHost]) -> String {
-    let mut text = format!("Hapus {} host key ini?\n\n", entries.len());
+    let texts = texts::current();
+    let mut text = format!("{}\n\n", (texts.forget_host_keys)(entries.len()));
     for entry in entries.iter().take(SHOWN) {
         text += &format!(
             "{}\n{} {}\n\n",
@@ -144,16 +149,15 @@ fn confirmation(entries: &[KnownHost]) -> String {
         );
     }
     if entries.len() > SHOWN {
-        text += &format!("dan {} lainnya\n\n", entries.len() - SHOWN);
+        text += &format!("{}\n\n", (texts.more)(entries.len() - SHOWN));
     }
     if entries
         .iter()
         .any(|entry| entry.marker.as_deref() == Some("@revoked"))
     {
-        text += "Key bertanda @revoked tidak akan ditolak lagi.\n\n";
+        text += &format!("{}\n\n", texts.forget_revoked);
     }
-    text + "Koneksi berikutnya akan menanyakan fingerprint lagi. Lakukan hanya kalau key-nya memang berubah, misalnya \
-            karena server di-install ulang."
+    text + texts.forget_host_keys_after
 }
 
 #[cfg(test)]

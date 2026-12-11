@@ -21,6 +21,7 @@ const edit = (id: number, host: string, status: EditRow["status"] = "editing"): 
   message: null,
   uploaded: null,
   root: false,
+  sent: null,
 });
 
 test("edit hanya ikut ditutup bersama tab terakhir host-nya", () => {

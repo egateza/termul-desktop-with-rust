@@ -54,7 +54,12 @@ dan aplikasi bawaan OS menjalankan apa yang diberikan kepadanya, dan upload meng
    diedit. Menutup tab terakhir sebuah host menghentikan upload berikutnya; salinan yang tersinkron dihapus. Yang belum
    terunggah, juga setelah aplikasi ditutup, muncul lagi di daftar saat aplikasi dibuka, dan hanya terkirim ke alamat yang
    sama dengan saat dibuka. Salinan Lihat saja dihapus saat tab terakhir host-nya atau aplikasi ditutup.
-11. **Paling besar 50 MB per file, dan 50 file sekaligus.** Isinya dibaca utuh ke memori untuk dibandingkan.
+11. **Di atas 50 MB ditanyakan dulu, paling besar 512 MB per file, dan 50 file sekaligus.** File di atas 50 MB dibuka
+    dan diunggah setelah user menyetujui dialog native, saat dibuka dan setiap kali disimpan: editor teks bisa lambat, dan
+    setiap simpan mengunggah seluruh isinya. Upload yang ditolak menjadi "belum terunggah"; upload yang diminta user
+    sendiri dari daftar file yang diedit tidak ditanyakan lagi.
+    Diubah dari batas keras 50 MB atas permintaan user (2026-12-11). Isinya tetap dibaca utuh ke memori untuk
+    dibandingkan dan diubah CRLF-nya, jadi batas 512 MB tetap ada; file yang lebih besar dipindah lewat Unduh dan Unggah.
 12. **Bookmark folder disimpan di `bookmarks.json`:** satu daftar per host dan satu untuk semua host. Hanya path absolut,
     tanpa duplikat; daftar milik host yang sudah dihapus dibuang saat disimpan.
 

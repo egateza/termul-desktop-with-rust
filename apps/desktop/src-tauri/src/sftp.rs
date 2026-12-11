@@ -153,17 +153,21 @@ impl Files {
         self.online().is_ok_and(|online| online.address == address)
     }
 
-    /// Mengirim perubahan file yang sedang diedit.
+    /// Mengirim perubahan file yang sedang diedit. `progress` menerima jumlah byte yang sudah terkirim.
     pub async fn upload_edit(
         &self,
         synced: &mut Synced,
         local: &Path,
         remote: &str,
+        progress: &(dyn Fn(u64) + Sync),
     ) -> Result<Uploaded, FilesError> {
         let _saving = self.saving.read().await;
         let sftp = self.until_closed(self.sftp_worker()).await?;
         // Tidak lewat `until_closed`: pembatalan harus sempat menghapus file sementara di server.
-        match synced.upload(&sftp, local, remote, &self.closed).await {
+        match synced
+            .upload(&sftp, local, remote, &self.closed, progress)
+            .await
+        {
             Err(SftpError::Cancelled) => Err(SshError::Disconnected.into()),
             result => Ok(result?),
         }
@@ -185,11 +189,13 @@ impl Files {
         remote: &str,
         hook: &str,
         password: Password,
+        progress: &(dyn Fn(u64) + Sync),
     ) -> Result<Uploaded, FilesError> {
         let _saving = self.saving.read().await;
         let connection = self.connection()?;
         let sftp = self.until_closed(self.sftp_worker()).await?;
-        let uploaded = synced.upload_as_root(&sftp, &connection, local, remote, hook, password);
+        let uploaded =
+            synced.upload_as_root(&sftp, &connection, local, remote, hook, password, progress);
         self.until_closed(async { Ok(uploaded.await?) }).await
     }
 
@@ -478,16 +484,35 @@ pub enum Progress {
     },
 }
 
+/// Membatasi kiriman kemajuan ke UI: paling sering sekali per [`PROGRESS_INTERVAL`].
+pub struct Throttle(StdMutex<Instant>);
+
+impl Throttle {
+    pub fn new() -> Self {
+        Self(StdMutex::new(Instant::now()))
+    }
+
+    /// `true` kalau sudah boleh mengirim lagi.
+    pub fn ready(&self) -> bool {
+        let mut sent = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let ready = sent.elapsed() >= PROGRESS_INTERVAL;
+        if ready {
+            *sent = Instant::now();
+        }
+        ready
+    }
+}
+
 /// Mengirim kemajuan ke UI, tetapi tidak lebih sering dari [`PROGRESS_INTERVAL`].
 pub struct Reporter {
     channel: Channel<Progress>,
-    sent: StdMutex<Instant>,
+    throttle: Throttle,
 }
 
 impl Reporter {
     pub fn new(channel: Channel<Progress>) -> Self {
-        let sent = StdMutex::new(Instant::now());
-        Self { channel, sent }
+        let throttle = Throttle::new();
+        Self { channel, throttle }
     }
 
     fn now(&self, progress: Progress) {
@@ -496,9 +521,7 @@ impl Reporter {
     }
 
     pub fn sometimes(&self, progress: Progress) {
-        let mut sent = self.sent.lock().unwrap_or_else(PoisonError::into_inner);
-        if sent.elapsed() >= PROGRESS_INTERVAL {
-            *sent = Instant::now();
+        if self.throttle.ready() {
             self.now(progress);
         }
     }

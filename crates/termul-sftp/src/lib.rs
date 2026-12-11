@@ -53,7 +53,7 @@ pub enum SftpError {
     Closed,
     #[error("Isi folder terlalu banyak atau terlalu dalam: {0}")]
     TooLarge(String),
-    #[error("Terlalu besar untuk diedit (paling besar 50 MB): {0}")]
+    #[error("Terlalu besar untuk diedit (paling besar 512 MB). Pakai Unduh dan Unggah: {0}")]
     TooLargeToEdit(String),
     #[error("Nama {0} tidak bisa dipakai di komputer ini")]
     LocalName(String),

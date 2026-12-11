@@ -14,8 +14,11 @@ use termul_ssh::Connection;
 use crate::root::Password;
 use crate::{Sftp, SftpError, Version};
 
-/// Isinya dibaca utuh ke memori, dan editor teks tidak berguna untuk file yang jauh lebih besar.
-pub const MAX_SIZE: u64 = 50 * 1024 * 1024;
+/// Isinya dibaca utuh ke memori, beberapa kali selama upload, jadi tetap dibatasi.
+pub const MAX_SIZE: u64 = 512 * 1024 * 1024;
+/// Di atas ini user ditanya dulu sebelum file dibuka atau diunggah: editor teks bisa lambat, dan setiap simpan mengunggah
+/// seluruh isinya.
+pub const LARGE_SIZE: u64 = 50 * 1024 * 1024;
 /// Yang diperiksa untuk membedakan teks dan biner.
 const SNIFFED: usize = 8 * 1024;
 
@@ -113,19 +116,28 @@ impl Synced {
         self.version = version;
     }
 
-    /// Mengirim isi `local` kalau berubah. Setelah gagal, keadaannya tidak berubah dan bisa dicoba lagi.
+    /// Mengirim isi `local` kalau berubah. Setelah gagal, keadaannya tidak berubah dan bisa dicoba lagi. `progress`
+    /// menerima jumlah byte yang sudah diterima server, dari isi yang dikirim (setelah CRLF diganti LF).
     pub async fn upload(
         &mut self,
         sftp: &Sftp,
         local: &Path,
         remote: &str,
         cancelled: &CancellationToken,
+        progress: &(dyn Fn(u64) + Sync),
     ) -> Result<Uploaded, SftpError> {
         let Some(prepared) = self.prepare(local).await? else {
             return Ok(Uploaded::Unchanged);
         };
         let version = sftp
-            .upload_content(&prepared.content, local, remote, self.version, cancelled)
+            .upload_content(
+                &prepared.content,
+                local,
+                remote,
+                self.version,
+                cancelled,
+                progress,
+            )
             .await?;
         self.version = Some(version);
         self.local = prepared.fingerprint;
@@ -137,6 +149,7 @@ impl Synced {
     }
 
     /// Seperti [`Synced::upload`], tetapi lewat sudo dengan backup, hook validasi, dan rollback (lihat [`crate::root`]).
+    #[expect(clippy::too_many_arguments, reason = "semua dibutuhkan script sudo")]
     pub async fn upload_as_root(
         &mut self,
         sftp: &Sftp,
@@ -145,6 +158,7 @@ impl Synced {
         remote: &str,
         hook: &str,
         password: Password,
+        progress: &(dyn Fn(u64) + Sync),
     ) -> Result<Uploaded, SftpError> {
         let Some(prepared) = self.prepare(local).await? else {
             return Ok(Uploaded::Unchanged);
@@ -157,6 +171,7 @@ impl Synced {
                 self.version,
                 hook,
                 password,
+                progress,
             )
             .await?;
         // Tanpa versi baru, pemeriksaan konflik berikutnya dilewati script; ini hanya kalau file-nya tidak bisa di-stat.
@@ -167,6 +182,16 @@ impl Synced {
             line_endings: prepared.line_endings,
             backup: Some(installed.backup),
         })
+    }
+
+    /// Ukuran yang akan dikirim untuk `content`: tanpa CR dari CRLF kalau file di server memakai LF. Untuk progres.
+    pub fn upload_size(&self, content: &[u8]) -> u64 {
+        let crlf = if self.lf && has_byte_lines(content) {
+            content.windows(2).filter(|pair| pair == b"\r\n").count()
+        } else {
+            0
+        };
+        (content.len() - crlf) as u64
     }
 
     /// Isi yang akan dikirim, atau `None` kalau tidak berubah sejak sinkron terakhir.
@@ -250,6 +275,15 @@ fn to_lf(content: &[u8]) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ukuran_upload_tanpa_cr_dari_crlf_kalau_server_memakai_lf() {
+        let lf = Synced::new(None, b"a\nb\n");
+        assert_eq!(lf.upload_size(b"a\r\nb\r\nc\rd"), 7);
+        assert_eq!(lf.upload_size(&to_lf(b"a\r\nb\r\nc\rd").unwrap()), 7);
+        let crlf = Synced::new(None, b"a\r\nb\r\n");
+        assert_eq!(crlf.upload_size(b"a\r\nb\r\n"), 6);
+    }
 
     #[test]
     fn crlf_menjadi_lf_tanpa_mengubah_yang_lain() {

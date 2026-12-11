@@ -9,6 +9,11 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
   Penanda itu dipegang App, jadi log lama tidak muncul lagi saat panel ditutup lalu dibuka, sampai aplikasi dijalankan
   ulang. Tombolnya memakai ikon `clear` (penghapus) dari paket ikon, bukan `delete` (tempat sampah) yang terkesan
   menghapus file.
+- **Dialog native mengikuti bahasa UI** (laporan user). Judul, isi, tombol (Ya/Tidak, Lanjut/Batal), dan judul dialog
+  file sebelumnya selalu berbahasa Indonesia. Kini teksnya ada di `src-tauri/src/texts.rs` per bahasa, dengan struktur
+  seperti `src/i18n`, dan bahasanya mengikuti setting `language` (ADR 0006 butir 4). Untuk itu `termul-platform` tidak
+  lagi menulis label tombol sendiri: `SecretPrompt` menjadi `Prompt` dengan label tombolnya, dan dipakai juga oleh
+  `confirm_risky`. Pesan error dari Rust masih berbahasa Indonesia (butir 5).
 - **Ctrl+F selalu membuka pencarian TermUL** (permintaan user), juga di program layar penuh seperti pager psql, less,
   vim, dan nano. Sebelumnya tombolnya diteruskan ke program itu (di less dan vim artinya halaman berikutnya), sehingga
   hasil query psql yang tampil lewat pager tidak bisa dicari. Halaman berikutnya tetap bisa lewat Spasi atau PageDown,
@@ -28,10 +33,21 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
   cukup ditandai sorotan yang lebih pekat, buatan TermUL sendiri di lapisan atas (`markActive`): sorotan aktif dari addon
   kalah oleh sorotan hasil biasa, karena xterm menaruh decoration baru di depan decoration lama pada baris yang sama.
   Seleksi yang dibuat user sendiri tidak lagi dihapus saat form pencarian ditutup.
+- **Upload setelah simpan di editor tampil di daftar pekerjaan file** (laporan user). Unduhan saat membuka file sudah
+  tampil dengan progres, tetapi upload setiap kali file disimpan berjalan diam-diam sampai notifikasi "diunggah". Kini
+  panel file host itu menampilkan baris "Simpan nama" dengan jumlah byte terkirim, tanpa tombol batal karena upload ini
+  dijalankan Rust sendiri. Kemajuannya ikut di baris edit (`EditRow.sent`). Lewat sudo, isinya dikirim dulu ke file
+  sementara dengan progres yang sama, lalu barisnya menulis "Dipasang lewat sudo…" selama script sudo memasangnya. Totalnya
+  dihitung dari isi yang benar-benar dikirim (`Synced::upload_size`, tanpa CR dari CRLF), supaya bar-nya bisa penuh. `Synced::upload` kini menerima callback progres. Pembatas
+  kiriman progres dari `Reporter` dipisah menjadi `Throttle` supaya dipakai keduanya.
 - **Notifikasi sejajar dengan seluruh area kerja, bukan area terminal saja** (laporan user). Di tab SFTP saja, area
   terminal tidak tampil dan lebarnya 0, sehingga notifikasi ikut tidak terlihat. Saat panel file terbuka di samping
   terminal, notifikasi muncul di pojok area terminal, bukan di pojok kanan bawah tampilan. Kini acuannya `.panes`, yaitu
   terminal bersama panel file.
+- **File di atas 50 MB bisa diedit setelah dikonfirmasi** (permintaan user). Sebelumnya ditolak. Kini dialog native
+  "File besar" muncul sebelum file dibuka, dan setiap kali file di atas 50 MB disimpan, sebelum diunggah. Upload yang
+  ditolak menjadi "belum terunggah", dan bisa diunggah dari daftar file yang diedit tanpa ditanya lagi. Batas keras naik menjadi 512 MB, karena isinya dibaca utuh
+  ke memori; lihat ADR 0012 butir 11.
 - **Teks "Tidak ada file yang sedang diedit" tidak lagi terlipat per kata** (laporan user). Barisnya ikut memakai grid
   baris file yang kolom pertamanya 16 px untuk ikon; kini memakai gaya `.empty` yang sudah ada.
 

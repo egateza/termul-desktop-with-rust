@@ -45,6 +45,7 @@ import {
   type CopyResult,
   deleteFiles,
   downloadFiles,
+  type EditRow,
   type FileChange,
   type HostBookmarks,
   listBookmarks,
@@ -98,6 +99,8 @@ interface OpenWithMenu {
 interface Props {
   tab: number;
   hostId: string;
+  /** File dari host ini yang sedang diunggah setelah disimpan di editor. */
+  uploads: EditRow[];
   /** Pengaturan yang menentukan ikon file. */
   openWith: Settings["openWith"];
   /** Kolom selain nama, dari pengaturan. */
@@ -123,7 +126,7 @@ interface Props {
 const clampWidth = (value: number) => Math.round(Math.min(WIDTH.max, Math.max(WIDTH.min, value)));
 
 export function FilePanel(props: Props) {
-  const { tab, hostId, openWith, columns: chosenColumns, onColumns, hostName, connected, visible } = props;
+  const { tab, hostId, uploads, openWith, columns: chosenColumns, onColumns, hostName, connected, visible } = props;
   const { width, onWidth, onClose, onNotify, localPanel, onLocalPanel } = props;
   const localDropId = `local-${tab}`;
   const remoteDropId = `remote-${tab}`;
@@ -1123,37 +1126,42 @@ export function FilePanel(props: Props) {
           </div>
         </div>
       </div>
-      {transfers.length > 0 && (
+      {(transfers.length > 0 || uploads.length > 0) && (
         <ul className="transfers" aria-label={t.files.transfers}>
           {transfers.map(({ id, icon, name, progress }) => (
-            <li key={id}>
-              <Icon name={icon} size={14} />
-              <span className="transfer-name">{name}</span>
-              <span className="muted">
-                {progress.kind === "copying"
+            <TransferRow
+              key={`transfer-${id}`}
+              icon={icon}
+              name={name}
+              state={
+                progress.kind === "copying"
                   ? t.files.copying(formatSize(progress.done, t.locale), formatSize(progress.total, t.locale))
                   : progress.kind === "deleting"
                     ? t.files.deleting(progress.done)
-                    : t.files[progress.kind]}
-              </span>
-              <button
-                type="button"
-                className="plain"
-                aria-label={t.files.cancel(name)}
-                data-tip={t.files.cancel(name)}
-                onClick={() => {
-                  cancelTransfer(tab, id).catch((reason: unknown) => onNotify(String(reason), { failed: true }));
-                }}
-              >
-                <Icon name="close" size={14} />
-              </button>
-              {/* Selalu dengan nilai: tanpa nilai, browser menjalankan animasi terus-menerus. */}
-              <progress
-                aria-label={name}
-                max={progress.kind === "copying" ? Math.max(progress.total, progress.done, 1) : 1}
-                value={progress.kind === "copying" ? progress.done : 0}
-              />
-            </li>
+                    : t.files[progress.kind]
+              }
+              done={progress.kind === "copying" ? progress.done : 0}
+              total={progress.kind === "copying" ? progress.total : 1}
+              onCancel={() => {
+                cancelTransfer(tab, id).catch((reason: unknown) => onNotify(String(reason), { failed: true }));
+              }}
+            />
+          ))}
+          {/* Upload setelah simpan di editor berjalan sendiri di Rust, jadi tidak bisa dibatalkan dari sini. */}
+          {/* Lewat sudo, isinya dikirim dulu ke file sementara, lalu dipasang script sudo. */}
+          {uploads.map(({ id, path, sent, root }) => (
+            <TransferRow
+              key={`upload-${id}`}
+              icon="upload"
+              name={t.files.saving(printable(baseName(path)))}
+              state={
+                sent && !(root && sent.done >= sent.total)
+                  ? t.files.copying(formatSize(sent.done, t.locale), formatSize(sent.total, t.locale))
+                  : t.files.installing
+              }
+              done={sent?.done ?? 0}
+              total={sent?.total ?? 1}
+            />
           ))}
         </ul>
       )}
@@ -1200,5 +1208,38 @@ export function FilePanel(props: Props) {
       {editing && usable && editDialog(folder.path, editing)}
       </div>
     </aside>
+  );
+}
+
+/** Satu baris di daftar pekerjaan file. Tanpa `onCancel`, tidak ada tombol batal. */
+function TransferRow(props: {
+  icon: IconName;
+  name: string;
+  state: string;
+  done: number;
+  total: number;
+  onCancel?: () => void;
+}) {
+  const t = useMessages();
+  const { icon, name, state, done, total, onCancel } = props;
+  return (
+    <li>
+      <Icon name={icon} size={14} />
+      <span className="transfer-name">{name}</span>
+      <span className="muted">{state}</span>
+      {onCancel && (
+        <button
+          type="button"
+          className="plain"
+          aria-label={t.files.cancel(name)}
+          data-tip={t.files.cancel(name)}
+          onClick={onCancel}
+        >
+          <Icon name="close" size={14} />
+        </button>
+      )}
+      {/* Selalu dengan nilai: tanpa nilai, browser menjalankan animasi terus-menerus. */}
+      <progress aria-label={name} max={Math.max(total, done, 1)} value={done} />
+    </li>
   );
 }

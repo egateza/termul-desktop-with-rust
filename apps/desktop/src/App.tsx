@@ -750,6 +750,7 @@ export function App() {
                     key={tab.id}
                     tab={tab.id}
                     hostId={tab.host.id}
+                    uploads={edits.filter(({ host, status }) => host === tab.host.id && status === "uploading")}
                     openWith={settings.openWith}
                     columns={settings.fileColumns}
                     onColumns={(fileColumns) => changeSettings({ fileColumns })}

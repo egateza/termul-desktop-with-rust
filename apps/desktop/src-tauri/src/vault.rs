@@ -21,6 +21,7 @@ use tokio::time::{Instant, sleep_until};
 use uuid::Uuid;
 
 use crate::prompts::NativePrompter;
+use crate::texts;
 
 const IDLE_LOCK: Duration = Duration::from_secs(15 * 60);
 
@@ -69,12 +70,13 @@ pub enum SecretKind {
 impl SecretKind {
     const ALL: [Self; 4] = [Self::Login, Self::Passphrase, Self::Sudo, Self::Root];
 
-    const fn label(self) -> &'static str {
+    fn label(self) -> &'static str {
+        let texts = texts::current();
         match self {
-            Self::Login => "password login",
-            Self::Passphrase => "passphrase key",
-            Self::Sudo => "password sudo",
-            Self::Root => "password root",
+            Self::Login => texts.login_password,
+            Self::Passphrase => texts.key_passphrase,
+            Self::Sudo => texts.sudo_password,
+            Self::Root => texts.root_password,
         }
     }
 
@@ -306,11 +308,13 @@ impl Vault {
                 return Ok(false);
             };
             if password.expose() != repeated.expose() {
-                problem = Some("Kedua isian tidak sama.".to_owned());
+                problem = Some(texts::current().master_password_mismatch.to_owned());
                 continue;
             }
             match spawn_blocking(move || VaultFile::create(&password)).await? {
-                Err(error @ VaultError::WeakPassword) => problem = Some(format!("{error}.")),
+                Err(VaultError::WeakPassword) => {
+                    problem = Some(texts::current().weak_master_password.to_owned());
+                }
                 created => {
                     let (file, key) = created?;
                     // Blob yang tertinggal milik vault lain.
@@ -372,7 +376,10 @@ impl Vault {
         label: &str,
         dialogs: &dyn VaultDialogs,
     ) -> Result<bool, Error> {
-        if !self.open(&format!("menyimpan {label}"), dialogs).await? {
+        if !self
+            .open(&(texts::current().for_saving)(label), dialogs)
+            .await?
+        {
             return Ok(false);
         }
         let file = {
@@ -401,7 +408,7 @@ impl Vault {
         kind: SecretKind,
         dialogs: &dyn VaultDialogs,
     ) -> Result<bool, Error> {
-        let label = format!("{} host baru", kind.label());
+        let label = (texts::current().new_host_secret)(kind.label());
         let Some(secret) = dialogs.new_secret(&label).await else {
             return Ok(false);
         };
@@ -453,8 +460,8 @@ impl Vault {
             return Ok(true);
         }
         let _turn = self.turn.lock().await;
-        self.put(profile, &secrets, &format!("password {host_name}"), dialogs)
-            .await
+        let label = (texts::current().host_password)(host_name);
+        self.put(profile, &secrets, &label, dialogs).await
     }
 
     /// Tidak perlu membuka vault: yang dibuang hanya ciphertext-nya.
@@ -726,7 +733,7 @@ impl<P: Prompter + VaultDialogs> VaultPrompter<P> {
         label: &str,
     ) -> Option<Secret> {
         let address = target.address();
-        let purpose = format!("memakai {label} {address}");
+        let purpose = (texts::current().for_using)(label, &address);
         let found = self
             .vault
             .find(target.profile, secret_type, &purpose, &self.manual);
@@ -749,7 +756,8 @@ impl<P: Prompter + VaultDialogs> Prompter for VaultPrompter<P> {
     fn password<'a>(&'a self, target: &'a Target, attempt: u32) -> Answer<'a, Option<Secret>> {
         Box::pin(async move {
             if attempt == 1 {
-                let stored = self.stored(target, SecretType::LoginPassword, "password");
+                let label = texts::current().password_word;
+                let stored = self.stored(target, SecretType::LoginPassword, label);
                 if let Some(secret) = stored.await {
                     return Some(secret);
                 }
@@ -766,7 +774,8 @@ impl<P: Prompter + VaultDialogs> Prompter for VaultPrompter<P> {
     ) -> Answer<'a, Option<Secret>> {
         Box::pin(async move {
             if attempt == 1 {
-                let stored = self.stored(target, SecretType::KeyPassphrase, "passphrase key");
+                let label = texts::current().key_passphrase;
+                let stored = self.stored(target, SecretType::KeyPassphrase, label);
                 if let Some(secret) = stored.await {
                     return Some(secret);
                 }

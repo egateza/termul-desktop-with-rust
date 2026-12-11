@@ -656,6 +656,8 @@ export interface EditRow {
   uploaded: number | null;
   /** Dipasang lewat sudo. */
   root: boolean;
+  /** Kemajuan upload yang sedang berjalan. Lewat sudo, `done` mencapai `total` sebelum script sudo memasangnya. */
+  sent: { done: number; total: number } | null;
 }
 
 export type EditEvent =

@@ -32,8 +32,9 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::prompts::{NativePrompter, printable};
-use crate::sftp::{Files, FilesError, INVALID_PATH, Progress, Reporter};
+use crate::sftp::{Files, FilesError, INVALID_PATH, Progress, Reporter, Throttle};
 use crate::ssh::Sessions;
+use crate::texts;
 use crate::vault::{Found, SecretKind, Vault};
 
 /// File lokal dianggap selesai disimpan kalau tidak berubah selama satu selang ini.
@@ -86,6 +87,14 @@ pub struct EditRow {
     uploaded: Option<u64>,
     /// Dipasang lewat sudo.
     root: bool,
+    /// Kemajuan upload yang sedang berjalan. Lewat sudo, isinya dikirim dulu ke file sementara, lalu dipasang script.
+    sent: Option<Sent>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct Sent {
+    done: u64,
+    total: u64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -143,6 +152,7 @@ impl Edit {
                 message,
                 uploaded: None,
                 root: record.root,
+                sent: None,
             }),
             root: AtomicBool::new(record.root),
             host: record.host,
@@ -386,7 +396,7 @@ impl Edits {
             if current.is_some()
                 && current == previous
                 && current != handled
-                && self.sync(app, edit).await
+                && self.sync(app, edit, false).await
             {
                 handled = current;
             }
@@ -394,10 +404,11 @@ impl Edits {
         }
     }
 
-    /// Mengunggah perubahan kalau ada. `false` kalau file lokalnya belum bisa dibaca.
-    async fn sync(&self, app: &AppHandle, edit: &Edit) -> bool {
+    /// Mengunggah perubahan kalau ada. `false` kalau file lokalnya belum bisa dibaca. `asked` kalau user sendiri yang
+    /// meminta upload ini, jadi file besar tidak ditanyakan lagi.
+    async fn sync(&self, app: &AppHandle, edit: &Edit, asked: bool) -> bool {
         let mut synced = edit.synced.lock().await;
-        match edit::read(&edit.local).await {
+        let total = match edit::read(&edit.local).await {
             // Biasanya masih ditulis editor.
             Err(SftpError::LocalRead { .. }) => return false,
             Ok(content) if !synced.is_changed(&content) => {
@@ -408,10 +419,47 @@ impl Edits {
                 });
                 return true;
             }
-            _ => {}
+            Ok(content) => synced.upload_size(&content),
+            Err(_) => 0,
+        };
+        if asks_large(total, asked) {
+            let agreed = match native_prompter(app) {
+                Ok(prompter) => {
+                    prompter
+                        .large_edit(&edit.address, &edit.remote, total, false)
+                        .await
+                }
+                Err(_) => false,
+            };
+            if !agreed {
+                let message =
+                    "Tidak diunggah karena ukurannya. Unggah dari daftar file yang diedit"
+                        .to_owned();
+                log::info!("{}: {message}", edit.label());
+                self.update(edit, |row| {
+                    row.status = Status::Failed;
+                    row.message = Some(message);
+                });
+                return true;
+            }
         }
-        self.update(edit, |row| row.status = Status::Uploading);
-        match upload(app, edit, &synced).await {
+        self.update(edit, |row| {
+            row.status = Status::Uploading;
+            row.sent = Some(Sent { done: 0, total });
+        });
+        let throttle = Throttle::new();
+        let progress = |done: u64| {
+            if throttle.ready() {
+                let sent = Sent {
+                    done,
+                    total: total.max(done),
+                };
+                self.update(edit, |row| row.sent = Some(sent));
+            }
+        };
+        let uploaded = upload(app, edit, &synced, &progress).await;
+        self.update(edit, |row| row.sent = None);
+        match uploaded {
             Ok((next, uploaded)) => {
                 edit.save_record(&next).await;
                 *synced = next;
@@ -652,6 +700,17 @@ impl Edits {
             }
         }
 
+        if source.total > edit::LARGE_SIZE {
+            let prompter = native_prompter(app)?;
+            let place = files.address();
+            if !prompter
+                .large_edit(place, &source.remote, source.total, true)
+                .await
+            {
+                return Err(OpenError::Declined);
+            }
+        }
+
         let directory = self.new_copy(self.0.edits_dir.clone()).await?;
         let local = directory.path().join(copy_name(name(&source.remote)));
         let report = |done| source.report(done);
@@ -866,6 +925,12 @@ fn launch_with(editors: &[Editor], choice: &ProgramChoice, file: &Path) -> io::R
     }
 }
 
+/// File sebesar `total` byte perlu disetujui dulu setiap kali disimpan. `asked` kalau user sendiri yang meminta upload
+/// ini dari daftar file yang diedit.
+fn asks_large(total: u64, asked: bool) -> bool {
+    total > edit::LARGE_SIZE && !asked
+}
+
 async fn has_changes(edit: &Edit, synced: &Synced) -> bool {
     match edit::read(&edit.local).await {
         Ok(content) => synced.is_changed(&content),
@@ -879,6 +944,7 @@ async fn upload(
     app: &AppHandle,
     edit: &Edit,
     synced: &Synced,
+    progress: &(dyn Fn(u64) + Sync),
 ) -> Result<(Synced, Uploaded), FilesError> {
     let mut next = synced.clone();
     // Diketik user sekali untuk simpan ini, dan dipakai lagi kalau perlu konfirmasi konflik.
@@ -894,7 +960,14 @@ async fn upload(
                 None => stored_sudo_password(app, edit.host, &edit.remote).await?,
             };
             let installed = files
-                .upload_edit_as_root(&mut next, &edit.local, &edit.remote, &hook, password)
+                .upload_edit_as_root(
+                    &mut next,
+                    &edit.local,
+                    &edit.remote,
+                    &hook,
+                    password,
+                    progress,
+                )
                 .await;
             if let Err(FilesError::Sftp(SftpError::SudoPasswordNeeded)) = installed {
                 let prompter = native_prompter(app)?;
@@ -908,7 +981,7 @@ async fn upload(
             installed
         } else {
             files
-                .upload_edit(&mut next, &edit.local, &edit.remote)
+                .upload_edit(&mut next, &edit.local, &edit.remote, progress)
                 .await
         };
         match uploaded {
@@ -962,7 +1035,7 @@ async fn stored_sudo_password(
 ) -> Result<Password, FilesError> {
     let vault = Arc::clone(&app.state::<Arc<Vault>>());
     let prompter = native_prompter(app)?;
-    let purpose = format!("membuka {} dengan sudo", printable(path));
+    let purpose = (texts::current().for_sudo_file)(&printable(path));
     let found = vault.find(host, SecretKind::Sudo.secret_type(), &purpose, &prompter);
     match found
         .await
@@ -1016,6 +1089,9 @@ pub(crate) enum OpenError {
     Launch(io::Error),
     #[error("Salinan lokal gagal dibuat: {0}")]
     Copy(io::Error),
+    /// User memilih tidak membuka file besar.
+    #[error("Tidak dibuka")]
+    Declined,
 }
 
 impl From<SftpError> for OpenError {
@@ -1222,7 +1298,7 @@ pub async fn edit_open(
             log::info!("{label}: {opened:?}");
             Ok(Some(opened))
         }
-        Ok(None) => Ok(None),
+        Ok(None) | Ok(Some(Err(OpenError::Declined))) => Ok(None),
         Ok(Some(Err(error))) => {
             log::warn!("{label} gagal. {}", printable(&error.to_string()));
             Err(error.to_string())
@@ -1273,7 +1349,7 @@ pub async fn edit_act(
                 edits.launch(&edit.local, false, None).await
             }
             EditAction::Upload => {
-                edits.sync(&app, &edit).await;
+                edits.sync(&app, &edit, true).await;
                 Ok(())
             }
             EditAction::ViewServer => {
@@ -1716,6 +1792,14 @@ mod tests {
         }
         assert!(unknown.join("app.conf").exists());
         assert!(sweep(&edits.join("belum-ada")).is_empty());
+    }
+
+    #[test]
+    fn file_besar_ditanyakan_setiap_simpan_kecuali_diminta_sendiri() {
+        let large = edit::LARGE_SIZE + 1;
+        assert!(asks_large(large, false));
+        assert!(!asks_large(large, true));
+        assert!(!asks_large(edit::LARGE_SIZE, false));
     }
 
     #[test]

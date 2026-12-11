@@ -7,7 +7,7 @@ use std::sync::{Arc, PoisonError, RwLock};
 use serde::Deserialize;
 use tauri::{State, WebviewWindow};
 use termul_core::Secret;
-use termul_platform::dialog::{self, DialogError, Palette, Rgb, SecretPrompt};
+use termul_platform::dialog::{self, DialogError, Palette, Prompt, Rgb};
 use termul_platform::dpapi;
 use termul_platform::open_file::{self, FileType};
 use termul_sftp::ftp::Certificate;
@@ -16,6 +16,7 @@ use termul_ssh::{Answer, Prompter, Target};
 use termul_vault::{KeyProtector, KeyProtectorError};
 use tokio::sync::Mutex;
 
+use crate::texts;
 use crate::vault::VaultDialogs;
 
 #[derive(Clone, Default)]
@@ -86,197 +87,174 @@ impl NativePrompter {
     }
 
     pub async fn pick_profile_file(&self) -> Option<PathBuf> {
-        let json = FileType {
-            label: "File profil TermUL (*.json)",
-            pattern: "*.json",
-        };
-        self.show(move |owner| open_file::pick(owner, "Impor profil", json))
+        let texts = texts::current();
+        let json = json_files(texts.profile_files);
+        self.show(move |owner| open_file::pick(owner, texts.import_profiles, json))
             .await
     }
 
     pub async fn pick_snippet_file(&self) -> Option<PathBuf> {
-        let json = FileType {
-            label: "File snippet TermUL (*.json)",
-            pattern: "*.json",
-        };
-        self.show(move |owner| open_file::pick(owner, "Impor snippet", json))
+        let texts = texts::current();
+        let json = json_files(texts.snippet_files);
+        self.show(move |owner| open_file::pick(owner, texts.import_snippets, json))
             .await
     }
 
     pub async fn save_snippet_file(&self, name: String) -> Option<PathBuf> {
-        let json = FileType {
-            label: "File snippet TermUL (*.json)",
-            pattern: "*.json",
-        };
-        self.show(move |owner| open_file::save(owner, "Ekspor snippet", &name, json))
+        let texts = texts::current();
+        let json = json_files(texts.snippet_files);
+        self.show(move |owner| open_file::save(owner, texts.export_snippets, &name, json))
             .await
     }
 
     pub async fn pick_image_file(&self) -> Option<PathBuf> {
+        let texts = texts::current();
         let images = FileType {
-            label: "Gambar (*.png, *.jpg, *.webp, *.gif, *.bmp)",
+            label: texts.image_files,
             pattern: "*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp",
         };
-        self.show(move |owner| open_file::pick(owner, "Gambar latar terminal", images))
+        self.show(move |owner| open_file::pick(owner, texts.terminal_image, images))
             .await
     }
 
     pub async fn save_profile_file(&self, name: String) -> Option<PathBuf> {
-        let json = FileType {
-            label: "File profil TermUL (*.json)",
-            pattern: "*.json",
-        };
-        self.show(move |owner| open_file::save(owner, "Ekspor profil", &name, json))
+        let texts = texts::current();
+        let json = json_files(texts.profile_files);
+        self.show(move |owner| open_file::save(owner, texts.export_profiles, &name, json))
             .await
     }
 
     pub async fn pick_download_folder(&self) -> Option<PathBuf> {
-        self.show(move |owner| open_file::pick_folder(owner, "Unduh ke folder"))
+        let title = texts::current().download_to;
+        self.show(move |owner| open_file::pick_folder(owner, title))
             .await
     }
 
     pub async fn pick_upload_files(&self) -> Vec<PathBuf> {
-        self.show(move |owner| open_file::pick_files(owner, "Unggah file"))
+        let title = texts::current().upload_files;
+        self.show(move |owner| open_file::pick_files(owner, title))
             .await
     }
 
     pub async fn pick_upload_folder(&self) -> Option<PathBuf> {
-        self.show(move |owner| open_file::pick_folder(owner, "Unggah folder"))
+        let title = texts::current().upload_folder;
+        self.show(move |owner| open_file::pick_folder(owner, title))
             .await
     }
 
     /// `existing` tidak boleh kosong. `place` adalah tempat file itu berada.
     pub async fn overwrite(&self, place: &str, existing: &[String]) -> bool {
-        let message = format!(
-            "Sudah ada di {}:\n\n{}\nTimpa? Di dalam folder, hanya file bernama sama yang ditimpa.",
-            printable(place),
-            item_list(existing)
-        );
-        self.confirm("Timpa file", message).await
+        let texts = texts::current();
+        let message = (texts.overwrite)(&printable(place), &item_list(existing));
+        self.confirm(texts.overwrite_title, message).await
     }
 
     /// `place` adalah alamat server.
     pub async fn delete_files(&self, place: &str, paths: &[String]) -> bool {
-        let message = format!(
-            "Hapus {} item ini dari {}?\n\n{}\nFolder dihapus beserta seluruh isinya, dan tidak bisa dikembalikan.",
-            paths.len(),
-            printable(place),
-            item_list(paths)
-        );
-        self.confirm("Hapus file di server", message).await
+        let texts = texts::current();
+        let message = (texts.delete_remote)(paths.len(), &printable(place), &item_list(paths));
+        self.confirm(texts.delete_remote_title, message).await
     }
 
     pub async fn pick_editor(&self) -> Option<PathBuf> {
+        let texts = texts::current();
         let programs = FileType {
-            label: "Program (*.exe)",
+            label: texts.program_files,
             pattern: "*.exe",
         };
-        self.show(move |owner| open_file::pick(owner, "Pilih editor", programs))
+        self.show(move |owner| open_file::pick(owner, texts.pick_editor, programs))
             .await
     }
 
     /// File yang tidak bisa disimpan user yang login. `true` = edit lewat sudo, `false` = lihat saja.
     pub async fn edit_as_root(&self, place: &str, path: &str) -> bool {
-        let message = format!(
-            "File ini tidak bisa disimpan {}:\n\n{}\nEdit sebagai root dengan sudo? Setiap simpan dipasang lewat sudo, dengan \
-             backup di /var/backups/termul dan validasi seperti nginx -t kalau ada. Kalau tidak, file dibuka sebagai Lihat saja.",
-            printable(place),
-            item_list(&[path.to_owned()]),
-        );
-        self.confirm("Edit sebagai root", message).await
+        let texts = texts::current();
+        let message = (texts.edit_root)(&printable(place), &item_list(&[path.to_owned()]));
+        self.confirm(texts.edit_root_title, message).await
     }
 
     /// Untuk satu kali memasang file lewat sudo. Tidak disimpan.
     pub async fn sudo_password(&self, place: &str) -> Option<Secret> {
-        let message = format!("Password sudo untuk {}. Tidak disimpan.", printable(place));
-        self.ask("Password sudo", message).await
+        let texts = texts::current();
+        self.ask(texts.sudo_title, (texts.sudo)(&printable(place)))
+            .await
     }
 
     /// Program dan argumen editor yang baru, sebelum disimpan.
     pub async fn confirm_editors(&self, editors: &[termul_core::editors::Editor]) -> bool {
-        let mut message =
-            String::from("TermUL akan menjalankan program ini untuk membuka file dari server:\n\n");
+        let texts = texts::current();
+        let mut message = format!("{}\n\n", texts.editors_intro);
         for editor in editors.iter().take(5) {
             let arguments = if editor.arguments.is_empty() {
-                "(path file)"
+                texts.editors_file_argument
             } else {
                 &editor.arguments
             };
             message += &format!(
-                "{}\n{}\nArgumen: {}\n\n",
+                "{}\n{}\n{}\n\n",
                 printable(&editor.name),
                 printable(&editor.program),
-                printable(arguments)
+                (texts.editors_arguments)(&printable(arguments))
             );
         }
         if editors.len() > 5 {
-            message += &format!("dan {} lainnya\n\n", editors.len() - 5);
+            message += &format!("{}\n\n", (texts.more)(editors.len() - 5));
         }
-        message += "Simpan? Pastikan ini program yang Anda pilih sendiri.";
-        self.confirm("Simpan editor", message).await
+        message += texts.editors_question;
+        self.confirm(texts.editors_title, message).await
     }
 
     /// File yang diedit user sudah berubah di server. `is_gone` kalau sudah dihapus.
     pub async fn replace_changed(&self, place: &str, path: &str, is_gone: bool) -> bool {
-        let (what, question) = if is_gone {
-            ("sudah dihapus", "Buat lagi dengan versi Anda?")
-        } else {
-            (
-                "sudah diubah di server sejak Anda membukanya",
-                "Timpa dengan versi Anda?",
-            )
-        };
-        let message = format!(
-            "File ini {what}:\n\n{}{}\n\n{question} Kalau tidak, perubahan Anda tetap tersimpan di komputer ini dan bisa \
-             diunggah lagi dari daftar file yang diedit.",
-            item_list(&[path.to_owned()]),
-            printable(place),
-        );
-        self.confirm("File berubah di server", message).await
+        let texts = texts::current();
+        let list = item_list(&[path.to_owned()]);
+        let message = (texts.changed)(&list, &printable(place), is_gone);
+        self.confirm(texts.changed_title, message).await
+    }
+
+    /// File berukuran `size` byte, di atas [`termul_sftp::edit::LARGE_SIZE`]. `opening` saat akan dibuka, selain itu
+    /// saat akan diunggah setelah disimpan.
+    pub async fn large_edit(&self, place: &str, path: &str, size: u64, opening: bool) -> bool {
+        let texts = texts::current();
+        let megabytes = size.div_ceil(1024 * 1024);
+        let list = item_list(&[path.to_owned()]);
+        let message = (texts.large)(megabytes, &list, &printable(place), opening);
+        self.confirm(texts.large_title, message).await
     }
 
     pub async fn discard_edit(&self, place: &str, path: &str) -> bool {
-        let message = format!(
-            "Perubahan Anda di file ini belum terunggah:\n\n{}{}\n\nBuang perubahan itu? Tidak bisa dikembalikan.",
-            item_list(&[path.to_owned()]),
-            printable(place),
-        );
-        self.confirm("Buang perubahan", message).await
+        let texts = texts::current();
+        let message = (texts.discard)(&item_list(&[path.to_owned()]), &printable(place));
+        self.confirm(texts.discard_title, message).await
     }
 
     pub async fn delete_local(&self, paths: &[String]) -> bool {
-        let message = format!(
-            "Pindahkan {} item ini ke Recycle Bin?\n\n{}\nFolder ikut dipindah beserta seluruh isinya.",
-            paths.len(),
-            item_list(paths)
-        );
-        self.confirm("Hapus file di PC", message).await
+        let texts = texts::current();
+        let message = (texts.delete_local)(paths.len(), &item_list(paths));
+        self.confirm(texts.delete_local_title, message).await
     }
 
     pub async fn plain_ftp(&self, host: &str) -> bool {
-        let message = format!(
-            "FTP biasa mengirim username, password, dan isi file ke {host} tanpa enkripsi. Siapa pun di jaringan yang \
-             sama bisa membacanya.\n\nPakai FTPS kalau server mendukungnya. Tetap simpan dengan FTP biasa?"
-        );
-        self.confirm("FTP tanpa enkripsi", message).await
+        let texts = texts::current();
+        self.confirm(texts.plain_ftp_title, (texts.plain_ftp)(host))
+            .await
     }
 
     /// Sertifikat FTPS yang tidak lolos validasi OS, misalnya self-signed (TOFU, ADR 0018).
     pub async fn trust_certificate(&self, certificate: &Certificate) -> bool {
-        let message = format!(
-            "Sertifikat FTPS {}:{} tidak lolos pemeriksaan: {}.\n\n{}\n{}\n\n\
-             Cocokkan fingerprint di atas dengan milik server. Percayai dan simpan?",
-            certificate.host,
+        let texts = texts::current();
+        let message = (texts.certificate)(
+            &certificate.host,
             certificate.port,
-            certificate.reason,
-            certificate.fingerprint,
-            certificate.fingerprint_hex,
+            &certificate.reason,
+            &certificate.fingerprint,
+            &certificate.fingerprint_hex,
         );
-        self.confirm("Sertifikat FTPS baru", message).await
+        self.confirm(texts.certificate_title, message).await
     }
 
     pub async fn forget_host_keys(&self, message: String) -> bool {
-        self.confirm("Hapus host key", message).await
+        self.confirm(texts::current().forget_title, message).await
     }
 
     fn palette(&self) -> Palette {
@@ -285,17 +263,30 @@ impl NativePrompter {
 
     fn confirm(&self, title: &'static str, message: String) -> Answer<'_, bool> {
         let palette = self.palette();
-        Box::pin(self.show(move |owner| dialog::confirm_risky(owner, title, &message, palette)))
+        let texts = texts::current();
+        Box::pin(self.show(move |owner| {
+            let prompt = Prompt {
+                title,
+                message: &message,
+                accept: texts.yes,
+                reject: texts.no,
+                palette,
+            };
+            dialog::confirm_risky(owner, prompt)
+        }))
     }
 
     fn ask(&self, title: &'static str, message: String) -> Answer<'_, Option<Secret>> {
         let palette = self.palette();
+        let texts = texts::current();
         Box::pin(async move {
             let secret = self
                 .show(move |owner| {
-                    let prompt = SecretPrompt {
+                    let prompt = Prompt {
                         title,
                         message: &message,
+                        accept: texts.ok,
+                        reject: texts.cancel,
                         palette,
                     };
                     dialog::ask_secret(owner, prompt)
@@ -308,21 +299,19 @@ impl NativePrompter {
 
 impl Prompter for NativePrompter {
     fn trust_new_host<'a>(&'a self, host_key: &'a HostKeyInfo) -> Answer<'a, bool> {
-        let message = format!(
-            "Server {} belum pernah disambung dari aplikasi ini.\n\n{}\n{}\n\n\
-             Cocokkan fingerprint di atas dengan milik server. Percayai dan simpan?",
-            host_key.host_label(),
-            host_key.algorithm,
-            host_key.fingerprint,
+        let texts = texts::current();
+        let message = (texts.new_host)(
+            &host_key.host_label(),
+            &host_key.algorithm,
+            &host_key.fingerprint,
         );
-        self.confirm("Host baru", message)
+        self.confirm(texts.new_host_title, message)
     }
 
     fn password<'a>(&'a self, target: &'a Target, attempt: u32) -> Answer<'a, Option<Secret>> {
-        self.ask(
-            "Password login",
-            format!("{}Password untuk {}", retry(attempt), target.address()),
-        )
+        let texts = texts::current();
+        let message = retry(attempt) + &(texts.password)(&target.address());
+        self.ask(texts.password_title, message)
     }
 
     fn key_passphrase<'a>(
@@ -331,62 +320,73 @@ impl Prompter for NativePrompter {
         key_file: &'a Path,
         attempt: u32,
     ) -> Answer<'a, Option<Secret>> {
-        let file = key_file.file_name().unwrap_or_default().display();
-        self.ask(
-            "Passphrase private key",
-            format!(
-                "{}Passphrase key {file} untuk {}",
-                retry(attempt),
-                target.address()
-            ),
-        )
+        let texts = texts::current();
+        let file = key_file
+            .file_name()
+            .unwrap_or_default()
+            .display()
+            .to_string();
+        let message = retry(attempt) + &(texts.passphrase)(&file, &target.address());
+        self.ask(texts.passphrase_title, message)
     }
 }
 
 impl VaultDialogs for NativePrompter {
     fn master_password<'a>(&'a self, purpose: &'a str, attempt: u32) -> Answer<'a, Option<Secret>> {
+        let texts = texts::current();
         let wrong = if attempt > 1 {
-            "Master password salah, coba lagi.\n"
+            format!("{}\n", texts.wrong_master_password)
         } else {
-            ""
+            String::new()
         };
         self.ask(
-            "Buka vault",
-            format!("{wrong}Master password vault, untuk {purpose}"),
+            texts.open_vault_title,
+            wrong + &(texts.master_password)(purpose),
         )
     }
 
     fn replace_vault(&self) -> Answer<'_, bool> {
-        let message = "Vault versi Java berbeda dengan vault di aplikasi ini.\n\n\
-             Ganti vault di aplikasi ini dengan salinan dari versi Java? Password yang hanya ada di vault sekarang akan \
-             hilang.";
-        self.confirm("Ganti vault", message.to_owned())
+        let texts = texts::current();
+        self.confirm(texts.replace_vault_title, texts.replace_vault.to_owned())
     }
 
     fn create_vault(&self) -> Answer<'_, bool> {
-        let message = "Vault belum ada. Buat vault baru untuk menyimpan password secara terenkripsi?\n\n\
-             Anda akan membuat master password. Master password yang lupa tidak bisa dipulihkan.";
-        self.confirm("Buat vault", message.to_owned())
+        let texts = texts::current();
+        self.confirm(texts.create_vault_title, texts.create_vault.to_owned())
     }
 
     fn new_master_password(&self, problem: Option<String>) -> Answer<'_, Option<Secret>> {
+        let texts = texts::current();
         let problem = problem.map(|text| text + "\n").unwrap_or_default();
         self.ask(
-            "Buat vault",
-            format!("{problem}Master password baru, minimal 8 karakter"),
+            texts.create_vault_title,
+            problem + texts.new_master_password,
         )
     }
 
     fn repeat_master_password(&self) -> Answer<'_, Option<Secret>> {
-        self.ask("Buat vault", "Ulangi master password baru".to_owned())
+        let texts = texts::current();
+        self.ask(
+            texts.create_vault_title,
+            texts.repeat_master_password.to_owned(),
+        )
     }
 
     fn new_secret<'a>(&'a self, label: &'a str) -> Answer<'a, Option<Secret>> {
-        self.ask("Simpan ke vault", format!("Isi {label}"))
+        let texts = texts::current();
+        self.ask(texts.save_secret_title, (texts.new_secret)(label))
     }
 
     fn remove_secret<'a>(&'a self, label: &'a str) -> Answer<'a, bool> {
-        self.confirm("Hapus password", format!("Hapus {label} dari vault?"))
+        let texts = texts::current();
+        self.confirm(texts.remove_secret_title, (texts.remove_secret)(label))
+    }
+}
+
+fn json_files(label: &'static str) -> FileType<'static> {
+    FileType {
+        label,
+        pattern: "*.json",
     }
 }
 
@@ -487,7 +487,7 @@ fn item_list(items: &[String]) -> String {
         list.push('\n');
     }
     if items.len() > SHOWN {
-        list += &format!("dan {} lainnya\n", items.len() - SHOWN);
+        list += &format!("{}\n", (texts::current().more)(items.len() - SHOWN));
     }
     list
 }
@@ -502,11 +502,11 @@ pub fn printable(text: &str) -> String {
     text.replace(is_hidden, "?")
 }
 
-fn retry(attempt: u32) -> &'static str {
+fn retry(attempt: u32) -> String {
     if attempt > 1 {
-        "Belum diterima, coba lagi.\n"
+        format!("{}\n", texts::current().retry)
     } else {
-        ""
+        String::new()
     }
 }
 

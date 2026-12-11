@@ -31,6 +31,7 @@ use crate::edits::Edits;
 use crate::ftp::{self, FtpEnd, FtpHost};
 use crate::prompts::NativePrompter;
 use crate::sftp::Files;
+use crate::texts;
 use crate::vault::{Found, SecretKind, Vault, VaultPrompter, label};
 
 /// Byte yang boleh dikirim tanpa konfirmasi UI. Harus jauh di atas `ACK_EVERY` di TerminalView.tsx.
@@ -574,7 +575,7 @@ pub async fn ssh_inject(
     };
     let label = label(&sessions.profiles, host, kind).await?;
     let dialogs = prompter.for_window(&window);
-    let purpose = format!("mengirim {label}");
+    let purpose = (texts::current().for_sending)(&label);
     let found = sessions
         .vault
         .find(host, kind.secret_type(), &purpose, &dialogs);

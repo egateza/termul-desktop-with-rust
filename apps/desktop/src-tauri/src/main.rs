@@ -18,6 +18,7 @@ mod prompts;
 mod sftp;
 mod snippets;
 mod ssh;
+mod texts;
 mod themes;
 mod updates;
 mod vault;
@@ -53,6 +54,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         paths.ftps_known_certs_file(),
     ));
     let config = Arc::new(ConfigStore::new(paths.config_file()));
+    // Dialog native bisa muncul sebelum UI memuat pengaturannya.
+    texts::set_language(&config.load().settings.language);
     let vault = Arc::new(vault::Vault::new(
         &paths,
         Arc::new(prompts::WindowsKeyProtector),

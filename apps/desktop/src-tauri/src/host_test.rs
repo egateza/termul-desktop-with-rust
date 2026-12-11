@@ -19,6 +19,7 @@ use uuid::Uuid;
 
 use crate::prompts::NativePrompter;
 use crate::ssh::{resolve, summary};
+use crate::texts;
 use crate::vault::{Vault, VaultDialogs, VaultPrompter};
 
 pub struct HostTests {
@@ -158,7 +159,8 @@ impl<P: Prompter + VaultDialogs> Prompter for StoredOnly<P> {
     }
 
     fn password<'a>(&'a self, target: &'a Target, _: u32) -> Answer<'a, Option<Secret>> {
-        Box::pin(self.0.stored(target, SecretType::LoginPassword, "password"))
+        let label = texts::current().password_word;
+        Box::pin(self.0.stored(target, SecretType::LoginPassword, label))
     }
 
     fn key_passphrase<'a>(
@@ -167,7 +169,7 @@ impl<P: Prompter + VaultDialogs> Prompter for StoredOnly<P> {
         _: &'a Path,
         _: u32,
     ) -> Answer<'a, Option<Secret>> {
-        let label = "passphrase key";
+        let label = texts::current().key_passphrase;
         Box::pin(self.0.stored(target, SecretType::KeyPassphrase, label))
     }
 }

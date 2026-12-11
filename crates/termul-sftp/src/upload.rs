@@ -221,13 +221,14 @@ impl Sftp {
         remote: &str,
         expected: Option<Version>,
         cancelled: &CancellationToken,
+        progress: &(dyn Fn(u64) + Sync),
     ) -> Result<Version, SftpError> {
         let job = Job {
             local: local.to_owned(),
             remote: remote.to_owned(),
         };
         let expected = expected.map_or(Expected::Nothing, Expected::Only);
-        let uploaded = self.upload_file(&mut content, &job, expected, cancelled, &|_| {});
+        let uploaded = self.upload_file(&mut content, &job, expected, cancelled, progress);
         match uploaded.await {
             Err(SftpError::Exists(path)) => Err(SftpError::Changed(path)),
             result => result,

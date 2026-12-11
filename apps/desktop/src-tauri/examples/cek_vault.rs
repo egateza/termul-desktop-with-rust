@@ -10,7 +10,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use termul_core::Secret;
-use termul_platform::dialog::{Palette, SecretPrompt, ask_secret};
+use termul_platform::dialog::{Palette, Prompt, ask_secret};
 use termul_platform::dpapi;
 use termul_vault::{DataKey, VaultFile};
 
@@ -29,9 +29,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("DPAPI: dilewati, vault.bin.dpapi tidak ada");
     }
 
-    let prompt = SecretPrompt {
+    let prompt = Prompt {
         title: "Periksa vault",
         message: "Master password vault versi Java",
+        accept: "Lanjut",
+        reject: "Batal",
         palette: Palette::DARK,
     };
     match ask_secret(0, prompt)? {

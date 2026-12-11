@@ -14,6 +14,7 @@ use uuid::Uuid;
 use crate::prompts::NativePrompter;
 use crate::sftp::{Files, FtpLogin};
 use crate::ssh::Input;
+use crate::texts;
 use crate::vault::VaultPrompter;
 
 /// Sama dengan login SSH.
@@ -176,10 +177,7 @@ pub async fn ftps_forget(
     let Some(fingerprint) = known.map_err(|error| error.to_string())? else {
         return Ok(false);
     };
-    let message = format!(
-        "Lupakan sertifikat FTPS {host}:{port}?\n\n{fingerprint}\n\nSambungan berikutnya akan menanyakan sertifikat server \
-         ini lagi. Lakukan hanya kalau admin server memang menggantinya."
-    );
+    let message = (texts::current().forget_certificate)(&host, port, &fingerprint);
     if !prompter.for_window(&window).forget_host_keys(message).await {
         return Ok(false);
     }

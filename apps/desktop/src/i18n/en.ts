@@ -527,6 +527,8 @@ export const en: Messages = {
     view: "View only",
     viewTip: "Open a temporary copy. Changes are not sent to the server.",
     opening: (name) => `Open ${name}`,
+    saving: (name) => `Save ${name}`,
+    installing: "Installing with sudo…",
     openFailed: (name, reason) => `${name} could not be opened. ${reason}`,
     editAsRoot: "Edit as root",
     readOnly: (name) =>

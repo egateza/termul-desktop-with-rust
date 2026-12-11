@@ -550,6 +550,8 @@ export const id = {
     view: "Lihat saja",
     viewTip: "Buka salinan sementara. Perubahannya tidak dikirim ke server.",
     opening: (name: string) => `Buka ${name}`,
+    saving: (name: string) => `Simpan ${name}`,
+    installing: "Dipasang lewat sudo…",
     openFailed: (name: string, reason: string) => `${name} gagal dibuka. ${reason}`,
     readOnly: (name: string) =>
       `${name} dibuka sebagai Lihat saja, karena user ini tidak bisa menyimpannya. Pilih Edit sebagai root untuk menyimpannya lewat sudo.`,

@@ -142,10 +142,13 @@ impl Default for Palette {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub struct SecretPrompt<'a> {
+pub struct Prompt<'a> {
     pub title: &'a str,
-    /// Menyebut secret apa dan untuk server mana.
+    /// Untuk secret: menyebut secret apa dan untuk server mana.
     pub message: &'a str,
+    /// Label tombol setuju dan batal, dalam bahasa UI. Untuk pertanyaan, misalnya "Ya" dan "Tidak".
+    pub accept: &'a str,
+    pub reject: &'a str,
     pub palette: Palette,
 }
 
@@ -153,37 +156,27 @@ pub struct SecretPrompt<'a> {
 #[cfg(windows)]
 pub fn ask_secret(
     owner: isize,
-    prompt: SecretPrompt<'_>,
+    prompt: Prompt<'_>,
 ) -> Result<Option<Zeroizing<Vec<u8>>>, DialogError> {
     windows_impl::ask_secret(owner, prompt)
 }
 
 /// Pertanyaan ya/tidak dengan jawaban default "tidak". Escape dan tombol tutup juga berarti "tidak".
 #[cfg(windows)]
-pub fn confirm_risky(
-    owner: isize,
-    title: &str,
-    message: &str,
-    palette: Palette,
-) -> Result<bool, DialogError> {
-    windows_impl::confirm_risky(owner, title, message, palette)
+pub fn confirm_risky(owner: isize, prompt: Prompt<'_>) -> Result<bool, DialogError> {
+    windows_impl::confirm_risky(owner, prompt)
 }
 
 #[cfg(not(windows))]
 pub fn ask_secret(
     _owner: isize,
-    _prompt: SecretPrompt<'_>,
+    _prompt: Prompt<'_>,
 ) -> Result<Option<Zeroizing<Vec<u8>>>, DialogError> {
     Err(DialogError::Unsupported)
 }
 
 #[cfg(not(windows))]
-pub fn confirm_risky(
-    _owner: isize,
-    _title: &str,
-    _message: &str,
-    _palette: Palette,
-) -> Result<bool, DialogError> {
+pub fn confirm_risky(_owner: isize, _prompt: Prompt<'_>) -> Result<bool, DialogError> {
     Err(DialogError::Unsupported)
 }
 
@@ -312,8 +305,7 @@ mod windows_impl {
     use zeroize::{Zeroize, Zeroizing};
 
     use super::{
-        Area, DialogError, Layout, MAX_LENGTH, Palette, Rgb, SecretPrompt, label_width, layout,
-        scale,
+        Area, DialogError, Layout, MAX_LENGTH, Palette, Prompt, Rgb, label_width, layout, scale,
     };
 
     pub const EDIT_ID: i32 = 100;
@@ -381,9 +373,9 @@ mod windows_impl {
 
     pub fn ask_secret(
         owner: isize,
-        prompt: SecretPrompt<'_>,
+        prompt: Prompt<'_>,
     ) -> Result<Option<Zeroizing<Vec<u8>>>, DialogError> {
-        let buttons = [(IDOK.0, "Lanjut"), (IDCANCEL.0, "Batal")];
+        let buttons = [(IDOK.0, prompt.accept), (IDCANCEL.0, prompt.reject)];
         let mut state = State::new(owner, Kind::Secret, prompt.palette);
         let template = template(prompt.title, prompt.message, Kind::Secret, buttons);
         match show(&template, &mut state)? {
@@ -392,16 +384,11 @@ mod windows_impl {
         }
     }
 
-    pub fn confirm_risky(
-        owner: isize,
-        title: &str,
-        message: &str,
-        palette: Palette,
-    ) -> Result<bool, DialogError> {
+    pub fn confirm_risky(owner: isize, prompt: Prompt<'_>) -> Result<bool, DialogError> {
         // "Tidak" lebih dulu, supaya menjadi kontrol pertama yang difokus. Di layar "Ya" tetap di kiri.
-        let buttons = [(IDNO.0, "Tidak"), (IDYES.0, "Ya")];
-        let mut state = State::new(owner, Kind::Confirm, palette);
-        let template = template(title, message, Kind::Confirm, buttons);
+        let buttons = [(IDNO.0, prompt.reject), (IDYES.0, prompt.accept)];
+        let mut state = State::new(owner, Kind::Confirm, prompt.palette);
+        let template = template(prompt.title, prompt.message, Kind::Confirm, buttons);
         // SAFETY: tanpa syarat. Bunyi hanya pelengkap, jadi kegagalannya diabaikan.
         let _ = unsafe { MessageBeep(MB_ICONWARNING) };
         Ok(show(&template, &mut state)? == IDYES.0)
@@ -996,9 +983,11 @@ mod tests {
         let title = format!("Uji TermUL {name} {}", std::process::id());
         let dialog_title = title.clone();
         let dialog = thread::spawn(move || {
-            let prompt = SecretPrompt {
+            let prompt = Prompt {
                 title: &dialog_title,
                 message: "Dialog ini dibuat oleh test.",
+                accept: "Lanjut",
+                reject: "Batal",
                 palette: Palette::DARK,
             };
             ask_secret(0, prompt)
@@ -1026,7 +1015,14 @@ mod tests {
         let title = format!("Uji TermUL tanya {name} {}", std::process::id());
         let dialog_title = title.clone();
         let dialog = thread::spawn(move || {
-            confirm_risky(0, &dialog_title, "Pertanyaan dari test.", Palette::LIGHT)
+            let prompt = Prompt {
+                title: &dialog_title,
+                message: "Pertanyaan dari test.",
+                accept: "Ya",
+                reject: "Tidak",
+                palette: Palette::LIGHT,
+            };
+            confirm_risky(0, prompt)
         });
 
         let window = find(&HSTRING::from(title));

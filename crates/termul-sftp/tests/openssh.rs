@@ -729,7 +729,7 @@ async fn edit_mengirim_perubahan_tanpa_crlf_dan_mempertahankan_mode() {
     let downloaded = Synced::download(&sftp, remote, &local, &|_| {}).await;
     let (mut synced, text) = downloaded.unwrap();
     assert!(text);
-    let unchanged = synced.upload(&sftp, &local, remote, &never).await;
+    let unchanged = synced.upload(&sftp, &local, remote, &never, &|_| {}).await;
     assert_eq!(unchanged.unwrap(), Uploaded::Unchanged);
 
     fs::write(&local, "a=1\r\nb=3\r\n").unwrap();
@@ -738,11 +738,17 @@ async fn edit_mengirim_perubahan_tanpa_crlf_dan_mempertahankan_mode() {
         line_endings: true,
         backup: None,
     };
-    let uploaded = synced.upload(&sftp, &local, remote, &never).await;
+    let sent = std::sync::Mutex::new(Vec::new());
+    let progress = |done| sent.lock().unwrap().push(done);
+    let uploaded = synced
+        .upload(&sftp, &local, remote, &never, &progress)
+        .await;
     assert_eq!(uploaded.unwrap(), done);
+    // Kemajuannya dihitung dari isi yang dikirim, yaitu setelah CRLF diganti LF.
+    assert_eq!(sent.lock().unwrap().last(), Some(&8));
     // Salinan lokal tidak diubah di bawah editor, dan tidak dianggap berubah lagi.
     assert_eq!(fs::read(&local).unwrap(), b"a=1\r\nb=3\r\n");
-    let again = synced.upload(&sftp, &local, remote, &never).await;
+    let again = synced.upload(&sftp, &local, remote, &never, &|_| {}).await;
     assert_eq!(again.unwrap(), Uploaded::Unchanged);
     assert_eq!(server.exec("grep -c $'\\r' app.conf || true"), "0");
     assert_eq!(
@@ -752,7 +758,10 @@ async fn edit_mengirim_perubahan_tanpa_crlf_dan_mempertahankan_mode() {
 
     // Menyimpan berkali-kali bukan konflik dengan upload sendiri.
     fs::write(&local, "a=1\nb=4\n").unwrap();
-    synced.upload(&sftp, &local, remote, &never).await.unwrap();
+    synced
+        .upload(&sftp, &local, remote, &never, &|_| {})
+        .await
+        .unwrap();
     let after = server.exec("tail -1 app.conf; ls -A | grep -c termul- || true");
     assert_eq!(after, "b=4\n0");
 }
@@ -772,7 +781,7 @@ async fn edit_tidak_menimpa_perubahan_orang_lain() {
 
     server.exec("echo orang lain > a");
     fs::write(&local, "saya\n").unwrap();
-    let refused = synced.upload(&sftp, &local, remote, &never).await;
+    let refused = synced.upload(&sftp, &local, remote, &never, &|_| {}).await;
     assert!(matches!(refused, Err(SftpError::Changed(_))));
     assert_eq!(server.exec("cat a"), "orang lain");
 
@@ -780,10 +789,13 @@ async fn edit_tidak_menimpa_perubahan_orang_lain() {
     let seen = sftp.version(remote).await.unwrap();
     server.exec("echo lebih baru lagi > a");
     synced.accept(seen);
-    let refused = synced.upload(&sftp, &local, remote, &never).await;
+    let refused = synced.upload(&sftp, &local, remote, &never, &|_| {}).await;
     assert!(matches!(refused, Err(SftpError::Changed(_))));
     synced.accept(sftp.version(remote).await.unwrap());
-    synced.upload(&sftp, &local, remote, &never).await.unwrap();
+    synced
+        .upload(&sftp, &local, remote, &never, &|_| {})
+        .await
+        .unwrap();
     assert_eq!(server.exec("cat a"), "saya");
 
     // Berubah selama isinya dikirim.
@@ -795,7 +807,7 @@ async fn edit_tidak_menimpa_perubahan_orang_lain() {
         docker(&[&args[..], &["bash", "-c", script]].concat())
     });
     sleep(Duration::from_secs(1)).await;
-    let refused = synced.upload(&sftp, &local, remote, &never).await;
+    let refused = synced.upload(&sftp, &local, remote, &never, &|_| {}).await;
     meanwhile.await.unwrap();
     assert!(matches!(refused, Err(SftpError::Changed(_))), "{refused:?}");
     let after = server.exec("cat a; ls -A | grep -c termul- || true");
@@ -803,11 +815,14 @@ async fn edit_tidak_menimpa_perubahan_orang_lain() {
 
     server.exec("rm a");
     fs::write(&local, "saya lagi\n").unwrap();
-    let refused = synced.upload(&sftp, &local, remote, &never).await;
+    let refused = synced.upload(&sftp, &local, remote, &never, &|_| {}).await;
     assert!(matches!(refused, Err(SftpError::Changed(_))));
     assert_eq!(sftp.version(remote).await.unwrap(), None);
     synced.accept(None);
-    synced.upload(&sftp, &local, remote, &never).await.unwrap();
+    synced
+        .upload(&sftp, &local, remote, &never, &|_| {})
+        .await
+        .unwrap();
     assert_eq!(server.exec("cat a"), "saya lagi");
 }
 
@@ -867,6 +882,7 @@ async fn root_mempertahankan_pemilik_dan_mode_serta_membuat_backup() {
             before,
             "",
             typed(PASSWORD),
+            &|_| {},
         )
         .await
         .unwrap();
@@ -897,7 +913,15 @@ async fn root_validasi_gagal_mengembalikan_isi_lama() {
     let hook = r#"grep -q valid "$TERMUL_FILE" || { echo "isi tidak valid" >&2; exit 1; }"#;
 
     let refused = sftp
-        .install_as_root(&connection, b"rusak\n", target, None, hook, typed(PASSWORD))
+        .install_as_root(
+            &connection,
+            b"rusak\n",
+            target,
+            None,
+            hook,
+            typed(PASSWORD),
+            &|_| {},
+        )
         .await;
 
     match refused {
@@ -935,6 +959,7 @@ async fn root_password_salah_tidak_mengubah_apa_pun() {
             None,
             "",
             typed("salah"),
+            &|_| {},
         )
         .await;
     assert!(matches!(
@@ -943,7 +968,15 @@ async fn root_password_salah_tidak_mengubah_apa_pun() {
     ));
     let stored = Password::Stored(Secret::new(b"juga-salah".to_vec()));
     let stored_wrong = sftp
-        .install_as_root(&connection, b"valid baru\n", target, None, "", stored)
+        .install_as_root(
+            &connection,
+            b"valid baru\n",
+            target,
+            None,
+            "",
+            stored,
+            &|_| {},
+        )
         .await;
     assert!(matches!(
         stored_wrong,
@@ -969,6 +1002,7 @@ async fn root_tanpa_password_hanya_jalan_dengan_nopasswd() {
             None,
             "",
             Password::None,
+            &|_| {},
         )
         .await;
     assert!(
@@ -985,6 +1019,7 @@ async fn root_tanpa_password_hanya_jalan_dengan_nopasswd() {
         None,
         "",
         Password::None,
+        &|_| {},
     )
     .await
     .unwrap();
@@ -1008,6 +1043,7 @@ async fn root_symlink_tetap_symlink_dan_konflik_ditolak() {
         seen,
         "",
         typed(PASSWORD),
+        &|_| {},
     )
     .await
     .unwrap();
@@ -1025,6 +1061,7 @@ async fn root_symlink_tetap_symlink_dan_konflik_ditolak() {
             seen,
             "",
             typed(PASSWORD),
+            &|_| {},
         )
         .await;
     assert!(matches!(refused, Err(SftpError::Changed(_))), "{refused:?}");
@@ -1042,9 +1079,17 @@ async fn root_nama_file_aneh_tidak_menjadi_perintah() {
     let sftp = open(&connection).await;
     let path = format!("/etc/termul/{name}");
 
-    sftp.install_as_root(&connection, b"aman\n", &path, None, "", typed(PASSWORD))
-        .await
-        .unwrap();
+    sftp.install_as_root(
+        &connection,
+        b"aman\n",
+        &path,
+        None,
+        "",
+        typed(PASSWORD),
+        &|_| {},
+    )
+    .await
+    .unwrap();
     assert_eq!(
         server.root(&format!("cd /etc/termul && cat -- {}", shell(name))),
         "aman"
@@ -1090,10 +1135,22 @@ async fn root_file_yang_tidak_bisa_dibaca_disalin_lewat_sudo() {
     assert_eq!(server.root("ls -d /tmp/termul-* 2>/dev/null; true"), "");
 
     fs::write(&local, "rahasia baru\n").unwrap();
+    let sent = std::sync::Mutex::new(Vec::new());
+    let progress = |done| sent.lock().unwrap().push(done);
     let uploaded = synced
-        .upload_as_root(&sftp, &connection, &local, remote, "", typed(PASSWORD))
+        .upload_as_root(
+            &sftp,
+            &connection,
+            &local,
+            remote,
+            "",
+            typed(PASSWORD),
+            &progress,
+        )
         .await
         .unwrap();
+    // Dihitung dari isi yang dikirim ke file sementara, sebelum script sudo memasangnya.
+    assert_eq!(sent.lock().unwrap().last(), Some(&13));
     assert!(matches!(
         uploaded,
         Uploaded::Done {
