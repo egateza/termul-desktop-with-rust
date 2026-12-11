@@ -2,7 +2,8 @@ import { type ReactNode, useEffect, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 /**
- * Satu wadah untuk semua notifikasi, selalu di depan dan di tempat yang sama: pojok kanan bawah area terminal.
+ * Satu wadah untuk semua notifikasi, selalu di depan dan di tempat yang sama: pojok kanan bawah area kerja (terminal
+ * dan panel file).
  *
  * Dialog modal membuat semua yang di luarnya tidak bisa diklik, termasuk popover. Jadi wadahnya dipindah ke dalam
  * dialog yang paling atas selama ada dialog terbuka, lalu kembali ke `body`. Isinya dirender lewat portal, sehingga
@@ -35,9 +36,10 @@ export function ToastHost({ children }: { children: ReactNode }) {
     };
   }, [host]);
 
-  // Sejajar dengan area terminal, yang lebarnya berubah saat panel file dibuka atau window diubah ukurannya.
+  // Sejajar dengan area kerja, yaitu terminal bersama panel file. Bukan area terminal saja: di tab yang hanya berisi
+  // panel file, area terminal tidak tampil dan lebarnya 0, sehingga notifikasinya ikut tidak terlihat.
   useEffect(() => {
-    const area = document.querySelector("main");
+    const area = document.querySelector(".panes");
     if (!area) {
       return;
     }

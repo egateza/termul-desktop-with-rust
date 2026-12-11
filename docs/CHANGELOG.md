@@ -23,6 +23,10 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
   cukup ditandai sorotan yang lebih pekat, buatan TermUL sendiri di lapisan atas (`markActive`): sorotan aktif dari addon
   kalah oleh sorotan hasil biasa, karena xterm menaruh decoration baru di depan decoration lama pada baris yang sama.
   Seleksi yang dibuat user sendiri tidak lagi dihapus saat form pencarian ditutup.
+- **Notifikasi sejajar dengan seluruh area kerja, bukan area terminal saja** (laporan user). Di tab SFTP saja, area
+  terminal tidak tampil dan lebarnya 0, sehingga notifikasi ikut tidak terlihat. Saat panel file terbuka di samping
+  terminal, notifikasi muncul di pojok area terminal, bukan di pojok kanan bawah tampilan. Kini acuannya `.panes`, yaitu
+  terminal bersama panel file.
 
 ## 2026-12-10
 
