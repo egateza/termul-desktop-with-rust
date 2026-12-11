@@ -9,6 +9,20 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
   hasil query psql yang tampil lewat pager tidak bisa dicari. Halaman berikutnya tetap bisa lewat Spasi atau PageDown,
   dan shortcut-nya bisa diganti di Pengaturan. Pencarian di layar penuh hanya mencakup yang sedang tampil, karena layar
   itu tidak punya scrollback.
+- **Sorotan hasil pencarian terminal lebih jelas** (laporan user). Sebelumnya hasil hanya diberi bingkai 1px, dan
+  bingkai itu disembunyikan xterm di layar penuh (pager psql, less, vim), sehingga di sana hanya hasil yang aktif yang
+  terlihat. Kini setiap hasil juga diberi latar: kuning tema dicampur 30% dengan latar terminal, 60% untuk hasil yang
+  aktif. Campuran ini membuat teks di atasnya tetap terbaca di tema gelap maupun terang. Catatan: saat terminal
+  transparan (opacity di bawah 100% atau memakai gambar latar), xterm memakai renderer DOM. Renderer itu memberi warna
+  latar lewat atribut `style`, yang diblokir CSP `style-src 'self'`, jadi latar ini, termasuk warna truecolor dari
+  server, belum tampil di mode itu.
+- **Hasil pencarian yang aktif tidak lagi menjadi teks terblok** (laporan user). Addon pencarian xterm memilih
+  (select) hasil yang aktif, sehingga klik kanan dan Ctrl+C menyalinnya, bukan menempel atau menghentikan program.
+  Addon itu juga memakai seleksi tersebut sebagai titik mulai pencarian berikutnya. Karena itu seleksinya kini hanya
+  dipasang selama pencarian berjalan, lalu dibuang dan posisinya disimpan (`findWithoutSelection`). Hasil yang aktif
+  cukup ditandai sorotan yang lebih pekat, buatan TermUL sendiri di lapisan atas (`markActive`): sorotan aktif dari addon
+  kalah oleh sorotan hasil biasa, karena xterm menaruh decoration baru di depan decoration lama pada baris yang sama.
+  Seleksi yang dibuat user sendiri tidak lagi dihapus saat form pencarian ditutup.
 
 ## 2026-12-10
 

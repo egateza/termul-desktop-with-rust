@@ -1,7 +1,7 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { WebglAddon } from "@xterm/addon-webgl";
-import { type ITheme, Terminal } from "@xterm/xterm";
+import { type IDisposable, type ITheme, Terminal } from "@xterm/xterm";
 import { useEffect, useRef, useState } from "react";
 import { ringBell } from "./bell";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -13,7 +13,14 @@ import { PasteDialog } from "./PasteDialog";
 import { delayBefore } from "./reconnect";
 import { runsImmediately } from "./paste";
 import { SearchBar } from "./SearchBar";
-import { type SearchResults, searchDecorations } from "./search";
+import {
+  dispose,
+  findWithoutSelection,
+  markActive,
+  type SearchCursor,
+  type SearchResults,
+  searchDecorations,
+} from "./search";
 import { SnippetButton } from "./SnippetButton";
 import { SnippetMenu } from "./SnippetMenu";
 import { useSymbolFont } from "./symbolFont";
@@ -72,6 +79,10 @@ export function TerminalView(props: Props) {
   const [searching, setSearching] = useState(0);
   const [results, setResults] = useState<SearchResults | null>(null);
   const searchCase = useRef(false);
+  /** Posisi hasil pencarian yang aktif; hasilnya tidak dibiarkan terseleksi (`findWithoutSelection`). */
+  const searchCursor = useRef<SearchCursor | null>(null);
+  /** Sorotan hasil yang aktif (`markActive`). */
+  const activeMark = useRef<IDisposable[]>([]);
   const [snippets, setSnippets] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
   /**
@@ -492,16 +503,36 @@ export function TerminalView(props: Props) {
               searchCase.current = caseSensitive;
               search.current?.clearDecorations();
             }
-            const options = { caseSensitive, decorations: searchDecorations(theme) };
-            return direction === "next"
-              ? (search.current?.findNext(text, options) ?? false)
-              : (search.current?.findPrevious(text, { ...options, incremental: typing }) ?? false);
+            const term = terminal.current;
+            const finder = search.current;
+            if (!term || !finder) {
+              return false;
+            }
+            const decorations = searchDecorations(theme);
+            const options = { caseSensitive, decorations };
+            const { found, cursor } = findWithoutSelection(term, searchCursor.current, () =>
+              direction === "next"
+                ? finder.findNext(text, options)
+                : finder.findPrevious(text, { ...options, incremental: typing }),
+            );
+            searchCursor.current = cursor;
+            finder.clearActiveDecoration();
+            dispose(activeMark.current);
+            activeMark.current = cursor
+              ? markActive(term, cursor, {
+                  background: decorations.activeMatchBackground,
+                  border: decorations.activeMatchBorder,
+                })
+              : [];
+            return found;
           }}
           onClose={() => {
             setSearching(0);
             setResults(null);
+            searchCursor.current = null;
+            dispose(activeMark.current);
+            activeMark.current = [];
             search.current?.clearDecorations();
-            terminal.current?.clearSelection();
             terminal.current?.focus();
           }}
         />
