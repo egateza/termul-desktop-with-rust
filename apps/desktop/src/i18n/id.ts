@@ -409,6 +409,9 @@ export const id = {
     entries: "Catatan log",
     noMatch: "Tidak ada catatan yang cocok.",
     empty: "Belum ada catatan.",
+    clear: "Bersihkan",
+    clearTip: "Kosongkan panel ini. File log tetap utuh",
+    cleared: "Panel dibersihkan. Catatan baru tampil di sini; yang lama tetap ada di file log.",
   },
 
   terminal: {

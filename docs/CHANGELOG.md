@@ -4,6 +4,11 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
 ## 2026-12-11
 
+- **Tombol Bersihkan di panel log** (permintaan user). Mengosongkan tampilan panel saja; file log tidak disentuh. Panel
+  mengingat id catatan terakhir saat tombol ditekan (`afterClear`), lalu hanya menampilkan catatan yang datang sesudahnya.
+  Penanda itu dipegang App, jadi log lama tidak muncul lagi saat panel ditutup lalu dibuka, sampai aplikasi dijalankan
+  ulang. Tombolnya memakai ikon `clear` (penghapus) dari paket ikon, bukan `delete` (tempat sampah) yang terkesan
+  menghapus file.
 - **Ctrl+F selalu membuka pencarian TermUL** (permintaan user), juga di program layar penuh seperti pager psql, less,
   vim, dan nano. Sebelumnya tombolnya diteruskan ke program itu (di less dan vim artinya halaman berikutnya), sehingga
   hasil query psql yang tampil lewat pager tidak bisa dicari. Halaman berikutnya tetap bisa lewat Spasi atau PageDown,

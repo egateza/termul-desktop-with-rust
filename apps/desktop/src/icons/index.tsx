@@ -14,6 +14,7 @@ export const ICON_NAMES = [
   "add",
   "check",
   "chevron-down",
+  "clear",
   "close",
   "copy",
   "delete",

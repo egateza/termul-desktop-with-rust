@@ -93,6 +93,8 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [releaseDialog, setReleaseDialog] = useState<"update" | "whatsNew" | null>(null);
   const [logOpen, setLogOpen] = useState(false);
+  /** Panel log dibersihkan sampai catatan ini; file log tidak disentuh. */
+  const [logClearedAfter, setLogClearedAfter] = useState<number | null>(null);
   const [edits, setEdits] = useState<EditRow[]>([]);
   const [editsOpen, setEditsOpen] = useState(false);
   const [snippetsOpen, setSnippetsOpen] = useState(false);
@@ -766,7 +768,14 @@ export function App() {
                   ),
                 )}
               </div>
-              {logOpen && <LogPanel onClose={() => setLogOpen(false)} onError={report} />}
+              {logOpen && (
+                <LogPanel
+                  clearedAfter={logClearedAfter}
+                  onClear={setLogClearedAfter}
+                  onClose={() => setLogOpen(false)}
+                  onError={report}
+                />
+              )}
             </div>
           </div>
           <StatusBar onError={report} />

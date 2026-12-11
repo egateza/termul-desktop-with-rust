@@ -387,6 +387,9 @@ export const en: Messages = {
     entries: "Log entries",
     noMatch: "No matching entries.",
     empty: "No entries yet.",
+    clear: "Clear",
+    clearTip: "Empty this panel. The log file stays intact",
+    cleared: "Panel cleared. New entries appear here; older ones stay in the log file.",
   },
 
   terminal: {

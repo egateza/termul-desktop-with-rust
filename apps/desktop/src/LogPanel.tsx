@@ -2,9 +2,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useMessages } from "./i18n";
 import { Icon } from "./icons";
 import { type LogEntry, logState, openLogFolder } from "./ipc";
-import { mergeEntries } from "./log";
+import { afterClear, mergeEntries } from "./log";
 
 interface Props {
+  /** Id catatan terakhir saat panel dibersihkan. Dipegang App, jadi tetap berlaku setelah panel ditutup dan dibuka. */
+  clearedAfter: number | null;
+  onClear: (lastId: number) => void;
   onClose: () => void;
   onError: (reason: unknown) => void;
 }
@@ -23,7 +26,7 @@ function formatTime(format: Intl.DateTimeFormat, time: string): string {
   return Number.isNaN(date.getTime()) ? time : format.format(date);
 }
 
-export function LogPanel({ onClose, onError }: Props) {
+export function LogPanel({ clearedAfter, onClear, onClose, onError }: Props) {
   const t = useMessages();
   const [entries, setEntries] = useState<LogEntry[]>([]);
   const [problemsOnly, setProblemsOnly] = useState(false);
@@ -46,7 +49,8 @@ export function LogPanel({ onClose, onError }: Props) {
 
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const format = new Intl.DateTimeFormat(t.locale, TIME);
-  const rows = entries
+  const shown = afterClear(entries, clearedAfter);
+  const rows = shown
     .filter(({ level }) => !problemsOnly || level === "WARN" || level === "ERROR")
     .map((entry) => ({ ...entry, local: formatTime(format, entry.time) }))
     .filter(({ level, local, text }) => {
@@ -93,6 +97,21 @@ export function LogPanel({ onClose, onError }: Props) {
           <Icon name="folder-open" />
           {t.log.openFolder}
         </button>
+        <button
+          type="button"
+          className="button"
+          data-tip={t.log.clearTip}
+          disabled={shown.length === 0}
+          onClick={() => {
+            const last = entries.at(-1);
+            if (last) {
+              onClear(last.id);
+            }
+          }}
+        >
+          <Icon name="clear" />
+          {t.log.clear}
+        </button>
         <button type="button" className="button" aria-label={t.log.close} onClick={onClose}>
           <Icon name="close" />
         </button>
@@ -112,7 +131,9 @@ export function LogPanel({ onClose, onError }: Props) {
             <time dateTime={time}>{local}</time> <span className="log-level">{level}</span> {text}
           </div>
         ))}
-        {rows.length === 0 && <p>{entries.length > 0 ? t.log.noMatch : t.log.empty}</p>}
+        {rows.length === 0 && (
+          <p>{shown.length > 0 ? t.log.noMatch : clearedAfter !== null ? t.log.cleared : t.log.empty}</p>
+        )}
       </div>
     </section>
   );
