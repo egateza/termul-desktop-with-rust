@@ -2,6 +2,14 @@
 
 Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
+## 2026-12-11
+
+- **Ctrl+F selalu membuka pencarian TermUL** (permintaan user), juga di program layar penuh seperti pager psql, less,
+  vim, dan nano. Sebelumnya tombolnya diteruskan ke program itu (di less dan vim artinya halaman berikutnya), sehingga
+  hasil query psql yang tampil lewat pager tidak bisa dicari. Halaman berikutnya tetap bisa lewat Spasi atau PageDown,
+  dan shortcut-nya bisa diganti di Pengaturan. Pencarian di layar penuh hanya mencakup yang sedang tampil, karena layar
+  itu tidak punya scrollback.
+
 ## 2026-12-10
 
 - **Pencarian di terminal bisa membedakan huruf besar dan kecil** (permintaan user): tombol "Aa" di form pencarian,
