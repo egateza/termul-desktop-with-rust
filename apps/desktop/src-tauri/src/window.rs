@@ -10,7 +10,9 @@ use tauri::{App, DragDropEvent, Manager, State, Theme, WebviewWindow, WindowEven
 use termul_core::config::Backdrop;
 #[cfg(windows)]
 use termul_platform::blur;
-use termul_platform::snap::{ButtonBounds, MaxButtonEvent, SnapButton};
+#[cfg(windows)]
+use termul_platform::snap::MaxButtonEvent;
+use termul_platform::snap::{ButtonBounds, SnapButton};
 
 use crate::instance::Instance;
 use crate::prompts::window_handle;
@@ -23,6 +25,8 @@ const SHOW_FALLBACK: Duration = Duration::from_secs(5);
 #[serde(tag = "kind", content = "value", rename_all = "camelCase")]
 pub enum WindowUiEvent {
     Maximized(bool),
+    /// Hanya dikirim Snap Layouts di Windows.
+    #[cfg_attr(not(windows), allow(dead_code))]
     MaxButton(MaxButtonLook),
     FileDrag(FileDrag),
     /// Tombol tutup, Alt+F4, atau taskbar. UI menanyakannya dulu, lalu menutup lewat [`WindowAction::Quit`].
@@ -40,6 +44,7 @@ pub enum FileDrag {
 
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(not(windows), allow(dead_code))]
 pub enum MaxButtonLook {
     Normal,
     Hover,
@@ -55,6 +60,8 @@ pub enum WindowAction {
     Close,
     /// Sudah dikonfirmasi user.
     Quit,
+    /// Mulai menyeret window dari title bar. Di Windows ini ditangani CSS `app-region`, yang tidak dikenal WebKit.
+    StartDrag,
 }
 
 type UiChannel = Arc<Mutex<Option<Channel<WindowUiEvent>>>>;
@@ -212,6 +219,7 @@ pub fn window_action(window: WebviewWindow, action: WindowAction) -> Result<(), 
         WindowAction::ToggleMaximize => toggle_maximize(&window),
         WindowAction::Close => window.close(),
         WindowAction::Quit => window.destroy(),
+        WindowAction::StartDrag => window.start_dragging(),
     }
     .map_err(|_| "Aksi window gagal".to_owned())
 }

@@ -2,6 +2,27 @@
 
 Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
+## 2026-12-15
+
+Perbaikan dari build macOS pertama (laporan user). Dikerjakan sebelum Fase 4 atas permintaan user; centang Fase 4 di
+plan menunggu konfirmasi user.
+
+- **Window bisa digeser di macOS.** WebKit tidak mengenal CSS `app-region: drag`, jadi di macOS title bar memanggil
+  `window_action("startDrag")` (`start_dragging` Tauri) saat area kosongnya ditekan. Dobel klik memperbesar window.
+  Izinnya ikut `allow-window-action` yang sudah ada, tanpa izin `core:window` baru.
+- **Tombol window native di macOS.** Ikon tombol buatan sendiri memakai font Segoe Fluent Icons yang tidak ada di
+  macOS, jadi tidak tampil. `tauri.macos.conf.json` kini memakai traffic light native (`titleBarStyle: Overlay`), dan UI
+  tidak merender tombol buatan sendiri di macOS (`src/platform.ts`). Title bar memberi ruang 76px di kiri. Titik tengah traffic light (`trafficLightPosition` y 21) sejajar dengan tengah title bar 36px; tinggi title bar di macOS dikunci 36px untuk semua kerapatan, karena posisi tombol tidak bisa diubah saat aplikasi berjalan. File ini juga
+  menambah ikon macOS (`icon.png`, `icon.icns`, dibuat dari `icon.ico`) dan target bundle `app`/`dmg`.
+- **Dialog secret dan konfirmasi native di macOS.** Sebelumnya `ask_secret` dan `confirm_risky` mengembalikan
+  `Unsupported` di luar Windows, sehingga verifikasi host baru dan password dianggap batal. Kini memakai `NSAlert`
+  (kolom `NSSecureTextField`) di main thread lewat `dispatch2::run_on_main`, dengan crate `objc2` versi yang sudah dibawa
+  Tauri. Pertanyaan berisiko tetap berjawaban default "Tidak" (Return). Batasan: isi `NSString` dari kolom tidak bisa
+  di-zero dari Rust; hasilnya disalin ke `Zeroizing` dan kolom dikosongkan. Konversi UTF-16 ke UTF-8 dipakai bersama
+  oleh implementasi Windows dan macOS (`dialog::to_utf8`).
+- **Clippy bersih di macOS.** Fungsi khusus Windows yang tidak terpakai di macOS diberi
+  `cfg_attr(not(windows), allow(dead_code))`.
+
 ## 2026-12-11
 
 - **Tombol Bersihkan di panel log** (permintaan user). Mengosongkan tampilan panel saja; file log tidak disentuh. Panel
