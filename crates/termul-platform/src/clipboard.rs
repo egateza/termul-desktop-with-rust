@@ -15,6 +15,7 @@ pub enum ClipboardError {
 }
 
 /// Teks UTF-16 dari clipboard sampai NUL pertama.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn utf16_text(units: &[u16]) -> String {
     let end = units
         .iter()

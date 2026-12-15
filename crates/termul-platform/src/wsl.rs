@@ -1,8 +1,11 @@
 //! Daftar distro WSL untuk terminal lokal. Hanya membaca daftar; distro dijalankan dan dihentikan WSL sendiri.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(windows)]
+use std::time::Instant;
 
 /// `wsl.exe` yang tidak menjawab (misalnya layanannya macet) tidak boleh menahan daftar terminal lokal.
+#[cfg_attr(not(windows), allow(dead_code))]
 const TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Output mentah `wsl.exe --list --quiet`, atau `None` kalau WSL tidak ada, belum punya distro (keduanya keluar dengan
