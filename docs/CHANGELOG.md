@@ -20,6 +20,7 @@ plan menunggu konfirmasi user.
   Tauri. Pertanyaan berisiko tetap berjawaban default "Tidak" (Return). Batasan: isi `NSString` dari kolom tidak bisa
   di-zero dari Rust; hasilnya disalin ke `Zeroizing` dan kolom dikosongkan. Konversi UTF-16 ke UTF-8 dipakai bersama
   oleh implementasi Windows dan macOS (`dialog::to_utf8`).
+- **`.DS_Store` diabaikan git.** Finder membuatnya di setiap folder yang dibuka, jadi tidak boleh ikut ter-commit.
 - **Clippy bersih di macOS.** Fungsi khusus Windows yang tidak terpakai di macOS diberi
   `cfg_attr(not(windows), allow(dead_code))`.
 
