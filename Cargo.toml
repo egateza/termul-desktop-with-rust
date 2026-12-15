@@ -68,6 +68,23 @@ ureq = { version = "3.6", default-features = false, features = ["native-tls-no-d
 uuid = { version = "1", features = ["serde"] }
 # Versi yang sama dengan yang dibawa Tauri, supaya tidak dikompilasi dua kali.
 windows = "0.62"
+# Dialog native di macOS (`termul_platform::dialog`). Versinya sama dengan yang dibawa Tauri.
+dispatch2 = { version = "0.3", default-features = false, features = ["std", "objc2"] }
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSAlert",
+    "NSAppearance",
+    "NSApplication",
+    "NSButton",
+    "NSControl",
+    "NSResponder",
+    "NSSecureTextField",
+    "NSTextField",
+    "NSView",
+    "NSWindow",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry", "NSString"] }
 zeroize = "1"
 
 # Tanpa optimasi, membuka vault di build debug butuh beberapa detik.

@@ -38,6 +38,12 @@ windows = { workspace = true, features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+dispatch2.workspace = true
+objc2.workspace = true
+objc2-app-kit.workspace = true
+objc2-foundation.workspace = true
+
 # Tidak memakai lint workspace: hanya crate ini yang boleh berisi unsafe.
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

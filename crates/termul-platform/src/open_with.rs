@@ -74,6 +74,7 @@ pub fn open(file: &Path, id: &str) -> io::Result<()> {
 }
 
 /// Program yang boleh ada di daftar.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn is_allowed(id: &str) -> bool {
     let path = Path::new(id);
     let is_open_with = path

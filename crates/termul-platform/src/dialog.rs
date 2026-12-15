@@ -167,7 +167,22 @@ pub fn confirm_risky(owner: isize, prompt: Prompt<'_>) -> Result<bool, DialogErr
     windows_impl::confirm_risky(owner, prompt)
 }
 
-#[cfg(not(windows))]
+/// Meminta secret. Hasilnya UTF-8, atau `None` kalau dibatalkan. `owner` tidak dipakai: dialognya app-modal.
+#[cfg(target_os = "macos")]
+pub fn ask_secret(
+    _owner: isize,
+    prompt: Prompt<'_>,
+) -> Result<Option<Zeroizing<Vec<u8>>>, DialogError> {
+    macos_impl::ask_secret(prompt)
+}
+
+/// Pertanyaan ya/tidak dengan jawaban default "tidak". Return dan Escape berarti "tidak".
+#[cfg(target_os = "macos")]
+pub fn confirm_risky(_owner: isize, prompt: Prompt<'_>) -> Result<bool, DialogError> {
+    macos_impl::confirm_risky(prompt)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn ask_secret(
     _owner: isize,
     _prompt: Prompt<'_>,
@@ -175,9 +190,124 @@ pub fn ask_secret(
     Err(DialogError::Unsupported)
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn confirm_risky(_owner: isize, _prompt: Prompt<'_>) -> Result<bool, DialogError> {
     Err(DialogError::Unsupported)
+}
+
+/// `NSAlert` di main thread. Pemanggil berada di thread lain, jadi dialog dijalankan lewat antrean main thread dan
+/// thread pemanggil menunggu sampai dialog ditutup, sama seperti di Windows.
+#[cfg(target_os = "macos")]
+mod macos_impl {
+    use dispatch2::run_on_main;
+    use objc2::rc::Retained;
+    use objc2::{MainThreadMarker, MainThreadOnly};
+    use objc2_app_kit::{
+        NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSAppearance, NSAppearanceCustomization,
+        NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSSecureTextField,
+    };
+    use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+    use zeroize::Zeroizing;
+
+    use super::{DialogError, Palette, Prompt, to_utf8};
+
+    /// Lebar kolom secret dalam pt, sama dengan lebar teks bawaan `NSAlert`.
+    const FIELD_WIDTH: f64 = 260.0;
+    const FIELD_HEIGHT: f64 = 24.0;
+    const RETURN: &str = "\r";
+    const ESCAPE: &str = "\u{1b}";
+
+    pub fn ask_secret(prompt: Prompt<'_>) -> Result<Option<Zeroizing<Vec<u8>>>, DialogError> {
+        Ok(run_on_main(|mtm| {
+            let alert = alert(mtm, &prompt, NSAlertStyle::Informational);
+            // Tombol pertama menerima Return; tombol batal diberi Escape karena label terjemahan tidak dikenali AppKit.
+            alert.addButtonWithTitle(&NSString::from_str(prompt.accept));
+            let cancel = alert.addButtonWithTitle(&NSString::from_str(prompt.reject));
+            cancel.setKeyEquivalent(&NSString::from_str(ESCAPE));
+
+            let frame = NSRect::new(
+                NSPoint::new(0.0, 0.0),
+                NSSize::new(FIELD_WIDTH, FIELD_HEIGHT),
+            );
+            let field = NSSecureTextField::initWithFrame(NSSecureTextField::alloc(mtm), frame);
+            alert.setAccessoryView(Some(&field));
+            alert.layout();
+            alert.window().setInitialFirstResponder(Some(&field));
+
+            let accepted = alert.runModal() == NSAlertFirstButtonReturn;
+            let secret = accepted.then(|| utf8(&field.stringValue()));
+            // Isi kolom dikosongkan supaya tidak tertinggal di kontrol yang mungkin masih hidup sebentar.
+            field.setStringValue(&NSString::new());
+            secret
+        }))
+    }
+
+    pub fn confirm_risky(prompt: Prompt<'_>) -> Result<bool, DialogError> {
+        Ok(run_on_main(|mtm| {
+            let alert = alert(mtm, &prompt, NSAlertStyle::Warning);
+            // "Tidak" ditambahkan lebih dulu supaya menjadi tombol default. Escape juga menekan "Tidak", jadi tidak
+            // ada tombol keyboard yang menjawab "Ya" tanpa sengaja.
+            let no = alert.addButtonWithTitle(&NSString::from_str(prompt.reject));
+            let yes = alert.addButtonWithTitle(&NSString::from_str(prompt.accept));
+            no.setKeyEquivalent(&NSString::from_str(RETURN));
+            yes.setKeyEquivalent(&NSString::new());
+            alert.layout();
+            alert.window().setInitialFirstResponder(Some(&no));
+            // Tombol kedua adalah "Ya".
+            alert.runModal() == NSAlertFirstButtonReturn + 1
+        }))
+    }
+
+    fn alert(mtm: MainThreadMarker, prompt: &Prompt<'_>, style: NSAlertStyle) -> Retained<NSAlert> {
+        let alert = NSAlert::new(mtm);
+        alert.setAlertStyle(style);
+        alert.setMessageText(&NSString::from_str(prompt.title));
+        alert.setInformativeText(&NSString::from_str(prompt.message));
+        let palette = prompt
+            .palette
+            .readable()
+            .unwrap_or_else(|fallback| fallback);
+        set_appearance(&alert, &palette);
+        alert
+    }
+
+    /// Terang atau gelap mengikuti tema aplikasi. Warna lain tetap milik macOS supaya dialognya terasa native.
+    fn set_appearance(alert: &NSAlert, palette: &Palette) {
+        // SAFETY: konstanta nama appearance dari AppKit, yang selalu ada sejak macOS 10.14.
+        let name = unsafe {
+            if palette.dark {
+                NSAppearanceNameDarkAqua
+            } else {
+                NSAppearanceNameAqua
+            }
+        };
+        if let Some(appearance) = NSAppearance::appearanceNamed(name) {
+            alert.window().setAppearance(Some(&appearance));
+        }
+    }
+
+    /// Salinan UTF-8 di buffer yang di-zero saat di-drop. Isi `NSString` sendiri tidak bisa ditimpa dari sini.
+    pub fn utf8(text: &NSString) -> Zeroizing<Vec<u8>> {
+        let units = Zeroizing::new(
+            (0..text.length())
+                .map(|index| text.characterAtIndex(index))
+                .collect::<Vec<u16>>(),
+        );
+        to_utf8(&units)
+    }
+}
+
+/// Teks UTF-16 dari kontrol native menjadi UTF-8 di buffer yang di-zero saat di-drop.
+#[cfg(any(windows, target_os = "macos"))]
+fn to_utf8(text: &[u16]) -> Zeroizing<Vec<u8>> {
+    // Satu satuan UTF-16 paling banyak 3 byte UTF-8. Kapasitas pas mencegah realokasi yang meninggalkan salinan.
+    let mut bytes = Zeroizing::new(Vec::with_capacity(text.len() * 3));
+    for unit in char::decode_utf16(text.iter().copied()) {
+        let mut buffer = Zeroizing::new([0; 4]);
+        let character = unit.unwrap_or(char::REPLACEMENT_CHARACTER);
+        bytes.extend_from_slice(character.encode_utf8(&mut *buffer).as_bytes());
+    }
+    bytes
 }
 
 /// Posisi isi dialog dalam px window, dihitung setelah tinggi teks pesannya diketahui.
@@ -306,6 +436,7 @@ mod windows_impl {
 
     use super::{
         Area, DialogError, Layout, MAX_LENGTH, Palette, Prompt, Rgb, label_width, layout, scale,
+        to_utf8,
     };
 
     pub const EDIT_ID: i32 = 100;
@@ -789,17 +920,6 @@ mod windows_impl {
         }
     }
 
-    pub fn to_utf8(text: &[u16]) -> Zeroizing<Vec<u8>> {
-        // Satu satuan UTF-16 paling banyak 3 byte UTF-8. Kapasitas pas mencegah realokasi yang meninggalkan salinan.
-        let mut bytes = Zeroizing::new(Vec::with_capacity(text.len() * 3));
-        for unit in char::decode_utf16(text.iter().copied()) {
-            let mut buffer = Zeroizing::new([0; 4]);
-            let character = unit.unwrap_or(char::REPLACEMENT_CHARACTER);
-            bytes.extend_from_slice(character.encode_utf8(&mut *buffer).as_bytes());
-        }
-        bytes
-    }
-
     /// `DLGTEMPLATE` di memori. Ukuran dan posisi kontrol diatur ulang dalam px di [`init`], setelah tinggi teks
     /// pesannya diketahui.
     fn template(title: &str, message: &str, kind: Kind, buttons: [(i32, &str); 2]) -> Vec<u32> {
@@ -962,6 +1082,30 @@ mod palette_tests {
     }
 }
 
+#[cfg(target_os = "macos")]
+#[cfg(test)]
+mod macos_tests {
+    use objc2_foundation::NSString;
+
+    use super::macos_impl::utf8;
+    use super::to_utf8;
+
+    #[test]
+    fn isi_kolom_kembali_sebagai_utf8() {
+        let text = NSString::from_str("pässwörd palsu 日本 😀");
+        assert_eq!(*utf8(&text), *"pässwörd palsu 日本 😀".as_bytes());
+        assert!(utf8(&NSString::new()).is_empty());
+    }
+
+    #[test]
+    fn konversi_utf8_tidak_merealokasi_buffer() {
+        let text: Vec<u16> = "日".repeat(200).encode_utf16().collect();
+        let bytes = to_utf8(&text);
+        assert_eq!(bytes.len(), 600);
+        assert_eq!(bytes.capacity(), 600);
+    }
+}
+
 #[cfg(windows)]
 #[cfg(test)]
 mod tests {
@@ -975,7 +1119,7 @@ mod tests {
     };
     use windows::core::{HSTRING, PCWSTR};
 
-    use super::windows_impl::{EDIT_ID, to_utf8};
+    use super::windows_impl::EDIT_ID;
     use super::*;
 
     /// Membuka dialog sungguhan, mengisi kolomnya, lalu menekan tombol `button`.

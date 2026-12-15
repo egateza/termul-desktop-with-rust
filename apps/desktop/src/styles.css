@@ -77,6 +77,12 @@
   font-size: 14px;
 }
 
+/* Posisi traffic light macOS hanya diatur sekali dari tauri.macos.conf.json (trafficLightPosition), dengan titik tengah
+   18px dari atas. Tinggi title bar dikunci supaya tombolnya tetap sejajar di semua kerapatan. */
+:root[data-platform="mac"] {
+  --titlebar-height: 36px;
+}
+
 /* Bayangan */
 
 :root[data-shadow="soft"] {
@@ -223,6 +229,11 @@ button:not(.button):active:not(:disabled) {
   flex: none;
   background: var(--chrome);
   app-region: drag;
+}
+
+/* Ruang untuk traffic light macOS, yang digambar AppKit di atas webview. */
+:root[data-platform="mac"] .titlebar {
+  padding-left: 76px;
 }
 
 .titlebar button {

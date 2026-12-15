@@ -57,7 +57,7 @@ export type FileDrag =
   | { kind: "dropped"; x: number; y: number; token: number }
   | { kind: "left" };
 /** `close` sama dengan tombol tutup dan ditanyakan dulu; `quit` dipakai setelah user setuju. */
-export type WindowAction = "minimize" | "toggleMaximize" | "close" | "quit";
+export type WindowAction = "minimize" | "toggleMaximize" | "close" | "quit" | "startDrag";
 export type Backdrop = "none" | "blur" | "acrylic" | "mica";
 
 /** Menampilkan window. Hasilnya milidetik sejak proses mulai. */
