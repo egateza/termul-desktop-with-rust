@@ -74,6 +74,7 @@
     "allow-sftp-download",
     "allow-sftp-upload",
     "allow-sftp-copy",
+    "allow-host-quick-connect",
     "allow-sftp-delete",
     "allow-sftp-change",
     "allow-sftp-cancel",

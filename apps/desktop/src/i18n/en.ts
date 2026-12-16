@@ -178,6 +178,9 @@ export const en: Messages = {
     settings: "Settings",
     log: "Log",
     snippets: "Snippets",
+    addMenu: "Add",
+    newHost: "New profile",
+    quickConnect: "Quick connect",
   },
 
   settings: {
@@ -359,6 +362,12 @@ export const en: Messages = {
     no: "No",
     directory: "Start directory",
     notes: "Notes (no passwords here)",
+  },
+
+  quick: {
+    title: "Quick connect",
+    connect: "Connect",
+    note: "This profile is not saved and is gone once its tab closes. The password is asked when connecting and never goes into the vault. Host keys are still remembered.",
   },
 
   secrets: {

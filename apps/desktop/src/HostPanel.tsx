@@ -4,6 +4,7 @@ import { useMessages } from "./i18n";
 import { HostIcon } from "./HostIcon";
 import { Icon } from "./icons";
 import { ImportButton, type ImportSource } from "./ImportButton";
+import { Menu } from "./Menu";
 import { useShortcut, withKey } from "./ShortcutsContext";
 import { type Host, type HostGroup, javaFound, type ShellChoice } from "./ipc";
 
@@ -24,6 +25,8 @@ interface Props {
   shells: readonly ShellChoice[];
   onOpenShell: (shell: ShellChoice) => void;
   onEdit: (host: Host | null) => void;
+  /** Menyambung tanpa menyimpan profil. */
+  onQuickConnect: () => void;
   onManage: () => void;
   onImport: (source: ImportSource) => void;
   onError: (reason: unknown) => void;
@@ -50,6 +53,7 @@ export function HostPanel(props: Props) {
   const [query, setQuery] = useState("");
   /** Klik sekali memilih host atau shell; klik dua kali atau Enter membuka terminal. */
   const [selected, setSelected] = useState<string | null>(null);
+  const [addMenu, setAddMenu] = useState<{ x: number; y: number } | null>(null);
   const found = searchGroups(groups, query);
   const needle = query.trim().toLowerCase();
   const shells = props.shells.filter(
@@ -106,11 +110,33 @@ export function HostPanel(props: Props) {
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
-        <button type="button" className="button primary" onClick={() => onEdit(null)}>
+        <button
+          type="button"
+          className="button primary"
+          aria-haspopup="menu"
+          aria-expanded={addMenu !== null}
+          onClick={(event) => {
+            const { left, bottom } = event.currentTarget.getBoundingClientRect();
+            setAddMenu({ x: left, y: bottom + 4 });
+          }}
+        >
           <Icon name="host-add" />
           {t.common.add}
         </button>
       </form>
+      {addMenu && (
+        <Menu
+          label={t.panel.addMenu}
+          at={addMenu}
+          groups={[
+            [
+              { icon: "host-add", label: t.panel.newHost, run: () => onEdit(null) },
+              { icon: "connect", label: t.panel.quickConnect, run: props.onQuickConnect },
+            ],
+          ]}
+          onClose={() => setAddMenu(null)}
+        />
+      )}
 
       <div className="host-list" onContextMenu={menu({ kind: "empty" })}>
         {shells.length > 0 && (

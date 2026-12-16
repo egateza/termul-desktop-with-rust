@@ -217,6 +217,9 @@ export const id = {
     settings: "Pengaturan",
     log: "Log",
     snippets: "Snippet",
+    addMenu: "Tambah",
+    newHost: "Profil baru",
+    quickConnect: "Quick connect",
   },
 
   settings: {
@@ -386,6 +389,12 @@ export const id = {
     no: "Tidak",
     directory: "Folder awal",
     notes: "Catatan (jangan isi password)",
+  },
+
+  quick: {
+    title: "Quick connect",
+    connect: "Sambungkan",
+    note: "Profil ini tidak disimpan dan hilang saat tabnya ditutup. Password ditanyakan saat menyambung dan tidak masuk vault. Host key tetap diingat.",
   },
 
   secrets: {

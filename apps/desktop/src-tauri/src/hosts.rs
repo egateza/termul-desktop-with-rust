@@ -127,7 +127,7 @@ pub struct GroupView {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct HostView {
+pub struct HostView {
     #[serde(flatten)]
     profile: HostProfile,
     guarded: bool,
@@ -265,6 +265,32 @@ pub async fn host_save(
     Ok(Some(SaveResult {
         list: HostList::from(&profiles),
         secrets_problem,
+    }))
+}
+
+/// "Quick connect": profil sementara yang hanya ada selama tab-nya terbuka. Tidak masuk daftar host, file profil, atau
+/// vault; password-nya ditanyakan lewat dialog native saat menyambung. FTP tanpa enkripsi dikonfirmasi setiap kali.
+/// `None` kalau dibatalkan.
+#[tauri::command]
+pub async fn host_quick_connect(
+    window: WebviewWindow,
+    hosts: State<'_, Hosts>,
+    prompter: State<'_, NativePrompter>,
+    mut host: serde_json::Map<String, serde_json::Value>,
+) -> Result<Option<HostView>, String> {
+    host.insert("id".to_owned(), Uuid::new_v4().to_string().into());
+    let host: HostProfile = serde_json::from_value(host.into())
+        .map_err(|error| format!("Isian tidak valid: {error}"))?;
+    if host.protocol == Protocol::Ftp && !prompter.for_window(&window).plain_ftp(&host.host).await {
+        return Ok(None);
+    }
+    let profiles = Arc::clone(&hosts.profiles);
+    let added = spawn_blocking(move || profiles.add_temporary(host));
+    let added = added.await.map_err(|_| "Host gagal diproses")?;
+    let profile = added.map_err(message)?;
+    Ok(Some(HostView {
+        guarded: profile.needs_guard(),
+        profile,
     }))
 }
 

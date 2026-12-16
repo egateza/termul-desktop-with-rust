@@ -61,6 +61,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "sftp_download",
         "sftp_upload",
         "sftp_copy",
+        "host_quick_connect",
         "sftp_delete",
         "sftp_change",
         "sftp_cancel",

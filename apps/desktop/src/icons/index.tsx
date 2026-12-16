@@ -16,6 +16,7 @@ export const ICON_NAMES = [
   "chevron-down",
   "clear",
   "close",
+  "connect",
   "copy",
   "delete",
   "disable",

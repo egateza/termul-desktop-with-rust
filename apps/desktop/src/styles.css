@@ -2789,6 +2789,15 @@ main[data-files-only] {
   width: min(440px, calc(100vw - 48px));
 }
 
+/* Quick connect: lihat QuickConnectDialog.tsx. */
+.modal.quick-connect {
+  width: min(480px, calc(100vw - 48px));
+}
+
+.quick-connect p {
+  margin: 12px 0 0;
+}
+
 /* Ubah izin: lihat ModeDialog.tsx. */
 .modal.mode-dialog {
   width: min(520px, calc(100vw - 48px));

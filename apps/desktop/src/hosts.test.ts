@@ -15,7 +15,10 @@ import {
   searchGroups,
   select,
   shifted,
+  address,
+  EMPTY_HOST,
   isFtp,
+  jumpHostsFrom,
   portFor,
   sshCommand,
   toggleFold,
@@ -117,6 +120,19 @@ describe("daftar host", () => {
     expect(withDisabled(["a"], ["a", "shell:cmd"], true)).toEqual(["a", "shell:cmd"]);
     expect(withDisabled(["a", "shell:cmd"], ["a"], false)).toEqual(["shell:cmd"]);
     expect(withDisabled([], ["b"], false)).toEqual([]);
+  });
+});
+
+describe("quick connect", () => {
+  it("jump host hanya host SSH, tanpa host itu sendiri", () => {
+    const hosts = [host("a"), host("b"), host("ftp", { protocol: "FTPS" })];
+    expect(jumpHostsFrom(hosts, "a").map(({ id }) => id)).toEqual(["b"]);
+    expect(jumpHostsFrom(hosts).map(({ id }) => id)).toEqual(["a", "b"]);
+  });
+
+  it("nama profil sementara diambil dari alamatnya", () => {
+    expect(address({ ...EMPTY_HOST, username: "deploy", host: "contoh.test" })).toBe("deploy@contoh.test");
+    expect(address({ ...EMPTY_HOST, username: "u", host: "h", port: 2222 })).toBe("u@h:2222");
   });
 });
 

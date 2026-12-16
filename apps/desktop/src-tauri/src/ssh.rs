@@ -451,7 +451,7 @@ pub fn ssh_open(
     };
     tauri::async_runtime::spawn(async move {
         let loaded = spawn_blocking(move || {
-            let profiles = profiles.load()?;
+            let profiles = profiles.load_with_temporary()?;
             let profile = profiles.get(host)?;
             if profile.protocol.is_ftp() {
                 return Ok(Opening::Ftp(FtpHost::of(profile)));
@@ -502,6 +502,10 @@ pub fn ssh_open(
 
 /// Untuk daftar "Terakhir dipakai". Tidak ditunggu, dan kegagalannya tidak mengganggu sesi.
 fn mark_used(profiles: &Arc<ProfileStore>, id: Uuid) {
+    // Profil sementara tidak meninggalkan jejak di daftar host.
+    if profiles.is_temporary(id) {
+        return;
+    }
     let profiles = Arc::clone(profiles);
     spawn_blocking(move || {
         let marked = profiles.update(|profiles| {
@@ -625,6 +629,7 @@ pub fn ssh_close(sessions: State<'_, Sessions>, edits: State<'_, Edits>, id: u32
         return;
     };
     if !tabs.values().any(|other| other.host == Some(host)) {
+        sessions.profiles.remove_temporary(host);
         let edits = edits.inner().clone();
         tauri::async_runtime::spawn(async move { edits.host_closed(host).await });
     }
@@ -706,7 +711,8 @@ impl Session<'_> {
     /// tanpa shell: di server dengan `MaxSessions 1`, perintahnya bisa merebut satu-satunya channel dari panel file.
     fn detect_os(&self, connection: &Arc<Connection>) -> Option<Detection> {
         let id = self.target.profile;
-        if self.files_only || !lock(&self.detected).insert(id) {
+        // OS profil sementara tidak bisa disimpan.
+        if self.files_only || self.profiles.is_temporary(id) || !lock(&self.detected).insert(id) {
             return None;
         }
         let (connection, profiles) = (Arc::clone(connection), Arc::clone(&self.profiles));

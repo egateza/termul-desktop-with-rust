@@ -214,7 +214,8 @@ fn tab_host(sessions: &Sessions, profiles: &ProfileStore, tab: u32) -> Result<Ta
             guarded: false,
         });
     };
-    let profiles = profiles.load().map_err(|error| error.to_string())?;
+    let profiles = profiles.load_with_temporary();
+    let profiles = profiles.map_err(|error| error.to_string())?;
     let profile = profiles.find(id).ok_or("Host tab ini sudah tidak ada")?;
     Ok(TabHost {
         key: id.to_string(),

@@ -659,6 +659,10 @@ pub async fn secret_store(
     host: Uuid,
     kind: SecretKind,
 ) -> Result<(), String> {
+    // Profil sementara hilang saat tab-nya ditutup, jadi secret-nya tidak boleh tertinggal di vault.
+    if profiles.is_temporary(host) {
+        return Err("Host quick connect tidak menyimpan secret".to_owned());
+    }
     let label = label(&profiles, host, kind).await?;
     let dialogs = prompter.for_window(&window);
     let stored = vault.store(host, kind.secret_type(), &label, &dialogs);
@@ -710,7 +714,7 @@ pub async fn label(
 ) -> Result<String, String> {
     let profiles = Arc::clone(profiles);
     let loaded = spawn_blocking(move || {
-        let profiles = profiles.load()?;
+        let profiles = profiles.load_with_temporary()?;
         let host = profiles.get(host)?;
         let address = format!("{}@{}", host.username, host.host);
         Ok(format!("{} {} ({address})", kind.label(), host.name))

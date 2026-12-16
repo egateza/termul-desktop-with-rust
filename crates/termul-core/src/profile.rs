@@ -1,11 +1,11 @@
 //! Profil host (`profiles.json`), dengan field dan arti yang sama seperti versi Java. Tidak boleh berisi secret.
 
 use std::cmp::Ordering;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::PathBuf;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
@@ -774,6 +774,8 @@ fn append_new<T: PartialEq>(list: &mut Vec<T>, items: Vec<T>) {
 pub struct ProfileStore {
     path: PathBuf,
     writing: Mutex<()>,
+    /// Profil "Quick connect": hanya di memori selama tab-nya terbuka, dan tidak pernah ditulis ke file.
+    temporary: Mutex<HashMap<Uuid, HostProfile>>,
 }
 
 impl ProfileStore {
@@ -781,7 +783,50 @@ impl ProfileStore {
         Self {
             path,
             writing: Mutex::new(()),
+            temporary: Mutex::new(HashMap::new()),
         }
+    }
+
+    fn temporary(&self) -> MutexGuard<'_, HashMap<Uuid, HostProfile>> {
+        self.temporary
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Menambah profil sementara, diperiksa sama seperti profil yang disimpan. Jump host-nya harus profil tersimpan.
+    /// Hasilnya profil yang sudah dirapikan.
+    pub fn add_temporary(&self, profile: HostProfile) -> Result<HostProfile, ProfileError> {
+        let id = profile.id;
+        let mut checked = self.load()?;
+        if checked.find(id).is_some() || self.is_temporary(id) {
+            return Err(ProfileError::IdTaken);
+        }
+        checked.save(profile)?;
+        let profile = checked.get(id)?.clone();
+        self.temporary().insert(id, profile.clone());
+        Ok(profile)
+    }
+
+    /// Dipanggil saat tab terakhir yang memakainya ditutup.
+    pub fn remove_temporary(&self, id: Uuid) {
+        self.temporary().remove(&id);
+    }
+
+    pub fn is_temporary(&self, id: Uuid) -> bool {
+        self.temporary().contains_key(&id)
+    }
+
+    /// Profil tersimpan ditambah profil sementara, untuk menyambung dan untuk nama host sebuah tab. Untuk mengubah
+    /// profil tetap lewat [`ProfileStore::update`], yang tidak pernah melihat profil sementara.
+    pub fn load_with_temporary(&self) -> Result<Profiles, ProfileError> {
+        let mut profiles = self.load()?;
+        let temporary = self.temporary();
+        let added = temporary
+            .values()
+            .filter(|profile| profiles.find(profile.id).is_none());
+        let added: Vec<_> = added.cloned().collect();
+        profiles.profiles.extend(added);
+        Ok(profiles)
     }
 
     /// File yang belum ada berarti daftar kosong. File yang rusak adalah error dan tidak pernah ditimpa.
@@ -1225,6 +1270,68 @@ mod tests {
             assert!(store.update(|all| all.save(profile(2, "b", ""))).is_err());
             assert_eq!(fs::read_to_string(&path).unwrap(), content);
         }
+    }
+
+    #[test]
+    fn profil_sementara_tidak_pernah_tertulis_ke_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("profiles.json");
+        let store = ProfileStore::new(path.clone());
+        store
+            .update(|all| all.save(profile(1, "jump", "")))
+            .unwrap();
+
+        let mut quick = profile(2, " sementara ", "");
+        quick.jump_host_id = Some(id(1));
+        let added = store.add_temporary(quick).unwrap();
+        assert_eq!(added.name, "sementara", "dirapikan seperti profil biasa");
+        assert!(store.is_temporary(id(2)));
+        assert!(store.load().unwrap().find(id(2)).is_none());
+        let route = store.load_with_temporary().unwrap();
+        let route: Vec<_> = route.route(id(2)).unwrap().iter().map(|p| p.id).collect();
+        assert_eq!(route, [id(2), id(1)]);
+
+        // Menyimpan profil lain, menandai terakhir dipakai, atau menyimpan OS tidak membawa profil sementara.
+        store
+            .update(|all| {
+                all.mark_used(id(1));
+                all.save(profile(3, "lain", ""))
+            })
+            .unwrap();
+        assert!(
+            !fs::read_to_string(&path)
+                .unwrap()
+                .contains(&id(2).to_string())
+        );
+
+        store.remove_temporary(id(2));
+        assert!(store.load_with_temporary().unwrap().find(id(2)).is_none());
+    }
+
+    #[test]
+    fn profil_sementara_diperiksa_seperti_profil_biasa() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ProfileStore::new(dir.path().join("profiles.json"));
+        store.update(|all| all.save(profile(1, "a", ""))).unwrap();
+
+        let mut missing_jump = profile(2, "b", "");
+        missing_jump.jump_host_id = Some(id(9));
+        assert!(matches!(
+            store.add_temporary(missing_jump),
+            Err(ProfileError::JumpNotFound)
+        ));
+        let mut spaced = profile(3, "c", "");
+        spaced.host = "a b".into();
+        assert!(matches!(
+            store.add_temporary(spaced),
+            Err(ProfileError::InvalidText(_))
+        ));
+        // Id profil tersimpan tidak bisa dipakai, jadi profil sementara tidak pernah menutupi profil tersimpan.
+        assert!(matches!(
+            store.add_temporary(profile(1, "x", "")),
+            Err(ProfileError::IdTaken)
+        ));
+        assert!(!store.is_temporary(id(2)) && !store.is_temporary(id(3)));
     }
 
     #[test]

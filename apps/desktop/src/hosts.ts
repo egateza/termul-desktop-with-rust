@@ -1,9 +1,26 @@
 import type { IconName } from "./icons";
-import type { Host, HostChange, HostGroup, HostList, OsInfo } from "./ipc";
+import type { Host, HostChange, HostGroup, HostInput, HostList, OsInfo } from "./ipc";
 import { matchesWords } from "./search";
 
 /** Yang dipilih di kolom kiri pengelola host. `local` berisi terminal lokal, bukan host. */
 export type View = { kind: "all" | "favorites" | "recent" | "local" } | { kind: "group"; name: string };
+
+/** Isian awal host baru dan Quick connect. */
+export const EMPTY_HOST: HostInput = {
+  name: "",
+  group: "",
+  host: "",
+  port: 22,
+  username: "",
+  protocol: "SSH",
+  authMethod: "AGENT",
+  privateKeyPath: null,
+  jumpHostId: null,
+  environment: "NONE",
+  initialDirectory: null,
+  notes: null,
+  sensitive: null,
+};
 
 /** Kunci terminal lokal di pengaturan `disabledHosts`; host memakai id-nya sendiri. */
 export const shellKey = (key: string) => `shell:${key}`;
@@ -64,7 +81,7 @@ export function osLabel(os: OsInfo): string {
   return os.prettyName ?? [os.id, os.versionId].filter(Boolean).join(" ");
 }
 
-export function address({ username, host, port }: Host): string {
+export function address({ username, host, port }: Pick<HostInput, "username" | "host" | "port">): string {
   return `${username}@${host}${port === 22 ? "" : `:${port}`}`;
 }
 
@@ -234,4 +251,9 @@ export function toggleFold(collapsed: readonly string[], key: string): string[] 
     next.add(key);
   }
   return [...next].sort();
+}
+
+/** Host SSH yang bisa dipakai sebagai jump host, selain `except` sendiri. */
+export function jumpHostsFrom(hosts: readonly Host[], except?: string): Host[] {
+  return hosts.filter((other) => other.id !== except && !isFtp(other));
 }

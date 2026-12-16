@@ -54,6 +54,7 @@ import { useTerminalImage } from "./terminalImage";
 import { ShortcutsContext, withKey } from "./ShortcutsContext";
 import { actionFor, CLOSE_WINDOW, comboOf, isGlobal, resolveShortcuts, tabNumberOf, zoomed } from "./shortcuts";
 import { cycledTab, numberedTab, toggledTab } from "./tabs";
+import { QuickConnectDialog } from "./QuickConnectDialog";
 import { SnippetManager } from "./SnippetManager";
 import { StatusBar } from "./StatusBar";
 import { SessionToast, Toast } from "./Toast";
@@ -98,6 +99,7 @@ export function App() {
   const [edits, setEdits] = useState<EditRow[]>([]);
   const [editsOpen, setEditsOpen] = useState(false);
   const [snippetsOpen, setSnippetsOpen] = useState(false);
+  const [quickOpen, setQuickOpen] = useState(false);
   /** Tab yang panel file-nya dibuka user. Per tab, supaya tab baru selalu mulai dari terminal saja. */
   const [filesTabs, setFilesTabs] = useState<number[]>([]);
   const [connected, setConnected] = useState<ReadonlySet<TerminalSession>>(new Set());
@@ -597,6 +599,7 @@ export function App() {
                 shells={shells}
                 onOpenShell={openShell}
                 onEdit={(host) => openManager({ host, group: "" })}
+                onQuickConnect={() => setQuickOpen(true)}
                 onManage={() => openManager(null)}
                 onImport={(source) => {
                   importFrom(source).then((text) => text && notify(text), report);
@@ -905,6 +908,13 @@ export function App() {
             />
           )}
           {editsOpen && <EditsDialog edits={edits} onError={report} onClose={() => setEditsOpen(false)} />}
+          {quickOpen && (
+            <QuickConnectDialog
+              hosts={hostsIn(list, { kind: "all" })}
+              onConnect={(host) => connect(host)}
+              onClose={() => setQuickOpen(false)}
+            />
+          )}
           {snippetsOpen && (
             <SnippetManager
               groups={list.groups}

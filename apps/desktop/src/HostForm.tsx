@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
+import { ConnectionFields } from "./ConnectionFields";
 import { HostSecrets } from "./HostSecrets";
-import { isFtp, PROTOCOLS, portFor } from "./hosts";
+import { EMPTY_HOST, isFtp, jumpHostsFrom } from "./hosts";
 import { useMessages } from "./i18n";
 import type { Host, HostGroup, HostInput } from "./ipc";
 
@@ -18,28 +19,12 @@ interface Props {
   onCancel: () => void;
 }
 
-const EMPTY: HostInput = {
-  name: "",
-  group: "",
-  host: "",
-  port: 22,
-  username: "",
-  protocol: "SSH",
-  authMethod: "AGENT",
-  privateKeyPath: null,
-  jumpHostId: null,
-  environment: "NONE",
-  initialDirectory: null,
-  notes: null,
-  sensitive: null,
-};
-
-type TextField = "name" | "group" | "host" | "username" | "privateKeyPath" | "initialDirectory";
+type TextField = "name" | "group" | "initialDirectory";
 
 /** Mengisi panel kanan pengelola host. Tidak ada kolom password: Rust memintanya lewat dialog native, dari tombol di HostSecrets. */
 export function HostForm({ host, group, groups, onSave, saving, onTouch, onCancel }: Props) {
   const t = useMessages();
-  const [value, setValue] = useState<HostInput>(host ?? { ...EMPTY, group });
+  const [value, setValue] = useState<HostInput>(host ?? { ...EMPTY_HOST, group });
   const [port, setPort] = useState(String(value.port));
   const [error, setError] = useState<string | null>(null);
   const [draft] = useState(() => crypto.randomUUID());
@@ -89,91 +74,16 @@ export function HostForm({ host, group, groups, onSave, saving, onTouch, onCance
             <datalist id="host-groups">
               {groups.map(({ name }) => name && <option key={name} value={name} />)}
             </datalist>
-            <div className="wide host-port">
-              {text("host", t.form.host, true)}
-              <label>
-                {t.form.port}
-                <input
-                  className="field"
-                  name="port"
-                  type="number"
-                  min={1}
-                  max={65535}
-                  required
-                  value={port}
-                  onChange={(event) => {
-                    onTouch();
-                    setPort(event.target.value);
-                  }}
-                />
-              </label>
-            </div>
-            {text("username", t.form.username, true)}
-            <label className="wide">
-              {t.form.protocol}
-              <select
-                className="field"
-                name="protocol"
-                value={value.protocol}
-                onChange={(event) => {
-                  const protocol = event.target.value as Host["protocol"];
-                  setPort(String(portFor(Number(port), value.protocol, protocol)));
-                  set({ protocol });
-                }}
-              >
-                {PROTOCOLS.map((protocol) => (
-                  <option key={protocol} value={protocol}>
-                    {t.form.protocols[protocol]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {value.protocol === "FTP" && (
-              <p className="wide form-warning" role="note">
-                {t.form.plainFtp}
-              </p>
-            )}
-            {!ftp && (
-              <>
-                <label className="wide">
-                  {t.form.jump}
-                  <select
-                    className="field"
-                    name="jumpHostId"
-                    value={value.jumpHostId ?? ""}
-                    onChange={(event) => set({ jumpHostId: event.target.value || null })}
-                  >
-                    <option value="">{t.form.noJump}</option>
-                    {groups
-                      .flatMap(({ hosts }) => hosts)
-                      .filter((other) => other.id !== host?.id && !isFtp(other))
-                      .map(({ id, name }) => (
-                        <option key={id} value={id}>
-                          {name}
-                        </option>
-                      ))}
-                  </select>
-                </label>
-                <label className="wide">
-                  {t.form.auth}
-                  <select
-                    className="field"
-                    name="authMethod"
-                    value={value.authMethod}
-                    onChange={(event) => set({ authMethod: event.target.value as Host["authMethod"] })}
-                  >
-                    {(["AGENT", "KEY", "PASSWORD"] as const).map((method) => (
-                      <option key={method} value={method}>
-                        {t.form.authMethods[method]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </>
-            )}
-            {!ftp &&
-              value.authMethod === "KEY" &&
-              text("privateKeyPath", t.form.keyPath, true, "~/.ssh/id_ed25519")}
+            <ConnectionFields
+              value={value}
+              port={port}
+              onChange={set}
+              onPort={(next) => {
+                onTouch();
+                setPort(next);
+              }}
+              jumpHosts={jumpHostsFrom(groups.flatMap(({ hosts }) => hosts), host?.id)}
+            />
             <HostSecrets
               host={host}
               draft={draft}

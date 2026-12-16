@@ -2,6 +2,14 @@
 
 Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
+## 2026-12-16
+
+- **Quick connect dengan profil sementara** (permintaan user, ADR 0020). Tombol Tambah di panel host kini membuka menu
+  "Profil baru" atau "Quick connect". Quick connect menyambung tanpa menyimpan profil: profilnya hanya di memori, tidak
+  masuk daftar host atau vault, dan hilang saat tab terakhirnya ditutup. Password ditanyakan lewat dialog native setiap
+  kali; host key dan sertifikat FTPS tetap diingat. Isian koneksi form host dipindah ke komponen `ConnectionFields`
+  supaya dipakai bersama, isian awal host ke `EMPTY_HOST`, dan pilihan jump host ke `jumpHostsFrom` (`hosts.ts`).
+
 ## 2026-12-15
 
 Perbaikan dari build macOS pertama (laporan user). Dikerjakan sebelum Fase 4 atas permintaan user; centang Fase 4 di

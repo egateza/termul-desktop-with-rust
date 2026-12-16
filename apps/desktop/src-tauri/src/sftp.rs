@@ -758,7 +758,7 @@ pub async fn sftp_copy(
     };
     let profiles = Arc::clone(&profiles);
     let hosts = spawn_blocking(move || {
-        let profiles = profiles.load()?;
+        let profiles = profiles.load_with_temporary()?;
         let (from, to) = (profiles.get(from)?, profiles.get(to)?);
         Ok::<_, ProfileError>((from.name.clone(), to.name.clone(), to.needs_guard()))
     });

@@ -273,6 +273,14 @@ export function saveHost(host: HostInput | Host, draft: string): Promise<SaveRes
   return invoke("host_save", { host, draft });
 }
 
+/**
+ * Profil sementara untuk Quick connect: tidak masuk daftar host, file profil, atau vault, dan hilang saat tab
+ * terakhirnya ditutup. `null` kalau user membatalkan, misalnya di konfirmasi FTP tanpa enkripsi.
+ */
+export function quickConnect(host: HostInput): Promise<Host | null> {
+  return invoke("host_quick_connect", { host });
+}
+
 /** Semuanya, atau tidak satu pun. */
 export function deleteHosts(ids: string[]): Promise<HostList> {
   return invoke("host_delete", { ids });
