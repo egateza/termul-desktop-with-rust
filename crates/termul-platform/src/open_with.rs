@@ -77,10 +77,7 @@ pub fn open(file: &Path, id: &str) -> io::Result<()> {
 #[cfg_attr(not(windows), allow(dead_code))]
 fn is_allowed(id: &str) -> bool {
     let path = Path::new(id);
-    let is_open_with = path
-        .file_name()
-        .is_some_and(|name| name.eq_ignore_ascii_case("OpenWith.exe"));
-    !is_script_host(path) && !is_open_with
+    !is_script_host(path) && !crate::associated::is_open_with(path)
 }
 
 fn check(key: &str) -> io::Result<()> {

@@ -216,10 +216,23 @@ pub fn is_runnable(path: &Path) -> bool {
     RUNNABLE.contains(&extension.as_str()) || in_path_ext
 }
 
-pub fn is_script_host(program: &Path) -> bool {
+/// Nama file program dari path Windows (`\`) maupun Unix (`/`), di OS mana pun. `Path::file_name` hanya mengenal pemisah
+/// OS yang berjalan, jadi pemeriksaan program di bawah ini tidak boleh bergantung padanya.
+pub(crate) fn program_name(program: &Path) -> Option<&str> {
     program
-        .file_name()
-        .and_then(|name| name.to_str())
+        .to_str()?
+        .rsplit(['\\', '/'])
+        .next()
+        .filter(|name| !name.is_empty())
+}
+
+/// Program "OpenWith.exe" Windows, yang menanyakan program ke user.
+pub(crate) fn is_open_with(program: &Path) -> bool {
+    program_name(program).is_some_and(|name| name.eq_ignore_ascii_case("OpenWith.exe"))
+}
+
+pub fn is_script_host(program: &Path) -> bool {
+    program_name(program)
         .is_some_and(|name| SCRIPT_HOSTS.contains(&name.to_ascii_lowercase().as_str()))
 }
 
@@ -230,13 +243,7 @@ pub fn handler(path: &Path) -> Handler {
     }
     match extension(path).map(|extension| query(&extension)) {
         Some(Handler::Program(program)) if is_script_host(&program) => Handler::Unsafe,
-        Some(Handler::Program(program))
-            if program
-                .file_name()
-                .is_some_and(|name| name.eq_ignore_ascii_case("OpenWith.exe")) =>
-        {
-            Handler::Ask
-        }
+        Some(Handler::Program(program)) if is_open_with(&program) => Handler::Ask,
         Some(handler) => handler,
         None => Handler::Unsafe,
     }
@@ -341,6 +348,21 @@ mod tests {
         ] {
             assert_eq!(type_key(name).as_deref(), key, "{name}");
         }
+    }
+
+    #[test]
+    fn nama_program_sama_di_semua_os() {
+        assert_eq!(
+            program_name(Path::new(r"C:\Windows\System32\wscript.exe")),
+            Some("wscript.exe")
+        );
+        assert_eq!(program_name(Path::new("/usr/bin/node")), Some("node"));
+        assert_eq!(
+            program_name(Path::new(r"C:\Tools/bin\cscript.exe")),
+            Some("cscript.exe")
+        );
+        assert_eq!(program_name(Path::new(r"C:\Windows\")), None);
+        assert!(is_open_with(Path::new(r"C:\Windows\system32\OpenWith.exe")));
     }
 
     #[test]
