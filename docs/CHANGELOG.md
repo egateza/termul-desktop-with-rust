@@ -4,6 +4,9 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
 ## 2026-12-16
 
+- **File workspace VS Code keluar dari repo** (permintaan user). `termul-desktop-rust.code-workspace` tidak lagi
+  dilacak dan `*.code-workspace` masuk `.gitignore`, karena isi workspace (folder repo lain yang dibuka bersama)
+  berbeda di tiap komputer. File di komputer masing-masing tetap ada.
 - **Quick connect dengan profil sementara** (permintaan user, ADR 0020). Tombol Tambah di panel host kini membuka menu
   "Profil baru" atau "Quick connect". Quick connect menyambung tanpa menyimpan profil: profilnya hanya di memori, tidak
   masuk daftar host atau vault, dan hilang saat tab terakhirnya ditutup. Password ditanyakan lewat dialog native setiap
