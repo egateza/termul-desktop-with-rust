@@ -392,6 +392,9 @@ mod tests {
         assert_eq!(shells[0].command, [builtin.as_str(), "-NoLogo"]);
     }
 
+    // `\` hanya pemisah folder di Windows, jadi `Path::parent` dari path Windows hanya benar di sana. Kodenya sendiri hanya
+    // dipakai di Windows.
+    #[cfg(windows)]
     #[test]
     fn git_bash_dari_git_di_path() {
         let env = env(&[

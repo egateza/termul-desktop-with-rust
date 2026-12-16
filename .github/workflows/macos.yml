@@ -52,7 +52,7 @@ jobs:
         working-directory: apps/desktop
         run: npm ci && npm run build && npm test
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
-      - run: cargo test --locked --workspace
+      - run: cargo test --locked --workspace --no-fail-fast
       - name: Lisensi komponen
         shell: pwsh
         run: |
