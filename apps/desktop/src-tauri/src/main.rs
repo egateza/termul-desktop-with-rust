@@ -167,6 +167,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             sftp::sftp_list,
             sftp::sftp_download,
             sftp::sftp_upload,
+            sftp::sftp_copy,
             sftp::sftp_delete,
             sftp::sftp_change,
             sftp::sftp_cancel,

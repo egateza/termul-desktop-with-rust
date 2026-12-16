@@ -522,6 +522,13 @@ export const id = {
     uploadSkipped: (count: number, reasons: string[]) =>
       `${count} tidak ikut: ${reasons.join("; ")}${count > reasons.length ? "; …" : ""}`,
     uploadFailed: (reason: string) => `Unggahan gagal. ${reason}`,
+    uploadToServer: "Unggah ke",
+    uploadToNone: "Tidak ada panel file lain yang sedang terbuka di tab yang tersambung.",
+    copyTarget: (host: string, folder: string) => `${host}  ·  ${folder}`,
+    copyName: (name: string, host: string) => `${name} ke ${host}`,
+    copiedTo: (files: number, size: string, host: string, folder: string) =>
+      `${files} file (${size}) disalin ke ${host}: ${folder}`,
+    copyFailed: (reason: string) => `Salinan ke server lain gagal. ${reason}`,
     deleteName: (name: string) => `Hapus ${name}`,
     deleted: (count: number) => `${count} item dihapus`,
     deleteFailed: (reason: string) => `Penghapusan berhenti. ${reason}`,

@@ -15,8 +15,9 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use termul_core::Secret;
+use termul_sftp::edit::{Synced, Uploaded};
 use termul_sftp::ftp::{ConnectError, Ftp, FtpTarget, Security};
-use termul_sftp::{Kind, SftpError, UploadPlan};
+use termul_sftp::{Kind, Remote, SftpError, UploadPlan};
 use tokio::sync::{Mutex, MutexGuard};
 use tokio::time::{Instant, sleep};
 use tokio_util::sync::CancellationToken;
@@ -318,4 +319,184 @@ async fn upload_yang_dibatalkan_tidak_meninggalkan_file_sementara() {
     let result = ftp.upload(plan, false, &cancelled, &progress).await;
     assert!(matches!(result, Err(SftpError::Cancelled)), "{result:?}");
     assert_eq!(server.exec("ls -A"), "");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn edit_lewat_ftp_tidak_menimpa_perubahan_orang_lain() {
+    let server = Server::start().await;
+    server.exec(
+        r"printf 'a=1\nb=2\n' > app.conf && chmod 640 app.conf && mkdir kunci && printf 'x\n' > kunci/baca.conf \
+          && chmod 555 kunci",
+    );
+    let target = server.target(PLAIN, Security::None);
+    let ftp = Ftp::connect(&target, &password(), None, None)
+        .await
+        .unwrap();
+    let ftp = Remote::Ftp(Box::new(ftp));
+    let remote = ftp.file_path("./situs/../app.conf").await.unwrap();
+    assert_eq!(remote, format!("{HOME}/app.conf"));
+
+    // Folder yang menolak file baru berarti tidak bisa disimpan, jadi dibuka sebagai Lihat saja. Pemeriksaannya tidak
+    // meninggalkan file sementara.
+    ftp.require_replaceable(&remote).await.unwrap();
+    let locked = format!("{HOME}/kunci/baca.conf");
+    assert!(matches!(
+        ftp.require_replaceable(&locked).await,
+        Err(SftpError::Denied(_))
+    ));
+    assert!(matches!(
+        ftp.require_replaceable(&format!("{HOME}/kunci")).await,
+        Err(SftpError::NotAFile(_))
+    ));
+    assert_eq!(server.exec("ls -A"), "app.conf\nkunci");
+    assert_eq!(server.exec("ls -A kunci"), "baca.conf");
+
+    let local = tempfile::tempdir().unwrap();
+    let local = local.path().join("app.conf");
+    let never = CancellationToken::new();
+    let progress = |_| {};
+    let (mut synced, text) = Synced::download(&ftp, &remote, &local, &progress)
+        .await
+        .unwrap();
+    assert!(text);
+    assert_eq!(fs::read_to_string(&local).unwrap(), "a=1\nb=2\n");
+    let unchanged = synced.upload(&ftp, &local, &remote, &never, &progress);
+    assert_eq!(unchanged.await.unwrap(), Uploaded::Unchanged);
+
+    // CRLF dari editor Windows kembali menjadi LF, dan mode file lama dipertahankan.
+    fs::write(&local, "a=1\r\nb=3\r\n").unwrap();
+    let uploaded = synced.upload(&ftp, &local, &remote, &never, &progress);
+    assert_eq!(
+        uploaded.await.unwrap(),
+        Uploaded::Done {
+            bytes: 8,
+            line_endings: true,
+            backup: None
+        }
+    );
+    assert_eq!(server.exec("cat app.conf"), "a=1\nb=3");
+    assert_eq!(server.exec("stat -c %a app.conf"), "640");
+
+    // Diubah orang lain sejak diunduh: tidak ditimpa sampai user menyetujui versi yang ada sekarang.
+    server.exec(r"printf 'a=1\nb=2\nc=9\n' > app.conf");
+    fs::write(&local, "a=2\n").unwrap();
+    let refused = synced.upload(&ftp, &local, &remote, &never, &progress);
+    assert!(matches!(refused.await, Err(SftpError::Changed(_))));
+    assert_eq!(server.exec("cat app.conf"), "a=1\nb=2\nc=9");
+    synced.accept(ftp.version(&remote).await.unwrap());
+    synced
+        .upload(&ftp, &local, &remote, &never, &progress)
+        .await
+        .unwrap();
+    assert_eq!(server.exec("cat app.conf"), "a=2");
+
+    // File yang dihapus orang lain juga tidak dibuat ulang tanpa persetujuan.
+    server.exec("rm app.conf");
+    fs::write(&local, "a=3\n").unwrap();
+    let refused = synced.upload(&ftp, &local, &remote, &never, &progress);
+    assert!(matches!(refused.await, Err(SftpError::Changed(_))));
+    assert_eq!(server.exec("ls -A"), "kunci");
+}
+
+async fn ftp_remote(server: &Server) -> Remote {
+    let target = server.target(PLAIN, Security::None);
+    let ftp = Ftp::connect(&target, &password(), None, None)
+        .await
+        .unwrap();
+    Remote::Ftp(Box::new(ftp))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn salin_antar_server_lewat_ftp() {
+    let server = Server::start().await;
+    server.exec(
+        r"mkdir -p app/conf app/kosong tujuan lama && printf 'port: 80' > app/conf/app.yml && printf halo > app/readme.txt \
+          && ln -s readme.txt app/tautan && printf '#!/bin/sh\n' > run.sh && chmod 750 run.sh \
+          && printf lama > lama/run.sh && chmod 600 lama/run.sh",
+    );
+    let (source, target) = (ftp_remote(&server).await, ftp_remote(&server).await);
+    let never = CancellationToken::new();
+    let progress = |_| {};
+    let sources = [format!("{HOME}/app"), format!("{HOME}/run.sh")];
+    let directory = format!("{HOME}/tujuan");
+
+    let plan = source.plan_copy(&sources, &directory, true).await.unwrap();
+    assert_eq!(plan.bytes(), 8 + 4 + 10);
+    assert!(
+        target
+            .existing_paths(plan.roots())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let summary = target
+        .copy_from(&source, plan, false, &never, &progress)
+        .await
+        .unwrap();
+    assert_eq!((summary.files, summary.bytes), (3, 22));
+    // Tujuan symlink tidak terlihat lewat FTP, jadi dilewati.
+    assert_eq!(summary.skipped, [format!("{HOME}/app/tautan")]);
+    assert_eq!(server.exec("cat tujuan/app/conf/app.yml"), "port: 80");
+    assert_eq!(server.exec("cat tujuan/app/readme.txt"), "halo");
+    assert_eq!(server.exec("ls -A tujuan/app/kosong"), "");
+    // File baru memakai mode sumbernya, dan tidak ada file sementara yang tertinggal.
+    assert_eq!(server.exec("stat -c %a tujuan/run.sh"), "750");
+    assert_eq!(server.exec("ls -A tujuan"), "app\nrun.sh");
+
+    // Menimpa hanya setelah disetujui, dan file lama mempertahankan modenya.
+    let lama = format!("{HOME}/lama");
+    let plan = source.plan_copy(&sources[1..], &lama, true).await.unwrap();
+    assert_eq!(
+        target.existing_paths(plan.roots()).await.unwrap(),
+        [format!("{lama}/run.sh")]
+    );
+    let refused = target
+        .copy_from(&source, plan, false, &never, &progress)
+        .await;
+    assert!(matches!(refused, Err(SftpError::Exists(_))), "{refused:?}");
+    let plan = source.plan_copy(&sources[1..], &lama, true).await.unwrap();
+    target
+        .copy_from(&source, plan, true, &never, &progress)
+        .await
+        .unwrap();
+    assert_eq!(server.exec("cat lama/run.sh"), "#!/bin/sh");
+    assert_eq!(server.exec("stat -c %a lama/run.sh"), "600");
+
+    // Di server yang sama, ke tempatnya sendiri atau ke dalam dirinya sendiri ditolak sebelum apa pun dibuat.
+    let same = source.plan_copy(&sources[1..], HOME, true).await;
+    assert!(matches!(same, Err(SftpError::SameLocation(_))));
+    let inside = source
+        .plan_copy(&sources[..1], &format!("{HOME}/app/conf"), true)
+        .await;
+    assert!(matches!(inside, Err(SftpError::IntoItself(_))));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn salin_antar_server_yang_dibatalkan_tidak_meninggalkan_file_sementara() {
+    let server = Server::start().await;
+    server.exec("mkdir tujuan && head -c 20000000 /dev/zero > besar.bin");
+    let (source, target) = (ftp_remote(&server).await, ftp_remote(&server).await);
+    let plan = source
+        .plan_copy(
+            &[format!("{HOME}/besar.bin")],
+            &format!("{HOME}/tujuan"),
+            true,
+        )
+        .await
+        .unwrap();
+    let cancelled = CancellationToken::new();
+    let stop = cancelled.clone();
+    let progress = move |done| {
+        if done > 1024 * 1024 {
+            stop.cancel();
+        }
+    };
+    let result = target
+        .copy_from(&source, plan, false, &cancelled, &progress)
+        .await;
+    assert!(matches!(result, Err(SftpError::Cancelled)), "{result:?}");
+    assert_eq!(server.exec("ls -A tujuan"), "");
 }

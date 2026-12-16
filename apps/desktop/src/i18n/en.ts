@@ -499,6 +499,12 @@ export const en: Messages = {
     uploadSkipped: (count, reasons) =>
       `${count} left out: ${reasons.join("; ")}${count > reasons.length ? "; …" : ""}`,
     uploadFailed: (reason) => `Upload failed. ${reason}`,
+    uploadToServer: "Upload to",
+    uploadToNone: "No other file panel is open in a connected tab.",
+    copyTarget: (host, folder) => `${host}  ·  ${folder}`,
+    copyName: (name, host) => `${name} to ${host}`,
+    copiedTo: (files, size, host, folder) => `${files} files (${size}) copied to ${host}: ${folder}`,
+    copyFailed: (reason) => `Copy to the other server failed. ${reason}`,
     deleteName: (name) => `Delete ${name}`,
     deleted: (count) => `${count} ${count === 1 ? "item" : "items"} deleted`,
     deleteFailed: (reason) => `Deleting stopped. ${reason}`,

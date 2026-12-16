@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { iconExtension } from "./fileIcons";
 import {
+  shortPath,
   baseName,
   childPath,
   crumbs,
@@ -202,5 +203,16 @@ describe("path di PC", () => {
     expect(localPath("C:\\Users", "D:")).toBe("D:\\");
     expect(localPath("C:\\Users", "E:\\data")).toBe("E:\\data");
     expect(localPath("C:\\Users", " ")).toBe("C:\\Users");
+  });
+});
+
+describe("shortPath", () => {
+  it("memotong path panjang di depan", () => {
+    expect(shortPath("/home/hamid")).toBe("/home/hamid");
+    const long = "/var/www/html/aplikasi-rekonsiliasi/storage/logs/2026/10";
+    const short = shortPath(long);
+    expect([...short]).toHaveLength(40);
+    expect(short.startsWith("…")).toBe(true);
+    expect(short.endsWith("logs/2026/10")).toBe(true);
   });
 });

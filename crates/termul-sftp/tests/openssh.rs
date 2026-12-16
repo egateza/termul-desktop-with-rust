@@ -17,7 +17,7 @@ use tempfile::TempDir;
 use termul_core::Secret;
 use termul_sftp::edit::{Synced, Uploaded};
 use termul_sftp::root::Password;
-use termul_sftp::{Kind, Sftp, SftpError, Summary, UploadPlan};
+use termul_sftp::{Kind, Remote, Sftp, SftpError, Summary, UploadPlan};
 use termul_ssh::host_key::HostKeyInfo;
 use termul_ssh::{
     Answer, AuthMethod, Connection, KnownHosts, Prompter, PtySize, ShellEvent, SshError, Target,
@@ -721,7 +721,7 @@ async fn edit_mengirim_perubahan_tanpa_crlf_dan_mempertahankan_mode() {
     let server = Server::start().await;
     server.exec(r"printf 'a=1\nb=2\n' > app.conf && chmod 640 app.conf && ln -s app.conf tautan");
     let connection = server.connect(WITH_SFTP).await;
-    let sftp = open(&connection).await;
+    let sftp = Remote::Sftp(Arc::new(open(&connection).await));
     let local = server.local().join("app.conf");
     let never = CancellationToken::new();
     let remote = "/home/dev/tautan";
@@ -772,7 +772,7 @@ async fn edit_tidak_menimpa_perubahan_orang_lain() {
     let server = Server::start().await;
     server.exec("echo awal > a");
     let connection = server.connect(WITH_SFTP).await;
-    let sftp = open(&connection).await;
+    let sftp = Remote::Sftp(Arc::new(open(&connection).await));
     let local = server.local().join("a");
     let never = CancellationToken::new();
     let remote = "/home/dev/a";
@@ -1116,7 +1116,13 @@ async fn root_file_yang_tidak_bisa_dibaca_disalin_lewat_sudo() {
     let remote = "/home/dev/nano.save";
     let local = server.local().join("nano.save");
     assert!(matches!(
-        Synced::download(&sftp, remote, &local, &|_| {}).await,
+        Synced::download(
+            &Remote::Sftp(Arc::new(open(&connection).await)),
+            remote,
+            &local,
+            &|_| {}
+        )
+        .await,
         Err(SftpError::Denied(_))
     ));
 
@@ -1182,4 +1188,48 @@ async fn peek_hanya_membaca_awal_file() {
         sftp.peek("/home/dev/hilang", 10).await,
         Err(SftpError::NotFound(_))
     ));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "butuh Docker"]
+async fn salin_antar_server_lewat_sftp() {
+    let server = Server::start().await;
+    server.exec(
+        "mkdir -p app/conf app/kosong tujuan && printf 'port: 80' > app/conf/app.yml && printf halo > app/readme.txt \
+         && ln -s readme.txt app/tautan && ln -s conf app/folder-tautan && printf '#!/bin/sh\\n' > run.sh \
+         && chmod 750 run.sh",
+    );
+    let connection = server.connect(WITH_SFTP).await;
+    let source = Remote::Sftp(Arc::new(open(&connection).await));
+    let target = Remote::Sftp(Arc::new(open(&connection).await));
+    let never = CancellationToken::new();
+    let sources = [format!("{HOME}/app"), format!("{HOME}/run.sh")];
+
+    let plan = source
+        .plan_copy(&sources, &format!("{HOME}/tujuan"), true)
+        .await
+        .unwrap();
+    let summary = target
+        .copy_from(&source, plan, false, &never, &|_| {})
+        .await
+        .unwrap();
+    // Symlink ke file diikuti; symlink ke folder dilewati karena bisa berputar.
+    assert_eq!((summary.files, summary.bytes), (4, 8 + 4 + 4 + 10));
+    assert_eq!(summary.skipped, [format!("{HOME}/app/folder-tautan")]);
+    assert_eq!(server.exec("cat tujuan/app/tautan"), "halo");
+    assert_eq!(server.exec("cat tujuan/app/conf/app.yml"), "port: 80");
+    assert_eq!(server.exec("ls -A tujuan/app/kosong"), "");
+    assert_eq!(server.exec("stat -c %a tujuan/run.sh"), "750");
+    assert_eq!(server.exec("ls -A tujuan"), "app\nrun.sh");
+
+    let inside = source
+        .plan_copy(&sources[..1], &format!("{HOME}/app"), true)
+        .await;
+    assert!(matches!(inside, Err(SftpError::IntoItself(_))));
+    // Dari server lain, path yang sama bukan file yang sama.
+    let plan = source.plan_copy(&sources[1..], HOME, false).await.unwrap();
+    assert_eq!(
+        target.existing_paths(plan.roots()).await.unwrap(),
+        [format!("{HOME}/run.sh")]
+    );
 }

@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 use termul_ssh::Connection;
 
 use crate::root::Password;
-use crate::{Sftp, SftpError, Version};
+use crate::{Remote, Sftp, SftpError, Version};
 
 /// Isinya dibaca utuh ke memori, beberapa kali selama upload, jadi tetap dibatasi.
 pub const MAX_SIZE: u64 = 512 * 1024 * 1024;
@@ -58,16 +58,16 @@ pub enum Uploaded {
 impl Synced {
     /// Mengunduh `remote` ke `local`. Hasil kedua `true` kalau isinya teks.
     pub async fn download(
-        sftp: &Sftp,
+        server: &Remote,
         remote: &str,
         local: &Path,
         progress: &(dyn Fn(u64) + Sync),
     ) -> Result<(Self, bool), SftpError> {
-        let found = sftp.version(remote).await?;
+        let found = server.version(remote).await?;
         if found.is_some_and(|version| version.size > MAX_SIZE) {
             return Err(SftpError::TooLargeToEdit(remote.to_owned()));
         }
-        let version = sftp.download_to(remote, local, progress).await?;
+        let version = server.download_to(remote, local, progress).await?;
         let content = read(local).await?;
         Ok((Self::new(Some(version), &content), is_text(&content)))
     }
@@ -120,7 +120,7 @@ impl Synced {
     /// menerima jumlah byte yang sudah diterima server, dari isi yang dikirim (setelah CRLF diganti LF).
     pub async fn upload(
         &mut self,
-        sftp: &Sftp,
+        server: &Remote,
         local: &Path,
         remote: &str,
         cancelled: &CancellationToken,
@@ -129,7 +129,7 @@ impl Synced {
         let Some(prepared) = self.prepare(local).await? else {
             return Ok(Uploaded::Unchanged);
         };
-        let version = sftp
+        let version = server
             .upload_content(
                 &prepared.content,
                 local,

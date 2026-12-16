@@ -73,6 +73,7 @@
     "allow-sftp-list",
     "allow-sftp-download",
     "allow-sftp-upload",
+    "allow-sftp-copy",
     "allow-sftp-delete",
     "allow-sftp-change",
     "allow-sftp-cancel",

@@ -370,8 +370,24 @@ Fitur Fase 3 lainnya:
   sertifikat FTPS" di menu dan detail host, lalu lihat isi folder, unduh, unggah (file sementara lalu rename), folder
   baru, ganti nama, chmod, dan hapus. Diuji dengan integration test ke vsftpd (`--test vsftpd`: FTPS eksplisit dengan
   `require_ssl_reuse`, FTPS implisit, FTP biasa, password salah, sertifikat berubah, upload dibatalkan), dan lewat
-  aplikasi ke container yang sama. Menunggu dicoba user ke server FTP sungguhan. Tahap 2: edit file dengan editor lokal
-  untuk host FTP
+  aplikasi ke container yang sama. Menunggu dicoba user ke server FTP sungguhan. Tahap 2 dikerjakan 2026-12-16 atas
+  permintaan user: buka, edit, Lihat saja, dan "Buka dengan" untuk host FTP memakai alur edit SFTP (ADR 0012), dengan
+  upload atomic yang menolak menimpa versi yang belum dilihat user dan mempertahankan mode lewat `SITE CHMOD`. Folder
+  yang menolak file baru membuat file dibuka sebagai Lihat saja; "Edit sebagai root" tidak ada untuk host FTP. Diuji
+  dengan integration test ke vsftpd (`edit_lewat_ftp_tidak_menimpa_perubahan_orang_lain`) dan ulang test SFTP ke
+  OpenSSH; menunggu dicoba user lewat aplikasi. Perbaikan 2026-12-16 dari uji user ke server sungguhan: server yang
+  punya `MLST` menjawab dengan path lengkap, yang tadinya ditolak parser sehingga unduh dan buka file gagal dengan
+  "Tidak ditemukan". Diuji dengan unit test (`jawaban_mlst_dengan_path_lengkap_tetap_terbaca`); vsftpd tidak punya
+  `MLST`, jadi tidak tercakup integration test
+- [~] Salin antar-server ("Unggah ke") dan menu Buka, seperti versi Java (ADR 0019). Dipindah dari Backlog atas
+  permintaan user 2026-12-16, saat fokus menyamakan FTP dengan versi Java; berlaku untuk SFTP dan FTP. Menu klik kanan
+  file kini dimulai dengan Buka (sama dengan klik dua kali), dan "Unggah ke" mendaftar panel file tab lain yang
+  tersambung beserta foldernya. Isi file mengalir langsung dari server sumber ke server tujuan lewat pipa memori 256 KB,
+  dengan konfirmasi native (peringatan untuk host sensitif), konfirmasi menimpa, file sementara lalu rename, mode file
+  sumber untuk file baru, dan pembatalan yang menghapus file sementara. Salinan ke tempatnya sendiri atau folder ke dalam
+  dirinya sendiri ditolak. Diuji dengan integration test FTP ke vsftpd (`salin_antar_server_lewat_ftp`,
+  `salin_antar_server_yang_dibatalkan_tidak_meninggalkan_file_sementara`) dan SFTP ke OpenSSH
+  (`salin_antar_server_lewat_sftp`); menunggu dicoba user lewat aplikasi
 - [ ] Port forwarding local, remote, dynamic
 - [ ] Split tab
 - [x] Snippet seperti versi Java (ADR 0016): menu di terminal per favorit dan kategori, dengan pencarian, dibuka dan
@@ -410,8 +426,7 @@ Supaya tidak ada kejutan, build macOS dijalankan di CI sejak awal Fase 2.
 
 ## Backlog
 
-Dikerjakan hanya kalau terasa kurang setelah dipakai: highlight teks, theme editor, upload
-antar-server, ikuti folder terminal, dua panel file (lokal dan server), lepas tab, tray, run at startup, menu Explorer, layar
+Dikerjakan hanya kalau terasa kurang setelah dipakai: highlight teks, theme editor, ikuti folder terminal, dua panel file (lokal dan server), lepas tab, tray, run at startup, menu Explorer, layar
 idle, streak, agent SSH, dan Linux.
 
 Perapian kecil yang tertunda: efek hover di tombol dialog native, ellipsis di teks dropdown yang terlalu panjang, Tes untuk

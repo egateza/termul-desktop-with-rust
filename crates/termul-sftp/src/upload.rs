@@ -32,8 +32,11 @@ const CLEANUP_TIMEOUT: Duration = Duration::from_secs(5);
 const PRIVATE: u32 = 0o600;
 
 pub(crate) struct Job {
+    /// Untuk pesan kalau sumbernya gagal dibaca. Pada salin antar-server, path di server sumber.
     pub(crate) local: PathBuf,
     pub(crate) remote: String,
+    /// Mode untuk file baru. Tanpa ini, file baru memakai mode bawaan server; file lama selalu mempertahankan modenya.
+    pub(crate) mode: Option<u32>,
 }
 
 pub(crate) type Source<'a> = &'a mut (dyn AsyncRead + Send + Unpin);
@@ -173,7 +176,11 @@ impl UploadPlan {
 
     fn add(&mut self, local: PathBuf, remote: String, size: u64) {
         self.bytes = self.bytes.saturating_add(size);
-        self.files.push(Job { local, remote });
+        self.files.push(Job {
+            local,
+            remote,
+            mode: None,
+        });
     }
 
     pub fn bytes(&self) -> u64 {
@@ -191,8 +198,12 @@ struct Destination {
 impl Sftp {
     /// File atau folder tujuan yang sudah ada di server.
     pub async fn existing(&self, plan: &UploadPlan) -> Result<Vec<String>, SftpError> {
+        self.existing_paths(&plan.roots).await
+    }
+
+    pub(crate) async fn existing_paths(&self, paths: &[String]) -> Result<Vec<String>, SftpError> {
         let mut existing = Vec::new();
-        for path in &plan.roots {
+        for path in paths {
             if self.find(path.as_bytes()).await?.is_some() {
                 existing.push(path.clone());
             }
@@ -226,6 +237,7 @@ impl Sftp {
         let job = Job {
             local: local.to_owned(),
             remote: remote.to_owned(),
+            mode: None,
         };
         let expected = expected.map_or(Expected::Nothing, Expected::Only);
         let uploaded = self.upload_file(&mut content, &job, expected, cancelled, progress);
@@ -361,7 +373,10 @@ impl Sftp {
             progress(done);
         }
 
-        if let Some(mode) = existing.and_then(|existing| existing.permissions) {
+        let mode = existing
+            .and_then(|existing| existing.permissions)
+            .or(job.mode);
+        if let Some(mode) = mode {
             let attributes = FileAttributes {
                 permissions: Some(mode & 0o7777),
                 ..FileAttributes::empty()
@@ -544,8 +559,7 @@ impl Put for Sftp {
     }
 }
 
-/// Membuat folder, lalu mengirim file satu per satu. Kalau ada lebih dari satu, yang gagal karena dirinya sendiri
-/// dilewati.
+/// Membuat folder, lalu mengirim file satu per satu.
 pub(crate) async fn run_upload(
     target: &impl Put,
     plan: UploadPlan,
@@ -553,7 +567,75 @@ pub(crate) async fn run_upload(
     cancelled: &CancellationToken,
     progress: &(dyn Fn(u64) + Sync),
 ) -> Result<Summary, SftpError> {
-    for directory in &plan.directories {
+    let send = FromDisk { target, cancelled };
+    let UploadPlan {
+        directories,
+        files,
+        skipped,
+        ..
+    } = plan;
+    run_jobs(
+        target,
+        &directories,
+        &files,
+        skipped,
+        overwrite,
+        cancelled,
+        progress,
+        &send,
+    )
+    .await
+}
+
+/// Mengirim satu file untuk [`run_jobs`].
+pub(crate) trait Deliver<J>: Sync {
+    fn deliver(
+        &self,
+        job: &J,
+        expected: Expected,
+        progress: &(dyn Fn(u64) + Sync),
+    ) -> impl Future<Output = Result<Version, SftpError>> + Send;
+}
+
+struct FromDisk<'a, T> {
+    target: &'a T,
+    cancelled: &'a CancellationToken,
+}
+
+impl<T: Put> Deliver<Job> for FromDisk<'_, T> {
+    async fn deliver(
+        &self,
+        job: &Job,
+        expected: Expected,
+        progress: &(dyn Fn(u64) + Sync),
+    ) -> Result<Version, SftpError> {
+        // Dibuka sebelum apa pun dibuat di server.
+        let mut source = File::open(&job.local)
+            .await
+            .map_err(|error| read_error(&job.local, error))?;
+        self.target
+            .put(&mut source, job, expected, self.cancelled, progress)
+            .await
+    }
+}
+
+/// Bagian yang sama untuk upload dan salin antar-server: folder dibuat dulu, lalu `send` mengirim file satu per satu.
+/// Kalau ada lebih dari satu file, yang gagal karena dirinya sendiri dilewati.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "satu runner untuk dua jenis sumber"
+)]
+pub(crate) async fn run_jobs<J>(
+    target: &impl Put,
+    directories: &[String],
+    jobs: &[J],
+    skipped: Vec<String>,
+    overwrite: bool,
+    cancelled: &CancellationToken,
+    progress: &(dyn Fn(u64) + Sync),
+    send: &impl Deliver<J>,
+) -> Result<Summary, SftpError> {
+    for directory in directories {
         if cancelled.is_cancelled() {
             return Err(SftpError::Cancelled);
         }
@@ -564,28 +646,19 @@ pub(crate) async fn run_upload(
     } else {
         Expected::Nothing
     };
-    let only_one = plan.files.len() == 1 && plan.directories.is_empty();
+    let only_one = jobs.len() == 1 && directories.is_empty();
     let mut summary = Summary {
         files: 0,
         bytes: 0,
-        skipped: plan.skipped,
+        skipped,
     };
-    for job in &plan.files {
+    for job in jobs {
         if cancelled.is_cancelled() {
             return Err(SftpError::Cancelled);
         }
         let before = summary.bytes;
         let report = |done| progress(before + done);
-        // Dibuka sebelum apa pun dibuat di server.
-        let uploaded = match File::open(&job.local).await {
-            Ok(mut source) => {
-                target
-                    .put(&mut source, job, expected, cancelled, &report)
-                    .await
-            }
-            Err(error) => Err(read_error(&job.local, error)),
-        };
-        match uploaded {
+        match send.deliver(job, expected, &report).await {
             Ok(version) => {
                 summary.files += 1;
                 summary.bytes += version.size;

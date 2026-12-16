@@ -66,6 +66,16 @@ pub struct Texts {
     pub delete_remote: fn(count: usize, place: &str, list: &str) -> String,
     pub delete_local_title: &'static str,
     pub delete_local: fn(count: usize, list: &str) -> String,
+    pub copy_title: &'static str,
+    /// Salin antar-server. `source` dan `target` nama host, `list` daftar item yang disalin.
+    pub copy: fn(
+        source: &str,
+        list: &str,
+        target: &str,
+        address: &str,
+        directory: &str,
+        sensitive: bool,
+    ) -> String,
 
     // Edit file server.
     pub edit_root_title: &'static str,
@@ -176,6 +186,18 @@ pub static ID: Texts = Texts {
     delete_local: |count, list| {
         format!(
             "Pindahkan {count} item ini ke Recycle Bin?\n\n{list}\nFolder ikut dipindah beserta seluruh isinya."
+        )
+    },
+    copy_title: "Unggah ke server lain",
+    copy: |source, list, target, address, directory, sensitive| {
+        let warning = if sensitive {
+            format!("\n\nPERHATIAN: {target} adalah host sensitif, misalnya server produksi.")
+        } else {
+            String::new()
+        };
+        format!(
+            "Salin langsung ke {target} ({address})?\n\nFolder tujuan: {directory}\n\nDari {source}:\n{list}\nFile yang \
+             sudah ada ditanyakan dulu sebelum ditimpa.{warning}"
         )
     },
 
@@ -343,6 +365,18 @@ pub static EN: Texts = Texts {
         let items = if count == 1 { "item" } else { "items" };
         format!(
             "Move {count} {items} to the Recycle Bin?\n\n{list}\nFolders are moved with everything in them."
+        )
+    },
+    copy_title: "Upload to another server",
+    copy: |source, list, target, address, directory, sensitive| {
+        let warning = if sensitive {
+            format!("\n\nWARNING: {target} is a sensitive host, such as a production server.")
+        } else {
+            String::new()
+        };
+        format!(
+            "Copy straight to {target} ({address})?\n\nTarget folder: {directory}\n\nFrom {source}:\n{list}\nExisting \
+             files are asked about before they are replaced.{warning}"
         )
     },
 

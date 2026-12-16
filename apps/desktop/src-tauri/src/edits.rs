@@ -25,14 +25,14 @@ use termul_platform::{associated, file_icon, folder, open_copy, open_with, priva
 use termul_sftp::edit::{self, Synced, Uploaded};
 use termul_sftp::paths::{copy_name, is_entry, name};
 use termul_sftp::root::Password;
-use termul_sftp::{Sftp, SftpError};
+use termul_sftp::{Remote, Sftp, SftpError};
 use tokio::sync::Mutex;
 use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::prompts::{NativePrompter, printable};
-use crate::sftp::{Files, FilesError, INVALID_PATH, Progress, Reporter, Throttle};
+use crate::sftp::{Files, FilesError, INVALID_PATH, Progress, Reporter, Throttle, not_for_ftp};
 use crate::ssh::Sessions;
 use crate::texts;
 use crate::vault::{Found, SecretKind, Vault};
@@ -656,6 +656,10 @@ impl Edits {
         chosen: Option<&ProgramChoice>,
     ) -> Result<Opened, OpenError> {
         let Source { host, files, .. } = *source;
+        // Edit sebagai root memakai sudo lewat SSH (ADR 0018).
+        if how == How::Root {
+            source.sftp()?;
+        }
         if how != How::View
             && let Some(edit) = self.find(host, files.address(), &source.remote)
         {
@@ -669,9 +673,13 @@ impl Edits {
             self.launch(&edit.local, false, chosen).await?;
             return Ok(Opened::Edit);
         }
-        // Sebelum mengunduh: file yang akan ditolak `launch` tidak perlu diunduh dulu.
-        if chosen.is_none() && self.refuses_unless_text(name(&source.remote)) {
-            match source.sftp.peek(&source.remote, edit::TEXT_SNIFF).await {
+        // Sebelum mengunduh: file yang akan ditolak `launch` tidak perlu diunduh dulu. Lewat FTP awal file tidak bisa
+        // dibaca tanpa memutus transfernya, jadi diperiksa `launch` setelah diunduh.
+        if chosen.is_none()
+            && self.refuses_unless_text(name(&source.remote))
+            && let Some(sftp) = source.server.sftp()
+        {
+            match sftp.peek(&source.remote, edit::TEXT_SNIFF).await {
                 Ok(start) if !edit::is_text_start(&start) => return Err(OpenError::Runnable),
                 // Yang tidak bisa dibaca dulu, misalnya file root, diperiksa `launch` setelah diunduh.
                 _ => {}
@@ -688,9 +696,12 @@ impl Edits {
         }
         let mut root = how == How::Root;
         if !root {
-            match source.sftp.require_replaceable(&source.remote).await {
+            match source.server.require_replaceable(&source.remote).await {
                 Err(SftpError::Denied(_) | SftpError::OwnerWouldChange(_)) => {
-                    if !ask_root(app, files.address(), &source.remote).await {
+                    // Host FTP tidak punya sudo, jadi langsung dibuka sebagai Lihat saja.
+                    if source.server.sftp().is_none()
+                        || !ask_root(app, files.address(), &source.remote).await
+                    {
                         self.view(app, source, chosen, false).await?;
                         return Ok(Opened::ReadOnly);
                     }
@@ -714,14 +725,15 @@ impl Edits {
         let directory = self.new_copy(self.0.edits_dir.clone()).await?;
         let local = directory.path().join(copy_name(name(&source.remote)));
         let report = |done| source.report(done);
-        let downloaded = Synced::download(&source.sftp, &source.remote, &local, &report).await;
+        let downloaded = Synced::download(&source.server, &source.remote, &local, &report).await;
         let (synced, is_text) = match downloaded {
             // Misalnya file root bermode 600: dibaca lewat sudo juga.
             Err(SftpError::Denied(_)) if root => {
                 let connection = files.connection()?;
+                let sftp = source.sftp()?;
                 let read = |password| {
                     Synced::download_as_root(
-                        &source.sftp,
+                        &sftp,
                         &connection,
                         &source.remote,
                         &local,
@@ -759,16 +771,18 @@ impl Edits {
 
     /// Mengambil versi terbaru dari server, kecuali kalau salinan lokalnya berisi perubahan.
     async fn refresh(&self, app: &AppHandle, files: &Files, edit: &Edit) -> Result<(), OpenError> {
-        let sftp = files.sftp_worker().await?;
+        let server = files.worker().await?;
         let mut synced = edit.synced.lock().await;
-        if has_changes(edit, &synced).await || sftp.version(&edit.remote).await? == synced.version()
+        if has_changes(edit, &synced).await
+            || server.version(&edit.remote).await? == synced.version()
         {
             return Ok(());
         }
-        let downloaded = Synced::download(&sftp, &edit.remote, &edit.local, &|_| {}).await;
+        let downloaded = Synced::download(&server, &edit.remote, &edit.local, &|_| {}).await;
         let (next, _) = match downloaded {
             Err(SftpError::Denied(_)) if edit.is_root() => {
                 let connection = files.connection()?;
+                let sftp = server.sftp().ok_or_else(not_for_ftp)?;
                 let read = |password| {
                     Synced::download_as_root(
                         &sftp,
@@ -801,16 +815,15 @@ impl Edits {
         let local = directory.path().join(copy_name(name(&source.remote)));
         let report = |done| source.report(done);
         match source
-            .sftp
+            .server
             .download_to(&source.remote, &local, &report)
             .await
         {
             Err(SftpError::Denied(_)) if root => {
                 let connection = source.files.connection()?;
+                let sftp = source.sftp()?;
                 let read = |password| {
-                    source
-                        .sftp
-                        .read_as_root(&connection, &source.remote, &local, password, &report)
+                    sftp.read_as_root(&connection, &source.remote, &local, password, &report)
                 };
                 with_sudo(
                     app,
@@ -1104,8 +1117,8 @@ impl From<SftpError> for OpenError {
 struct Source<'a> {
     host: Uuid,
     files: &'a Files,
-    sftp: Arc<Sftp>,
-    /// Tanpa symlink, jadi satu file tidak diedit lewat dua path.
+    server: Arc<Remote>,
+    /// Lewat SFTP tanpa symlink, jadi satu file tidak diedit lewat dua path.
     remote: String,
     total: u64,
     reporter: Option<&'a Reporter>,
@@ -1118,18 +1131,23 @@ impl<'a> Source<'a> {
         path: &str,
         reporter: Option<&'a Reporter>,
     ) -> Result<Self, FilesError> {
-        let sftp = files.sftp_worker().await?;
-        let remote = sftp.canonicalize(path).await?;
-        let version = sftp.version(&remote).await?;
+        let server = files.worker().await?;
+        let remote = server.file_path(path).await?;
+        let version = server.version(&remote).await?;
         let version = version.ok_or_else(|| SftpError::NotFound(remote.clone()))?;
         Ok(Self {
             host,
             files,
-            sftp,
+            server,
             remote,
             total: version.size,
             reporter,
         })
+    }
+
+    /// Untuk sudo, yang hanya ada lewat SSH.
+    fn sftp(&self) -> Result<Arc<Sftp>, FilesError> {
+        self.server.sftp().ok_or_else(not_for_ftp)
     }
 
     fn report(&self, done: u64) {

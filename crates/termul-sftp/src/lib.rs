@@ -3,6 +3,7 @@
 //! Nama, ukuran, dan isi folder datang dari server, jadi tidak dipercaya: jumlahnya dibatasi, dan nama file diperiksa
 //! sebelum dipakai di disk lokal.
 
+mod copy;
 mod download;
 pub mod edit;
 pub mod ftp;
@@ -11,6 +12,7 @@ pub mod paths;
 pub mod root;
 mod upload;
 
+pub use copy::{CopyPlan, copy_problem};
 pub use download::Plan;
 pub use upload::{Protected, UploadPlan};
 
@@ -78,6 +80,10 @@ pub enum SftpError {
     LeftAside { path: String, aside: String },
     #[error("Dibatalkan")]
     Cancelled,
+    #[error("{0} tidak disalin: sumber dan tujuannya file yang sama")]
+    SameLocation(String),
+    #[error("{0} tidak disalin: folder tidak bisa disalin ke dalam dirinya sendiri")]
+    IntoItself(String),
     /// Folder data aplikasi atau `~/.ssh` di PC.
     #[error("Dilindungi TermUL, jadi tidak dipakai: {0}")]
     Protected(String),
@@ -349,7 +355,7 @@ impl Sftp {
 }
 
 /// Sumber file panel: SFTP lewat koneksi SSH, atau FTP. Operasinya sama, kecuali yang hanya ada di SFTP (edit sebagai
-/// root, dan pemeriksaan pemilik file).
+/// root, membaca awal file, dan pemeriksaan pemilik file).
 pub enum Remote {
     Sftp(std::sync::Arc<Sftp>),
     Ftp(Box<ftp::Ftp>),
@@ -368,6 +374,57 @@ impl Remote {
         match self {
             Self::Sftp(sftp) => sftp.canonicalize(path).await,
             Self::Ftp(ftp) => ftp.canonicalize(path).await,
+        }
+    }
+
+    /// Path absolut sebuah file untuk diedit. Lewat SFTP symlink diikuti, jadi satu file tidak diedit lewat dua path;
+    /// lewat FTP path-nya hanya dirapikan.
+    pub async fn file_path(&self, path: &str) -> Result<String, SftpError> {
+        match self {
+            Self::Sftp(sftp) => sftp.canonicalize(path).await,
+            Self::Ftp(ftp) => Ok(ftp.file_path(path)),
+        }
+    }
+
+    /// Lihat [`Sftp::download_to`].
+    pub async fn download_to(
+        &self,
+        remote: &str,
+        local: &std::path::Path,
+        progress: &(dyn Fn(u64) + Sync),
+    ) -> Result<Version, SftpError> {
+        match self {
+            Self::Sftp(sftp) => sftp.download_to(remote, local, progress).await,
+            Self::Ftp(ftp) => ftp.download_to(remote, local, progress).await,
+        }
+    }
+
+    /// Lihat [`Sftp::require_replaceable`]. Lewat FTP pemilik file tidak diperiksa.
+    pub async fn require_replaceable(&self, path: &str) -> Result<(), SftpError> {
+        match self {
+            Self::Sftp(sftp) => sftp.require_replaceable(path).await,
+            Self::Ftp(ftp) => ftp.require_replaceable(path).await,
+        }
+    }
+
+    pub(crate) async fn upload_content(
+        &self,
+        content: &[u8],
+        local: &std::path::Path,
+        remote: &str,
+        expected: Option<Version>,
+        cancelled: &tokio_util::sync::CancellationToken,
+        progress: &(dyn Fn(u64) + Sync),
+    ) -> Result<Version, SftpError> {
+        match self {
+            Self::Sftp(sftp) => {
+                sftp.upload_content(content, local, remote, expected, cancelled, progress)
+                    .await
+            }
+            Self::Ftp(ftp) => {
+                ftp.upload_content(content, local, remote, expected, cancelled, progress)
+                    .await
+            }
         }
     }
 

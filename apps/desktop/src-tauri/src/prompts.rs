@@ -228,6 +228,28 @@ impl NativePrompter {
         self.confirm(texts.discard_title, message).await
     }
 
+    /// Salin antar-server. `source` dan `target` nama host; `paths` di server sumber.
+    pub async fn copy_between(
+        &self,
+        source: &str,
+        paths: &[String],
+        target: &str,
+        address: &str,
+        directory: &str,
+        sensitive: bool,
+    ) -> bool {
+        let texts = texts::current();
+        let message = (texts.copy)(
+            &printable(source),
+            &item_list(paths),
+            &printable(target),
+            &printable(address),
+            &printable(directory),
+            sensitive,
+        );
+        self.confirm(texts.copy_title, message).await
+    }
+
     pub async fn delete_local(&self, paths: &[String]) -> bool {
         let texts = texts::current();
         let message = (texts.delete_local)(paths.len(), &item_list(paths));

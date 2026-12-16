@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::{State, WebviewWindow};
 use termul_core::Secret;
+use termul_core::profile::{ProfileError, ProfileStore};
 use termul_sftp::edit::{Synced, Uploaded};
 use termul_sftp::ftp::{ConnectError, Ftp, FtpTarget};
 use termul_sftp::paths::is_entry;
@@ -21,6 +22,7 @@ use termul_sftp::root::Password;
 use termul_sftp::{Entry, Kind, Listing, Remote, Sftp, SftpError, Summary, UploadPlan, Version};
 use termul_ssh::{Connection, SshError};
 use tokio::sync::{Mutex, RwLock};
+use tokio::task::spawn_blocking;
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
@@ -35,7 +37,10 @@ const MAX_TRANSFERS: usize = 20;
 const MAX_SKIPPED_SHOWN: usize = 100;
 const NOT_CONNECTED: &str = "Tab belum tersambung";
 pub const INVALID_PATH: &str = "Path di server tidak valid";
-const NOT_FOR_FTP: &str = "Belum bisa untuk host FTP";
+/// Edit sebagai root dan perintah lain yang butuh SSH.
+pub fn not_for_ftp() -> FilesError {
+    FilesError::Message("Hanya bisa untuk host SSH, tidak untuk FTP".to_owned())
+}
 /// Waktu untuk menghapus file sementara di server sebelum koneksinya ditutup.
 const CLEANUP_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -162,10 +167,10 @@ impl Files {
         progress: &(dyn Fn(u64) + Sync),
     ) -> Result<Uploaded, FilesError> {
         let _saving = self.saving.read().await;
-        let sftp = self.until_closed(self.sftp_worker()).await?;
+        let server = self.until_closed(self.worker()).await?;
         // Tidak lewat `until_closed`: pembatalan harus sempat menghapus file sementara di server.
         match synced
-            .upload(&sftp, local, remote, &self.closed, progress)
+            .upload(&server, local, remote, &self.closed, progress)
             .await
         {
             Err(SftpError::Cancelled) => Err(SshError::Disconnected.into()),
@@ -177,7 +182,7 @@ impl Files {
     pub fn connection(&self) -> Result<Arc<Connection>, FilesError> {
         match &self.online()?.link {
             Link::Ssh(connection) => connection.upgrade().ok_or(FilesError::NotConnected),
-            Link::Ftp(_) => Err(FilesError::Message(NOT_FOR_FTP.to_owned())),
+            Link::Ftp(_) => Err(not_for_ftp()),
         }
     }
 
@@ -248,12 +253,10 @@ impl Files {
         }
     }
 
-    /// Untuk edit file, yang baru ada untuk SFTP.
+    /// Untuk edit sebagai root, yang hanya ada lewat SSH.
     pub async fn sftp_worker(&self) -> Result<Arc<Sftp>, FilesError> {
         let worker = self.worker().await?;
-        worker
-            .sftp()
-            .ok_or_else(|| FilesError::Message(NOT_FOR_FTP.to_owned()))
+        worker.sftp().ok_or_else(not_for_ftp)
     }
 
     /// Server bisa menutup channel SFTP yang lama tidak dipakai, jadi dicoba sekali lagi dengan channel baru. `work` harus
@@ -726,6 +729,125 @@ pub async fn sftp_upload(
     };
     let copied = files.finish(&what, result, describe)?;
     Ok(copied.map(|(summary, _)| Copied::new(summary, directory)))
+}
+
+/// Menyalin `paths` dari tab `id` langsung ke folder `directory` di tab `target`, tanpa salinan di PC, seperti "Upload ke"
+/// di versi Java. User menyetujuinya dulu di dialog native. Transfernya terdaftar di tab `id`, tempat user memintanya, dan
+/// berhenti kalau salah satu tab ditutup. `None` kalau dibatalkan.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)] // Nama argumennya bagian dari IPC.
+pub async fn sftp_copy(
+    window: WebviewWindow,
+    sessions: State<'_, Sessions>,
+    prompter: State<'_, NativePrompter>,
+    profiles: State<'_, Arc<ProfileStore>>,
+    id: u32,
+    transfer: u32,
+    paths: Vec<String>,
+    target: u32,
+    directory: String,
+    on_progress: Channel<Progress>,
+) -> Result<Option<Copied>, String> {
+    let valid = !paths.is_empty() && paths.iter().all(|path| path.starts_with('/'));
+    if !valid || !directory.starts_with('/') || target == id {
+        return Err(INVALID_PATH.to_owned());
+    }
+    let (source, destination) = (sessions.files(id)?, sessions.files(target)?);
+    let (Some(from), Some(to)) = (sessions.host_of(id)?, sessions.host_of(target)?) else {
+        return Err(NOT_CONNECTED.to_owned());
+    };
+    let profiles = Arc::clone(&profiles);
+    let hosts = spawn_blocking(move || {
+        let profiles = profiles.load()?;
+        let (from, to) = (profiles.get(from)?, profiles.get(to)?);
+        Ok::<_, ProfileError>((from.name.clone(), to.name.clone(), to.needs_guard()))
+    });
+    let (from, to, sensitive) = hosts
+        .await
+        .map_err(|_| "Daftar host gagal dibaca")?
+        .map_err(|error| error.to_string())?;
+    let transfer = source.begin(transfer)?;
+    let prompter = prompter.for_window(&window);
+    let place = destination.address();
+    if !prompter
+        .copy_between(&from, &paths, &to, place, &directory, sensitive)
+        .await
+    {
+        return Ok(None);
+    }
+    // Path yang sama di server yang sama adalah file yang sama.
+    let same_server = source.address() == place;
+    let what = format!(
+        "salin {} ke {place} {}",
+        log_label(&paths),
+        printable(&directory)
+    );
+    let reporter = Reporter::new(on_progress);
+
+    let prepare = async {
+        reporter.now(Progress::Waiting);
+        // Giliran tab tujuan, karena di sanalah file ditulis.
+        let turn = destination.turn.lock().await;
+        reporter.now(Progress::Preparing);
+        let started = Instant::now();
+        let (reader, writer) = (source.worker().await?, destination.worker().await?);
+        let plan = reader.plan_copy(&paths, &directory, same_server).await?;
+        let existing = writer.existing_paths(plan.roots()).await?;
+        if !existing.is_empty() && !prompter.overwrite(place, &existing).await {
+            return Ok(None);
+        }
+        Ok(Some((
+            turn,
+            reader,
+            writer,
+            plan,
+            !existing.is_empty(),
+            started,
+        )))
+    };
+    let work = async {
+        match transfer.run(prepare).await {
+            Ok(Some((_turn, reader, writer, plan, overwrite, started))) => {
+                let total = plan.bytes();
+                reporter.now(Progress::Copying { done: 0, total });
+                let report = |done| reporter.sometimes(Progress::Copying { done, total });
+                // Tidak lewat `run`: pembatalan harus sempat menghapus file sementara di server tujuan.
+                let copied =
+                    writer.copy_from(&reader, plan, overwrite, &transfer.cancelled, &report);
+                match copied.await {
+                    Ok(summary) => Ok(Some((summary, started.elapsed()))),
+                    Err(SftpError::Cancelled) => transfer.stopped(),
+                    Err(error) => Err(error.into()),
+                }
+            }
+            Ok(None) => Ok(None),
+            Err(error) => Err(error),
+        }
+    };
+    let mut result = stopping_with(work, &destination, &transfer.cancelled).await;
+    if matches!(result, Ok(None)) && destination.closed.is_cancelled() {
+        result = Err(FilesError::Message("Tab tujuan sudah ditutup".to_owned()));
+    }
+    let copied = source.finish(&what, result, describe)?;
+    Ok(copied.map(|(summary, _)| Copied::new(summary, directory)))
+}
+
+/// Menunggu `work` sampai selesai. Kalau tab `other` ditutup lebih dulu, `cancelled` dibatalkan dan `work` tetap ditunggu,
+/// supaya file sementaranya sempat dihapus.
+async fn stopping_with<T>(
+    work: impl Future<Output = T>,
+    other: &Files,
+    cancelled: &CancellationToken,
+) -> T {
+    tokio::pin!(work);
+    tokio::select! {
+        biased;
+        result = &mut work => result,
+        () = other.closed.cancelled() => {
+            cancelled.cancel();
+            work.await
+        }
+    }
 }
 
 /// Menghapus `paths` beserta isinya setelah user menyetujuinya di dialog native. Hasilnya jumlah yang dihapus, atau `None`

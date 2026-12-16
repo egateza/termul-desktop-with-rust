@@ -558,6 +558,28 @@ export function uploadFiles(
   });
 }
 
+/**
+ * Salin antar-server: `paths` di tab `tab` langsung ke folder `directory` di tab `target`. Rust menanyakannya lewat dialog
+ * native, juga sebelum menimpa. `null` kalau dibatalkan.
+ */
+export function copyFiles(
+  tab: number,
+  transfer: number,
+  paths: string[],
+  target: number,
+  directory: string,
+  onProgress: (progress: TransferProgress) => void,
+): Promise<CopyResult | null> {
+  return invoke("sftp_copy", {
+    id: tab,
+    transfer,
+    paths,
+    target,
+    directory,
+    onProgress: new Channel<TransferProgress>(onProgress),
+  });
+}
+
 /** Dikonfirmasi Rust lewat dialog native. Hasilnya jumlah yang dihapus, termasuk isi folder. `null` kalau dibatalkan. */
 export function deleteFiles(
   tab: number,

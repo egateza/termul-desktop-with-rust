@@ -9,11 +9,12 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use suppaftp::list::{File as Listed, ListParser, PosixPexQuery};
 use suppaftp::{FtpError, Status};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
 use super::{COMMAND_TIMEOUT, Ftp, Guard, command};
+use crate::copy::Found;
 use crate::download::{Fetch, Job as DownloadJob, Output, Plan, local_error, run_download};
 use crate::manage::{new_path, require_entry};
 use crate::upload::{
@@ -50,14 +51,20 @@ impl Ftp {
     /// Path absolut tanpa `.`, `..`, dan `//`. Path relatif dihitung dari folder awal setelah login. Gagal kalau bukan
     /// folder yang bisa dibuka.
     pub async fn canonicalize(&self, path: &str) -> Result<String, SftpError> {
-        let path = if path.starts_with('/') {
-            normalize(path)
-        } else {
-            normalize(&paths::join_text(&self.home, path))
-        };
+        let path = self.file_path(path);
         let mut stream = self.lock().await?;
         self.note(enter(&mut stream, &path).await)?;
         Ok(path)
+    }
+
+    /// Seperti [`Ftp::canonicalize`], tanpa memeriksa apa pun di server. Symlink tidak bisa diikuti lewat FTP, jadi
+    /// path-nya hanya dirapikan.
+    pub fn file_path(&self, path: &str) -> String {
+        if path.starts_with('/') {
+            normalize(path)
+        } else {
+            normalize(&paths::join_text(&self.home, path))
+        }
     }
 
     /// Isi folder tanpa `.` dan `..`, sesuai urutan server.
@@ -97,9 +104,13 @@ impl Ftp {
 
     /// File atau folder tujuan yang sudah ada di server.
     pub async fn existing(&self, plan: &UploadPlan) -> Result<Vec<String>, SftpError> {
+        self.existing_paths(&plan.roots).await
+    }
+
+    pub(crate) async fn existing_paths(&self, paths: &[String]) -> Result<Vec<String>, SftpError> {
         let mut stream = self.lock().await?;
         let mut existing = Vec::new();
-        for path in &plan.roots {
+        for path in paths {
             if self.note(self.stat_in(&mut stream, path).await)?.is_some() {
                 existing.push(path.clone());
             }
@@ -117,6 +128,102 @@ impl Ftp {
         progress: &(dyn Fn(u64) + Sync),
     ) -> Result<Summary, SftpError> {
         run_upload(self, plan, overwrite, cancelled, progress).await
+    }
+
+    /// `path` untuk disalin ke server lain: jenis, ukuran, dan mode-nya. Symlink yang dipilih diikuti kalau menuju folder;
+    /// selain itu dianggap file.
+    pub(crate) async fn stat_followed(&self, path: &str) -> Result<Found, SftpError> {
+        let mut stream = self.lock().await?;
+        let found = async {
+            let entry = self.stat_in(&mut stream, path).await?;
+            let entry = entry.ok_or_else(|| SftpError::NotFound(path.to_owned()))?;
+            let kind = match (entry.kind, entry.link) {
+                (_, true) if enter(&mut stream, path).await.is_ok() => Kind::Directory,
+                (_, true) => Kind::File,
+                (kind, false) => kind,
+            };
+            Ok(Found {
+                kind,
+                size: entry.size,
+                mode: entry.mode,
+            })
+        };
+        self.note(found.await)
+    }
+
+    /// Mengunduh satu file ke path lokal tertentu, dan menimpa yang sudah ada. Hasilnya versi sebelum dibaca, seperti
+    /// [`crate::Sftp::download_to`].
+    pub async fn download_to(
+        &self,
+        remote: &str,
+        local: &Path,
+        progress: &(dyn Fn(u64) + Sync),
+    ) -> Result<Version, SftpError> {
+        let version = self.version(remote).await?;
+        let version = version.ok_or_else(|| SftpError::NotFound(remote.to_owned()))?;
+        let job = DownloadJob {
+            remote: remote.as_bytes().to_vec(),
+            local: local.to_owned(),
+            size: version.size,
+        };
+        self.fetch_file(&job, true, progress).await?;
+        Ok(version)
+    }
+
+    /// Seperti [`crate::Sftp::upload_content`]: kalau `expected` sudah bukan versi yang ada di server, hasilnya
+    /// [`SftpError::Changed`] dan tidak ada yang ditimpa.
+    pub(crate) async fn upload_content(
+        &self,
+        mut content: &[u8],
+        local: &Path,
+        remote: &str,
+        expected: Option<Version>,
+        cancelled: &CancellationToken,
+        progress: &(dyn Fn(u64) + Sync),
+    ) -> Result<Version, SftpError> {
+        let job = UploadJob {
+            local: local.to_owned(),
+            remote: remote.to_owned(),
+            mode: None,
+        };
+        let expected = expected.map_or(Expected::Nothing, Expected::Only);
+        match self
+            .put_file(&mut content, &job, expected, cancelled, progress)
+            .await
+        {
+            Err(SftpError::Exists(path)) => Err(SftpError::Changed(path)),
+            result => result,
+        }
+    }
+
+    /// Seperti [`crate::Sftp::require_replaceable`], sebisanya lewat FTP: harus file biasa, dan folder-nya menerima file
+    /// sementara untuk upload. Pemilik file tidak bisa diperiksa (ADR 0018). Folder yang menolak file baru menghasilkan
+    /// [`SftpError::Denied`].
+    pub async fn require_replaceable(&self, path: &str) -> Result<(), SftpError> {
+        let mut stream = self.lock().await?;
+        let checked = async {
+            match self.stat_in(&mut stream, path).await? {
+                None => return Err(SftpError::NotFound(path.to_owned())),
+                Some(entry) if entry.kind != Kind::File || entry.link => {
+                    return Err(SftpError::NotAFile(path.to_owned()));
+                }
+                Some(_) => {}
+            }
+            let temp = String::from_utf8_lossy(&sibling(path.as_bytes(), "tmp")).into_owned();
+            let mut empty: &[u8] = &[];
+            match timeout(COMMAND_TIMEOUT, stream.put_file(temp.as_str(), &mut empty)).await {
+                Err(_) => return Err(SftpError::TimedOut),
+                Ok(Err(FtpError::UnexpectedResponse(response)))
+                    if is_refused(response.status.code()) =>
+                {
+                    return Err(SftpError::Denied(path.to_owned()));
+                }
+                Ok(Err(error)) => return Err(super::file_error(error, path)),
+                Ok(Ok(_)) => {}
+            }
+            command(stream.rm(temp.as_str()), path).await
+        };
+        self.note(checked.await)
     }
 
     pub async fn make_directory(&self, directory: &str, name: &str) -> Result<(), SftpError> {
@@ -270,10 +377,7 @@ impl Ftp {
         if self.machine_listing {
             return match timeout(COMMAND_TIMEOUT, stream.mlst(Some(path))).await {
                 Err(_) => Err(SftpError::TimedOut),
-                Ok(Ok(line)) => Ok(parse(&line, true).map(|entry| Entry {
-                    name: paths::name(path).to_owned(),
-                    ..entry
-                })),
+                Ok(Ok(line)) => Ok(parse_stat(&line, paths::name(path))),
                 Ok(Err(FtpError::UnexpectedResponse(_))) => Ok(None),
                 Ok(Err(error)) => Err(super::file_error(error, path)),
             };
@@ -398,10 +502,27 @@ impl Ftp {
         progress: &(dyn Fn(u64) + Sync),
     ) -> Result<u64, SftpError> {
         let label = String::from_utf8_lossy(&job.remote).into_owned();
+        let (temp, mut output) = Output::create(&job.local).await?;
+        let failed = |error| local_error(&job.local, error);
+        let done = self
+            .read_file(&label, &mut output, &failed, progress)
+            .await?;
+        Output::finish(temp, output, &job.local, overwrite).await?;
+        Ok(done)
+    }
+
+    /// Isi `remote` ke `output`. Kegagalan menulis ke `output` menjadi `failed`, dan koneksi ini tidak dipakai lagi:
+    /// transfer yang ditinggalkan di tengah jalan meninggalkan jawaban server yang belum dibaca.
+    pub(crate) async fn read_file(
+        &self,
+        remote: &str,
+        output: &mut (dyn AsyncWrite + Send + Unpin),
+        failed: &(dyn Fn(std::io::Error) -> SftpError + Sync),
+        progress: &(dyn Fn(u64) + Sync),
+    ) -> Result<u64, SftpError> {
         let mut stream = self.lock().await?;
         let copied = async {
-            let mut transfer = command(stream.retr_as_stream(label.as_str()), &label).await?;
-            let (temp, mut output) = Output::create(&job.local).await?;
+            let mut transfer = command(stream.retr_as_stream(remote), remote).await?;
             let mut buffer = vec![0; BUFFER];
             let mut done = 0;
             loop {
@@ -412,15 +533,15 @@ impl Ftp {
                 if read == 0 {
                     break;
                 }
-                output
-                    .write_all(&buffer[..read])
-                    .await
-                    .map_err(|error| local_error(&job.local, error))?;
+                if let Err(error) = output.write_all(&buffer[..read]).await {
+                    self.broken.store(true, Ordering::Relaxed);
+                    return Err(failed(error));
+                }
                 done += read as u64;
                 progress(done);
             }
-            command(transfer.finish(), &label).await?;
-            Output::finish(temp, output, &job.local, overwrite).await?;
+            command(transfer.finish(), remote).await?;
+            output.flush().await.map_err(failed)?;
             Ok(done)
         };
         self.note(copied.await)
@@ -481,7 +602,8 @@ impl Ftp {
         };
         let result = match written.await {
             Ok(done) => {
-                if let Some(mode) = existing.as_ref().and_then(|entry| entry.mode) {
+                let mode = existing.as_ref().and_then(|entry| entry.mode).or(job.mode);
+                if let Some(mode) = mode {
                     // Server tanpa SITE CHMOD tetap bisa dipakai; file barunya memakai mode bawaan server.
                     let _ = command(stream.site(format!("CHMOD {mode:o} {temp}")), label).await;
                 }
@@ -690,6 +812,33 @@ fn parse(line: &str, machine: bool) -> Option<Entry> {
     })
 }
 
+/// Jawaban `MLST` untuk `name`. Berbeda dengan `MLSD`, pathname-nya biasanya path lengkap (`/folder/file`), dan folder
+/// yang ditanyakan bisa ditandai `cdir`. Pathname dari server diganti `name` supaya baris itu terbaca seperti `MLSD`.
+fn parse_stat(line: &str, name: &str) -> Option<Entry> {
+    let facts = line.split_once("; ").map_or("", |(facts, _)| facts);
+    let facts: Vec<String> = facts
+        .split(';')
+        .filter(|fact| !fact.is_empty())
+        .map(|fact| match fact.split_once('=') {
+            Some((key, value))
+                if key.eq_ignore_ascii_case("type")
+                    && ["cdir", "pdir"]
+                        .iter()
+                        .any(|own| value.eq_ignore_ascii_case(own)) =>
+            {
+                "type=dir".to_owned()
+            }
+            _ => fact.to_owned(),
+        })
+        .collect();
+    let line = if facts.is_empty() {
+        format!(" {name}")
+    } else {
+        format!("{}; {name}", facts.join(";"))
+    };
+    parse(&line, true)
+}
+
 /// Baris `ls -l`: jenis lalu sembilan huruf izin.
 fn is_posix_listing(line: &str) -> bool {
     let mut characters = line.chars();
@@ -749,6 +898,11 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let day_of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
     let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
     era * 146_097 + day_of_era - 719_468
+}
+
+/// Jawaban server yang menolak membuat file: tanpa izin (550, 553), atau perlu akun/login lain (530, 532).
+fn is_refused(code: u32) -> bool {
+    matches!(code, 530 | 532 | 550 | 553)
 }
 
 /// `/a/./b/../c//` menjadi `/a/c`.
@@ -812,6 +966,36 @@ mod tests {
         assert_eq!(entry.modified, Some(1_705_307_405));
         assert!(parse("type=cdir;modify=20240115083005; /srv", true).is_none());
         assert!(parse("type=pdir;modify=20240115083005; ..", true).is_none());
+    }
+
+    #[test]
+    fn jawaban_mlst_dengan_path_lengkap_tetap_terbaca() {
+        // Seperti jawaban Pure-FTPd dan ProFTPD; vsftpd tidak punya MLST.
+        let line =
+            "type=file;size=61851;modify=20261216001900;UNIX.mode=0644; /multibiller/LIST-PDAM.txt";
+        let entry = parse_stat(line, "LIST-PDAM.txt").unwrap_or_else(|| panic!("harus terbaca"));
+        assert_eq!(
+            (entry.name.as_str(), entry.kind, entry.size, entry.mode),
+            ("LIST-PDAM.txt", Kind::File, 61_851, Some(0o644))
+        );
+        let folder = parse_stat(
+            "type=cdir;modify=20261216001900; /multibiller",
+            "multibiller",
+        );
+        let folder = folder.unwrap_or_else(|| panic!("harus terbaca"));
+        assert_eq!(
+            (folder.name.as_str(), folder.kind),
+            ("multibiller", Kind::Directory)
+        );
+        let named = parse_stat("Type=File;Size=3; laporan.csv", "laporan.csv");
+        assert_eq!(named.map(|entry| entry.size), Some(3));
+    }
+
+    #[test]
+    fn hanya_penolakan_izin_yang_menjadi_lihat_saja() {
+        assert!([530, 532, 550, 553].into_iter().all(is_refused));
+        // Disk penuh atau server sibuk bukan soal izin.
+        assert!(![421, 450, 451, 452, 552].into_iter().any(is_refused));
     }
 
     #[test]

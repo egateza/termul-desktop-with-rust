@@ -10,7 +10,7 @@ use russh_sftp::client::error::Error as ProtocolError;
 use russh_sftp::protocol::{FileAttributes, OpenFlags, StatusCode};
 use tempfile::NamedTempFile;
 use tokio::fs::File;
-use tokio::io::{AsyncWriteExt, BufWriter};
+use tokio::io::{AsyncWrite, AsyncWriteExt, BufWriter};
 use tokio::task::spawn_blocking;
 
 use crate::{CHUNK, Kind, MAX_DEPTH, MAX_ITEMS, Sftp, SftpError, Summary, Version, paths};
@@ -222,15 +222,54 @@ impl Sftp {
     ) -> Result<u64, SftpError> {
         let failed = |source| local_error(&job.local, source);
         let (temp, mut output) = Output::create(&job.local).await?;
+        let done = self
+            .read_to(handle, job.size, label, &mut output, &failed, progress)
+            .await?;
+        Output::finish(temp, output, &job.local, overwrite).await?;
+        Ok(done)
+    }
+
+    /// Isi `remote` ke `output`, untuk salin antar-server. `size` dari isi folder; file yang sudah berubah ukurannya tetap
+    /// tersalin utuh. Kegagalan menulis ke `output` menjadi `failed`.
+    pub(crate) async fn read_file(
+        &self,
+        remote: &str,
+        size: u64,
+        output: &mut (dyn AsyncWrite + Send + Unpin),
+        failed: &(dyn Fn(io::Error) -> SftpError + Sync),
+    ) -> Result<u64, SftpError> {
+        let opened = self
+            .0
+            .open(remote, OpenFlags::READ, FileAttributes::empty())
+            .await;
+        let handle = opened
+            .map_err(|error| SftpError::new(error, remote))?
+            .handle;
+        let read = self
+            .read_to(handle.as_ref(), size, remote, output, failed, &|_| {})
+            .await;
+        let _ = self.0.close(handle).await;
+        read
+    }
+
+    async fn read_to(
+        &self,
+        handle: &[u8],
+        size: u64,
+        label: &str,
+        output: &mut (dyn AsyncWrite + Send + Unpin),
+        failed: &(dyn Fn(io::Error) -> SftpError + Sync),
+        progress: &(dyn Fn(u64) + Sync),
+    ) -> Result<u64, SftpError> {
         let mut done = 0;
 
         // Bagian yang ukurannya sudah diketahui dibaca dengan banyak permintaan sekaligus. Tanpa itu, kecepatannya
         // dibatasi satu potongan per perjalanan ke server.
         let chunk = u64::from(CHUNK);
-        let mut chunks = stream::iter((0..job.size.div_ceil(chunk)).map(|index| {
+        let mut chunks = stream::iter((0..size.div_ceil(chunk)).map(|index| {
             let offset = index * chunk;
             // Muat di u32 karena paling besar CHUNK.
-            let length = (job.size - offset).min(chunk) as u32;
+            let length = (size - offset).min(chunk) as u32;
             async move {
                 let data = self.read_chunk(handle, offset, length, label).await?;
                 Ok::<_, SftpError>((data.len() < length as usize, data))
@@ -256,8 +295,7 @@ impl Sftp {
             progress(done);
             ended = data.len() < CHUNK as usize;
         }
-
-        Output::finish(temp, output, &job.local, overwrite).await?;
+        output.flush().await.map_err(failed)?;
         Ok(done)
     }
 

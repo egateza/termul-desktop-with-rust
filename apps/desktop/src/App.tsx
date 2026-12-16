@@ -2,7 +2,7 @@ import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState }
 import { EditsDialog } from "./EditsDialog";
 import { emitFileDrag } from "./fileDrag";
 import { baseName, printable } from "./files";
-import { FilePanel } from "./FilePanel";
+import { type CopyTarget, FilePanel, type FolderChange } from "./FilePanel";
 import { type FormTarget, HostManager } from "./HostManager";
 import { DotGrid } from "./DotGrid";
 import { HostPanel, type PanelTarget } from "./HostPanel";
@@ -134,6 +134,22 @@ export function App() {
   const [transfers, setTransfers] = useState<ReadonlyMap<number, number>>(new Map());
   const reportTransfers = useCallback((tab: number, count: number) => {
     setTransfers((existing) => (existing.get(tab) === count ? existing : new Map(existing).set(tab, count)));
+  }, []);
+  /** Folder yang sedang dibuka di panel file tiap tab yang tersambung, untuk tujuan "Unggah ke". */
+  const [folders, setFolders] = useState<ReadonlyMap<number, string>>(new Map());
+  const reportFolder = useCallback((tab: number, path: string | null) => {
+    setFolders((existing) => {
+      if ((existing.get(tab) ?? null) === path) {
+        return existing;
+      }
+      const next = new Map(existing);
+      return path === null ? (next.delete(tab), next) : next.set(tab, path);
+    });
+  }, []);
+  /** Isi folder yang terakhir diubah dari panel lain, supaya panel tab itu memuat ulang. */
+  const [folderChange, setFolderChange] = useState<FolderChange | null>(null);
+  const reportChange = useCallback((tab: number, directory: string) => {
+    setFolderChange((old) => ({ tab, directory, serial: (old?.serial ?? 0) + 1 }));
   }, []);
   /** Yang sedang ditanyakan sebelum ditutup. */
   /** `title` = judul konfirmasinya, sama dengan pilihan yang diklik. */
@@ -343,6 +359,14 @@ export function App() {
   const current = tabs.map((tab): Tab =>
     tab.kind === "ssh" ? { ...tab, host: hosts.get(tab.host.id) ?? tab.host } : tab,
   );
+  /** Panel file tab lain yang tersambung dan sudah membuka folder, urut posisi tab. */
+  const copyTargets = (from: number): CopyTarget[] =>
+    current.flatMap((tab) => {
+      const path = folders.get(tab.id);
+      return tab.kind === "ssh" && tab.id !== from && path !== undefined && connected.has(tab.session)
+        ? [{ tab: tab.id, hostName: tab.host.name, path }]
+        : [];
+    });
   // Terminal lokal tidak ditanyakan saat ditutup: tidak ada koneksi, transfer, atau edit yang ikut hilang.
   const openTabs: OpenTab[] = current.map((tab) => ({
     id: tab.id,
@@ -757,6 +781,11 @@ export function App() {
                     localPanel={settings.fileLocalPanel}
                     onLocalPanel={(fileLocalPanel) => changeSettings({ fileLocalPanel })}
                     hostName={tab.host.name}
+                    sudo={!isFtp(tab.host)}
+                    copyTargets={copyTargets(tab.id)}
+                    onFolder={reportFolder}
+                    changed={folderChange}
+                    onChanged={reportChange}
                     connected={connected.has(tab.session)}
                     visible={(filesTabs.includes(tab.id) || tab.filesOnly) && tab.id === active}
                     fill={tab.filesOnly}

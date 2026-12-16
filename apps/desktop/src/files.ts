@@ -65,6 +65,12 @@ export function printable(name: string): string {
   return name.replace(/[\p{Cc}\u200e\u200f\u2028-\u202e\u2066-\u2069]/gu, "\ufffd");
 }
 
+/** Path panjang dipotong di depan supaya menu tidak terlalu lebar: `…/var/www/app`. */
+export function shortPath(path: string, length = 40): string {
+  const characters = [...path];
+  return characters.length <= length ? path : `…${characters.slice(characters.length - length + 1).join("")}`;
+}
+
 /** Nama yang bisa dibuat di server. Rust memeriksanya lagi. */
 export function isNewName(name: string): boolean {
   return name !== "" && name !== "." && name !== ".." && !/[/\p{Cc}]/u.test(name);

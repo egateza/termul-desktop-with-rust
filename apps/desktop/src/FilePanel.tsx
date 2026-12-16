@@ -31,6 +31,7 @@ import {
   nameFilter,
   parentPath,
   printable,
+  shortPath,
   type Sort,
   type SortKey,
   sortEntries,
@@ -42,6 +43,7 @@ import { Icon, type IconName } from "./icons";
 import {
   cancelTransfer,
   changeFiles,
+  copyFiles,
   type CopyResult,
   deleteFiles,
   downloadFiles,
@@ -85,6 +87,21 @@ type Editing =
   | { kind: "rename"; name: string }
   | { kind: "mode"; entries: RemoteEntry[] };
 
+/** Panel file di tab lain yang bisa menerima salinan langsung dari server ini ("Unggah ke"). */
+export interface CopyTarget {
+  tab: number;
+  hostName: string;
+  /** Folder yang sedang dibuka di sana. */
+  path: string;
+}
+
+/** Isi `directory` di tab `tab` berubah karena pekerjaan dari panel lain. `serial` membedakan perubahan yang sama. */
+export interface FolderChange {
+  tab: number;
+  directory: string;
+  serial: number;
+}
+
 /** Menu "Buka dengan" untuk satu file. */
 interface OpenWithMenu {
   entry: RemoteEntry;
@@ -110,6 +127,15 @@ interface Props {
   localPanel: boolean;
   onLocalPanel: (shown: boolean) => void;
   hostName: string;
+  /** Host SSH: file bisa diedit sebagai root lewat sudo. Host FTP tidak (ADR 0018). */
+  sudo: boolean;
+  /** Tujuan "Unggah ke": panel file di tab lain yang tersambung dan sudah membuka folder, urut posisi tab. */
+  copyTargets: CopyTarget[];
+  /** Folder yang sedang dibuka, atau `null` kalau tidak tersambung. Untuk daftar tujuan "Unggah ke" di panel lain. */
+  onFolder: (tab: number, path: string | null) => void;
+  /** Perubahan terakhir dari panel lain; folder itu dimuat ulang kalau sedang dibuka. */
+  changed: FolderChange | null;
+  onChanged: (tab: number, directory: string) => void;
   connected: boolean;
   /** Panel tab lain tetap hidup, supaya foldernya tidak berubah dan unduhannya tetap terlihat. */
   visible: boolean;
@@ -126,7 +152,8 @@ interface Props {
 const clampWidth = (value: number) => Math.round(Math.min(WIDTH.max, Math.max(WIDTH.min, value)));
 
 export function FilePanel(props: Props) {
-  const { tab, hostId, uploads, openWith, columns: chosenColumns, onColumns, hostName, connected, visible } = props;
+  const { tab, hostId, uploads, openWith, columns: chosenColumns, onColumns, hostName, sudo, connected, visible } = props;
+  const { copyTargets, onFolder, changed, onChanged } = props;
   const { width, onWidth, onClose, onNotify, localPanel, onLocalPanel } = props;
   const localDropId = `local-${tab}`;
   const remoteDropId = `remote-${tab}`;
@@ -155,6 +182,7 @@ export function FilePanel(props: Props) {
     bookmarks?: HostBookmarks;
     columns?: boolean;
     openWith?: OpenWithMenu;
+    copyTo?: boolean;
   } | null>(null);
   const wanted = useMemo(() => fileColumns(chosenColumns), [chosenColumns]);
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -320,6 +348,20 @@ export function FilePanel(props: Props) {
       load(directory, pick);
     }
   };
+  const shownFolder = connected ? (folder?.path ?? null) : null;
+  useEffect(() => onFolder(tab, shownFolder), [tab, shownFolder, onFolder]);
+  useEffect(() => () => onFolder(tab, null), [tab, onFolder]);
+  // Selalu versi terbaru, supaya perubahan yang sama tidak dimuat ulang dua kali.
+  const reloadLatest = useRef(reloadIfShown);
+  useEffect(() => {
+    reloadLatest.current = reloadIfShown;
+  });
+  useEffect(() => {
+    if (changed?.tab === tab) {
+      reloadLatest.current(changed.directory);
+    }
+  }, [changed, tab]);
+
   /** Pekerjaan yang lama, tampil di daftar bawah sejak progres pertamanya. */
   const track = <T,>(
     icon: IconName,
@@ -420,6 +462,34 @@ export function FilePanel(props: Props) {
       setDropping(false);
     };
   }, [visible, usable]);
+
+  /** Salin antar-server, langsung dari server ini ke folder yang sedang dibuka di panel `target`. */
+  const copyTo = (target: CopyTarget, entries: RemoteEntry[]) => {
+    if (!usable || entries.length === 0) {
+      return;
+    }
+    const paths = pathsOf(folder.path, entries);
+    const host = printable(target.hostName);
+    track("upload", t.files.copyName(nameOf(entries), host), (id, onProgress) =>
+      copyFiles(tab, id, paths, target.tab, target.path, onProgress),
+    )
+      .then(
+        (result) =>
+          result &&
+          notifyCopied(result, (files, size, folder) => t.files.copiedTo(files, size, host, folder), t.files.uploadSkipped),
+        (reason: unknown) => onNotify(t.files.copyFailed(printable(String(reason))), { failed: true }),
+      )
+      // Juga setelah gagal atau dibatalkan: sebagian isinya bisa sudah terkirim.
+      .finally(() => onChanged(target.tab, target.path));
+  };
+  const copyToGroups = (entries: RemoteEntry[]): MenuItem[][] => [
+    copyTargets.map((target) => ({
+      icon: "sftp",
+      label: t.files.copyTarget(printable(target.hostName), shortPath(printable(target.path))),
+      run: () => copyTo(target, entries),
+    })),
+    [],
+  ];
 
   const remove = (entries: RemoteEntry[]) => {
     if (!usable || entries.length === 0) {
@@ -613,15 +683,19 @@ export function FilePanel(props: Props) {
     }
     if (single?.kind === "file") {
       forPicked.push(
+        { icon: "file", label: t.files.open, keys: "Enter", run: () => open(single) },
         { icon: "edit", label: t.files.edit, run: () => openFile(single, "edit") },
         { icon: "show", label: t.files.view, run: () => openFile(single, "view") },
-        { icon: "lock", label: t.files.editAsRoot, run: () => openFile(single, "root") },
-        { icon: "open-external", label: t.files.openWith, run: () => showOpenWith(single, lastMenu) },
       );
+      if (sudo) {
+        forPicked.push({ icon: "lock", label: t.files.editAsRoot, run: () => openFile(single, "root") });
+      }
+      forPicked.push({ icon: "open-external", label: t.files.openWith, run: () => showOpenWith(single, lastMenu) });
     }
     if (first) {
       forPicked.push(
         { icon: "download", label: t.files.download, run: () => download(picked) },
+        { icon: "upload", label: t.files.uploadToServer, run: () => setMenu({ ...lastMenu, copyTo: true }) },
         { icon: "copy", label: t.files.copyPath, run: () => copyPaths(pathsOf(path, picked)) },
       );
     }
@@ -1187,7 +1261,9 @@ export function FilePanel(props: Props) {
                 ? bookmarkGroups(folder.path, menu.bookmarks)
                 : menu.openWith
                   ? openWithGroups(menu.openWith)
-                  : menuGroups(folder.path)
+                  : menu.copyTo
+                    ? copyToGroups(picked)
+                    : menuGroups(folder.path)
           }
           titles={
             menu.bookmarks
@@ -1196,7 +1272,7 @@ export function FilePanel(props: Props) {
                 ? [t.files.openWithEditors, menu.openWith.list.textEditors ? t.files.openWithTextEditors : undefined]
                 : undefined
           }
-          empty={menu.bookmarks && t.files.bookmarkEmpty}
+          empty={menu.bookmarks ? t.files.bookmarkEmpty : menu.copyTo ? t.files.uploadToNone : undefined}
           note={menu.columns && columns.length < wanted.length ? t.files.columnsHidden : undefined}
           at={menu}
           onClose={() => {
