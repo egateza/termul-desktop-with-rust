@@ -32,6 +32,7 @@ Perintah ini menanyakan password, lalu membuat `termul-rust.key` (privat) dan `t
    berubah. Nomor yang sudah dirilis tidak dipakai lagi.
 2. Tulis catatan rilis untuk pengguna di `docs/release-notes/v<versi>.md`. Isinya juga tampil di aplikasi ("Yang baru"),
    yang hanya mengenal judul, daftar satu tingkat, paragraf, blok kode, tebal, dan `kode`; link tampil sebagai teks.
+   Bagian "Memasang" menjelaskan Windows dan macOS; salin dari catatan rilis sebelumnya.
 3. Coba build tanpa menerbitkan:
    ```powershell
    pwsh tools/release.ps1 -DryRun
@@ -48,6 +49,18 @@ Perintah ini menanyakan password, lalu membuat `termul-rust.key` (privat) dan `t
 | `-DryRun` | Build dan periksa saja. Boleh dari kode yang belum di-commit |
 | `-Prerelease` | Rilis uji: ditandai *Pre-release*, tidak menjadi *Latest*, dan tidak ditawarkan ke pemakai rilis biasa |
 | `-Draft` | Belum terlihat orang lain sampai **Publish release** diklik di GitHub |
+
+## macOS
+
+Setelah rilis terbit, workflow `.github/workflows/macos.yml` membangun `.dmg` universal (Apple Silicon dan Intel) dari
+tag itu dan mengunggahnya ke rilis yang sama, biasanya 20 sampai 30 menit kemudian. Tidak ada langkah tambahan. Kalau
+build-nya gagal, rilis Windows tetap terbit; jalankan ulang job-nya di tab Actions.
+
+- Build-nya juga bisa dijalankan manual dari tab Actions (**Run workflow**). Hasilnya hanya artifact untuk dicoba.
+- Aplikasinya ditandatangani ad-hoc, bukan dengan sertifikat Apple, jadi macOS memperingatkan saat pertama dibuka.
+  Catatan rilis menjelaskan cara membukanya.
+- Tidak ada tanda tangan update, karena kunci update tidak pernah masuk CI. Pemakai macOS memasang versi baru secara
+  manual (ADR 0021).
 
 ## Yang diperiksa script
 
@@ -66,6 +79,8 @@ Rilis dibatalkan kalau:
 | `TermUL-Rust_<versi>_x64-setup.exe` | Installer Windows |
 | `THIRD-PARTY-LICENSES.txt` | Lisensi semua komponen di dalam aplikasi; juga ikut terpasang |
 | `SHA256SUMS.txt` | Hash kedua file di atas |
+| `TermUL-Rust_<versi>_universal.dmg` | Aplikasi macOS, diunggah workflow macOS |
+| `SHA256SUMS-macos.txt` | Hash file `.dmg` |
 
 Untuk update dari aplikasi juga ada:
 

@@ -414,7 +414,10 @@ Fitur Fase 3 lainnya:
 ## Fase 4: macOS
 
 - [ ] Keychain, dialog secret native, vibrancy, shortcut Cmd
-- [ ] Uji xterm.js di WKWebView, build `.dmg`, signing dan notarization
+- [ ] Uji xterm.js di WKWebView, build `.dmg`, signing dan notarization. Build `.dmg` dikerjakan lebih awal atas
+  permintaan user 2026-12-16 (ADR 0021): workflow `macos.yml` membangun `.dmg` universal untuk setiap rilis dan
+  mengunggahnya ke rilis yang sama, ditandatangani ad-hoc, tanpa update dari aplikasi. Tersisa: signing dan notarization
+  dengan sertifikat Apple, update dari aplikasi, dan uji xterm.js di WKWebView
 
 Supaya tidak ada kejutan, build macOS dijalankan di CI sejak awal Fase 2.
 
