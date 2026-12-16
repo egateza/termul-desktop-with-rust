@@ -169,8 +169,9 @@ const art = {
   'refresh': [S('teal', 'M19.42 9A8 8 0 1 0 19.98 12.5M19.5 4V9h-5', 2.75)],
   'run': [F('green', 'M6 4.6v14.8a1.75 1.75 0 0 0 2.65 1.5l12.2-7.4a1.75 1.75 0 0 0 0-3L8.65 3.1A1.75 1.75 0 0 0 6 4.6z')],
   'stop': [R('red', 4.5, 4.5, 15, 15, 3)],
-  'enable': [R('green', 1.5, 6, 21, 12, 6), C('white', 16.5, 12, 4)],
-  'disable': [R('mist', 1.5, 6, 21, 12, 6), C('white', 7.5, 12, 4)],
+  'enable': [disc('green'), S('white', 'M8.63 8.73A5.25 5.25 0 1 0 15.37 8.73M12 5.75v6', 2.25)],
+  // Coretan dibuat "memotong" simbol: goresan lebar warna latar dulu, lalu coretan putih di atasnya.
+  'disable': [disc('mist'), S('white', 'M8.63 8.73A5.25 5.25 0 1 0 15.37 8.73M12 5.75v6', 2.25), S('mist', 'M6.5 6.5l11 11', 5), S('white', 'M6.75 6.75l10.5 10.5', 2.25)],
   'filter': [S('slate', 'M3.5 6.5h17', 3), S('mist', 'M7 12h10', 3), S('pink', 'M10.75 17.5h2.5', 3)],
   'sort': [S('slate', 'M7.5 20v-15.5M3.5 8.5l4-4 4 4', 2.75), S('pink', 'M16.5 4v15.5M12.5 15.5l4 4 4-4', 2.75)],
   'favorite': [B('amber', STAR)],

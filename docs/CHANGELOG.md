@@ -9,6 +9,8 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
   masuk daftar host atau vault, dan hilang saat tab terakhirnya ditutup. Password ditanyakan lewat dialog native setiap
   kali; host key dan sertifikat FTPS tetap diingat. Isian koneksi form host dipindah ke komponen `ConnectionFields`
   supaya dipakai bersama, isian awal host ke `EMPTY_HOST`, dan pilihan jump host ke `jumpHostsFrom` (`hosts.ts`).
+- **Ikon `enable` dan `disable` disalin ulang dari prototyper `termul-icon-pack`** (permintaan user). Bentuk sakelar
+  diganti simbol daya: utuh untuk Aktifkan, dicoret untuk Nonaktifkan, di Termul Line dan Termul Flat.
 
 ## 2026-12-15
 
