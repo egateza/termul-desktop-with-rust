@@ -6,6 +6,9 @@ node_modules/
 *.tsbuildinfo
 *.log
 
+# Workspace VS Code berbeda di tiap komputer
+*.code-workspace
+
 # File metadata Finder di macOS
 .DS_Store
 
