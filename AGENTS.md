@@ -17,6 +17,10 @@ Baca [docs/PLAN.md](docs/PLAN.md) sebelum mulai: fase, cakupan MVP, stack, struk
   berubah, alasannya). Buat file itu kalau belum ada.
 - Keputusan arsitektur atau keamanan dicatat di `docs/adr/`.
 - Commit hanya kalau user meminta. Satu task satu commit, format `feat(ssh): ...`, `fix(vault): ...`.
+- Satu pekerjaan satu branch, dibuat dari `main` terbaru sebelum mulai, dengan nama `<bagian>/<pekerjaan>`, misalnya
+  `ftp/edit-file`, `desktop/quick-connect`, atau `fix/ftp-mlst`. Jangan menumpuk pekerjaan lain di branch yang sama.
+- Branch masuk ke `main` lewat PR setelah CI lolos, lalu dihapus. Jangan push langsung ke `main`. Push dan PR hanya
+  kalau user meminta. Rilis tetap hanya dari `main`.
 
 ## Versi Java sebagai acuan
 
