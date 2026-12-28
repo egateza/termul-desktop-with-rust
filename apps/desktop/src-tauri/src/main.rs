@@ -55,10 +55,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ));
     let config = Arc::new(ConfigStore::new(paths.config_file()));
     // Dialog native bisa muncul sebelum UI memuat pengaturannya.
-    texts::set_language(&config.load().settings.language);
+    let settings = config.load().settings;
+    texts::set_language(&settings.language);
+    prompts::set_icons(settings.icons);
     let vault = Arc::new(vault::Vault::new(
         &paths,
         Arc::new(prompts::WindowsKeyProtector),
+        Arc::clone(&profiles),
     ));
 
     tauri::Builder::default()
@@ -135,6 +138,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             hosts::host_change,
             hosts::host_save,
             hosts::host_delete,
+            hosts::user_delete,
+            hosts::user_save,
             hosts::host_import,
             hosts::host_import_file,
             hosts::host_export_preview,
@@ -159,6 +164,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ssh::ssh_open,
             ssh::ssh_input,
             ssh::ssh_inject,
+            ssh::ssh_inject_choices,
             ssh::ssh_resize,
             ssh::ssh_ack,
             ssh::ssh_close,

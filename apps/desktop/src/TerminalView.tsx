@@ -8,8 +8,10 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { isEmptyPrompt, isExitCommand } from "./exitGuard";
 import { useMessages } from "./i18n";
 import { Icon } from "./icons";
-import { clipboardText, nativeDialogOpen, type SessionNotice, type Settings, type TabState, type TerminalSession } from "./ipc";
+import { InjectButton } from "./InjectButton";
+import { clipboardText, type InjectKind, nativeDialogOpen, type PromptKind, type SessionNotice, type Settings, type TabState, type TerminalSession } from "./ipc";
 import { PasteDialog } from "./PasteDialog";
+import { passwordPrompt } from "./passwordPrompt";
 import { delayBefore } from "./reconnect";
 import { runsImmediately } from "./paste";
 import { SearchBar } from "./SearchBar";
@@ -32,6 +34,11 @@ import { terminalFontFamily } from "./theme";
 /** Konfirmasi digabung supaya tidak ada satu IPC per potongan. Harus jauh di bawah MAX_IN_FLIGHT di Rust. */
 const ACK_EVERY = 128 * 1024;
 
+/** Isi baris tempat kursor berada, juga saat user sedang menggulir ke atas. */
+function cursorLine(term: Terminal): string | undefined {
+  const buffer = term.buffer.active;
+  return buffer.getLine(buffer.baseY + buffer.cursorY)?.translateToString(true);
+}
 
 interface Props {
   /** Harus nilai yang sama selama tab hidup: nilai baru berarti terminal baru. */
@@ -93,6 +100,8 @@ export function TerminalView(props: Props) {
   /** Tombol yang menunggu konfirmasi keluar dari sesi. */
   const [exitAsk, setExitAsk] = useState<"enter" | "ctrlD" | null>(null);
   const [state, setState] = useState<TabState["kind"] | "connecting">("connecting");
+  /** Password yang sedang diminta di baris kursor. */
+  const [prompt, setPrompt] = useState<PromptKind | null>(null);
   const [lock] = useState(() => new SensitiveLock());
   const [locked, setLocked] = useState(false);
   /** Selama terminal ditinggalkan, user sempat memegang tab lain atau aplikasi lain. */
@@ -226,6 +235,8 @@ export function TerminalView(props: Props) {
         connectNow();
       }
     });
+    // Terminal lokal tidak punya password tersimpan. Paling banyak sekali per frame, setelah output selesai diproses.
+    const promptEvents = session.inject && term.onWriteParsed(() => setPrompt(passwordPrompt(cursorLine(term))));
     const bellEvents = term.onBell(() => ringBell(bell.current, onError));
     // `false` = xterm.js tidak meneruskan tombol ini ke server.
     term.attachCustomKeyEventHandler((event) => {
@@ -255,8 +266,7 @@ export function TerminalView(props: Props) {
       // tidak ditanya, karena menjalankannya ulang semudah menekan Enter.
       const exitKey = combo === "Enter" || combo === "NumpadEnter" ? "enter" : combo === "Ctrl+D" ? "ctrlD" : null;
       if (exitKey && live && session.kind === "ssh" && event.type === "keydown" && term.buffer.active.type === "normal") {
-        const buffer = term.buffer.active;
-        const line = buffer.getLine(buffer.baseY + buffer.cursorY)?.translateToString(true);
+        const line = cursorLine(term);
         if (exitKey === "enter" ? isExitCommand(line) : isEmptyPrompt(line)) {
           // Juga mencegah keypress, yang membuat xterm.js tetap mengirim Enter.
           event.preventDefault();
@@ -369,6 +379,7 @@ export function TerminalView(props: Props) {
       ended = false;
       live = false;
       setState("connecting");
+      setPrompt(null);
       onConnected(session, false);
       onEnded(session, null);
       let unacked = 0;
@@ -412,6 +423,7 @@ export function TerminalView(props: Props) {
       input.dispose();
       resize.dispose();
       bellEvents.dispose();
+      promptEvents?.dispose();
       void session.close();
       terminal.current = null;
       term.dispose();
@@ -487,6 +499,24 @@ export function TerminalView(props: Props) {
     setSnippets(false);
     terminal.current?.focus();
   };
+  const injectPrompted = (kind: InjectKind, user?: string) => {
+    // Disembunyikan sampai ada output berikutnya: klik kedua akan mengetik password di shell, terlihat di layar.
+    setPrompt(null);
+    const offerAgain = () => {
+      const term = terminal.current;
+      if (term) {
+        setPrompt(passwordPrompt(cursorLine(term)));
+      }
+    };
+    session
+      .inject?.(kind, user)
+      .then((sent) => !sent && offerAgain())
+      .catch((reason: unknown) => {
+        offerAgain();
+        onError(reason);
+      });
+    terminal.current?.focus();
+  };
   // Snippet hanya bisa dikirim ke sesi yang tersambung.
   const showSnippetButton = settings.snippetButton && state === "connected";
 
@@ -548,6 +578,16 @@ export function TerminalView(props: Props) {
             props.onSettings({ snippetButton: false });
             props.onNotify(t.snippets.fabHidden(props.shortcuts.snippetMenu));
           }}
+        />
+      )}
+      {prompt && state === "connected" && !locked && (
+        <InjectButton
+          key={prompt}
+          prompt={prompt}
+          choices={session.injectChoices}
+          onInject={injectPrompted}
+          onError={onError}
+          onClose={() => terminal.current?.focus()}
         />
       )}
       {snippets && (

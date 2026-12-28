@@ -1,9 +1,13 @@
 import { useCallback, useState } from "react";
 import { ConnectionFields } from "./ConnectionFields";
 import { HostSecrets } from "./HostSecrets";
-import { EMPTY_HOST, isFtp, jumpHostsFrom } from "./hosts";
+import { EMPTY_HOST, isFtp, jumpHostsFrom, USER_SECRETS, withUser } from "./hosts";
 import { useMessages } from "./i18n";
-import type { Host, HostGroup, HostInput } from "./ipc";
+import { discardDraft, type Host, type HostGroup, type HostInput, type SecretKind, type UserProfile } from "./ipc";
+
+const SECRETS: SecretKind[] = ["login", "passphrase", "sudo", "root"];
+/** FTP hanya login dengan password. */
+const FTP_SECRETS: SecretKind[] = ["login"];
 
 interface Props {
   /** `null` berarti host baru. */
@@ -11,6 +15,8 @@ interface Props {
   /** Grup awal untuk host baru. */
   group: string;
   groups: HostGroup[];
+  users: readonly UserProfile[];
+  onManageUsers: () => void;
   /** `draft` menunjuk password yang diisi sebelum host baru disimpan. */
   onSave: (host: HostInput, draft: string) => Promise<void>;
   saving: boolean;
@@ -22,7 +28,7 @@ interface Props {
 type TextField = "name" | "group" | "initialDirectory";
 
 /** Mengisi panel kanan pengelola host. Tidak ada kolom password: Rust memintanya lewat dialog native, dari tombol di HostSecrets. */
-export function HostForm({ host, group, groups, onSave, saving, onTouch, onCancel }: Props) {
+export function HostForm({ host, group, groups, users, onManageUsers, onSave, saving, onTouch, onCancel }: Props) {
   const t = useMessages();
   const [value, setValue] = useState<HostInput>(host ?? { ...EMPTY_HOST, group });
   const [port, setPort] = useState(String(value.port));
@@ -31,6 +37,16 @@ export function HostForm({ host, group, groups, onSave, saving, onTouch, onCance
 
   const showError = useCallback((reason: unknown) => setError(String(reason)), []);
   const ftp = isFtp(value);
+  const shared = users.some(({ id }) => id === value.userId);
+  const kinds = (ftp ? FTP_SECRETS : SECRETS).filter((kind) => !shared || !USER_SECRETS.includes(kind));
+
+  const save = async () => {
+    if (shared && !host) {
+      // Terisi sebelum profil user dipilih: tidak dipakai, jadi tidak ikut disimpan.
+      await Promise.all(USER_SECRETS.map((kind) => discardDraft(draft, kind)));
+    }
+    await onSave(withUser({ ...value, port: Number(port) }, users), draft);
+  };
 
   const set = (change: Partial<HostInput>) => {
     onTouch();
@@ -62,7 +78,7 @@ export function HostForm({ host, group, groups, onSave, saving, onTouch, onCance
           // Menyimpan bisa menunggu vault dibuka; submit kedua akan membuat host ganda.
           if (!saving) {
             setError(null);
-            onSave({ ...value, port: Number(port) }, draft).catch(showError);
+            save().catch(showError);
           }
         }}
       >
@@ -83,14 +99,12 @@ export function HostForm({ host, group, groups, onSave, saving, onTouch, onCance
                 setPort(next);
               }}
               jumpHosts={jumpHostsFrom(groups.flatMap(({ hosts }) => hosts), host?.id)}
+              users={users}
+              onManageUsers={onManageUsers}
             />
-            <HostSecrets
-              host={host}
-              draft={draft}
-              ftp={ftp}
-              onDraft={onTouch}
-              onError={showError}
-            />
+            {kinds.length > 0 && (
+              <HostSecrets id={host?.id} draft={draft} kinds={kinds} onDraft={onTouch} onError={showError} />
+            )}
             <label>
               {t.form.environment}
               <select

@@ -23,6 +23,7 @@ import {
   sshCommand,
   toggleFold,
   withDisabled,
+  withUser,
 } from "./hosts";
 import type { Host, HostList } from "./ipc";
 
@@ -57,7 +58,15 @@ const LIST: HostList = {
   ],
   favorites: ["web", "sudah-dihapus"],
   recent: ["lepas", "db"],
+  users: [],
 };
+
+it("username mengikuti profil user yang dipilih", () => {
+  const users = [{ id: "u1", name: "Deploy", username: "deploy" }];
+  expect(withUser(host("web", { userId: "u1" }), users)).toMatchObject({ userId: "u1", username: "deploy" });
+  // Profilnya dihapus selagi form terbuka.
+  expect(withUser(host("web", { userId: "hilang" }), users)).toMatchObject({ userId: null, username: "dev" });
+});
 
 describe("daftar host", () => {
   it("mendahulukan favorit dan menaruh yang tanpa grup paling akhir", () => {

@@ -318,7 +318,11 @@ mod tests {
         let tests = HostTests::new(
             Arc::new(ProfileStore::new(paths.profiles_file())),
             Arc::new(KnownHosts::new(paths.known_hosts_file())),
-            Arc::new(Vault::new(&paths, Arc::new(WindowsKeyProtector))),
+            Arc::new(Vault::new(
+                &paths,
+                Arc::new(WindowsKeyProtector),
+                Arc::new(ProfileStore::new(paths.profiles_file())),
+            )),
         );
         let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
 

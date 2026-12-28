@@ -38,6 +38,9 @@ pub struct Texts {
     // Tombol.
     pub ok: &'static str,
     pub cancel: &'static str,
+    /// Nama tombol mata di dialog password, untuk pembaca layar.
+    pub show_secret: &'static str,
+    pub hide_secret: &'static str,
     pub yes: &'static str,
     pub no: &'static str,
 
@@ -139,7 +142,7 @@ pub struct Texts {
     pub root_password: &'static str,
     /// Login tanpa menyebut jenisnya, misalnya saat Tes koneksi.
     pub password_word: &'static str,
-    pub new_host_secret: fn(kind: &str) -> String,
+    pub unsaved_secret: fn(kind: &str) -> String,
     pub host_password: fn(host: &str) -> String,
     pub for_saving: fn(label: &str) -> String,
     pub for_using: fn(label: &str, address: &str) -> String,
@@ -150,6 +153,8 @@ pub struct Texts {
 pub static ID: Texts = Texts {
     ok: "Lanjut",
     cancel: "Batal",
+    show_secret: "Tampilkan password",
+    hide_secret: "Sembunyikan password",
     yes: "Ya",
     no: "Tidak",
 
@@ -312,7 +317,7 @@ pub static ID: Texts = Texts {
     sudo_password: "password sudo",
     root_password: "password root",
     password_word: "password",
-    new_host_secret: |kind| format!("{kind} host baru"),
+    unsaved_secret: |kind| format!("{kind} baru"),
     host_password: |host| format!("password {host}"),
     for_saving: |label| format!("menyimpan {label}"),
     for_using: |label, address| format!("memakai {label} {address}"),
@@ -323,6 +328,8 @@ pub static ID: Texts = Texts {
 pub static EN: Texts = Texts {
     ok: "Continue",
     cancel: "Cancel",
+    show_secret: "Show password",
+    hide_secret: "Hide password",
     yes: "Yes",
     no: "No",
 
@@ -496,7 +503,7 @@ pub static EN: Texts = Texts {
     sudo_password: "sudo password",
     root_password: "root password",
     password_word: "password",
-    new_host_secret: |kind| format!("{kind} of the new host"),
+    unsaved_secret: |kind| format!("new {kind}"),
     host_password: |host| format!("password of {host}"),
     for_saving: |label| format!("saving the {label}"),
     for_using: |label, address| format!("using the {label} of {address}"),

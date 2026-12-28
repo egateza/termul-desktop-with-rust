@@ -30,6 +30,7 @@ import { Icon, type IconName } from "./icons";
 import { ExportDialog } from "./ExportDialog";
 import { ImportButton, type ImportSource } from "./ImportButton";
 import { useShortcut } from "./ShortcutsContext";
+import { UserDialog } from "./UserDialog";
 import {
   exportHosts,
   exportPreview,
@@ -40,6 +41,7 @@ import {
   javaFound,
   type SaveResult,
   type ShellChoice,
+  type UserProfile,
 } from "./ipc";
 
 /** `host` null = host baru, dengan `group` sebagai grup awalnya. */
@@ -54,6 +56,8 @@ interface Props {
   start: FormTarget | null;
   onChange: (change: HostChange) => Promise<HostList>;
   onDelete: (ids: string[]) => Promise<void>;
+  onSaveUser: (user: UserProfile) => Promise<SaveResult>;
+  onDeleteUser: (id: string) => Promise<void>;
   onConnect: (hosts: Host[]) => void;
   /** `null` kalau dibatalkan user; form-nya tetap terbuka. */
   onSave: (host: HostInput, draft: string) => Promise<SaveResult | null>;
@@ -90,6 +94,7 @@ export function HostManager(props: Props) {
   const [discarding, setDiscarding] = useState<{ action: () => void } | null>(null);
   const [sorting, setSorting] = useState(false);
   const [managingGroups, setManagingGroups] = useState(false);
+  const [managingUsers, setManagingUsers] = useState(false);
   const [deleting, setDeleting] = useState<Host[] | null>(null);
   const [exporting, setExporting] = useState(false);
   /** Kunci shell yang dipilih di tampilan Terminal lokal. */
@@ -555,6 +560,10 @@ export function HostManager(props: Props) {
               <Icon name="settings" />
               <span>{t.manager.manageGroups}</span>
             </button>
+            <button type="button" className="manage-groups" onClick={() => leave(() => setManagingUsers(true))}>
+              <Icon name="user" />
+              <span>{t.manager.manageUsers}</span>
+            </button>
           </nav>
 
           <section className="manager-list">
@@ -588,6 +597,8 @@ export function HostManager(props: Props) {
               host={form.host}
               group={form.group}
               groups={list.groups}
+              users={list.users}
+              onManageUsers={() => setManagingUsers(true)}
               onSave={save}
               saving={saving}
               onTouch={() => {
@@ -604,6 +615,8 @@ export function HostManager(props: Props) {
             />
           ) : (
             <HostDetail
+              // Password profil user bisa berubah di Kelola user, jadi dibaca ulang setelahnya.
+              key={String(managingUsers)}
               list={list}
               disabled={props.disabled}
               onDisabled={(hosts, off) => props.onDisabled(hosts.map(({ id }) => id), off)}
@@ -641,6 +654,15 @@ export function HostManager(props: Props) {
             }
           }}
           onClose={() => setManagingGroups(false)}
+        />
+      )}
+      {managingUsers && (
+        <UserDialog
+          users={list.users}
+          hosts={all}
+          onSave={props.onSaveUser}
+          onDelete={props.onDeleteUser}
+          onClose={() => setManagingUsers(false)}
         />
       )}
       {discarding && (

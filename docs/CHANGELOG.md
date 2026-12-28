@@ -2,6 +2,28 @@
 
 Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
+## 2026-12-28
+
+- **Pilih password di tombol inject** (permintaan user, ADR 0022). Panah di samping tombol membuka daftar password yang
+  tersimpan: milik host itu, lalu milik profil user. Klik tombolnya sendiri tetap mengirim password host, atau membuka
+  daftar itu kalau host-nya belum punya. Hotkey tidak berubah.
+- **Profil user** (permintaan user, ADR 0023). Username, password login, dan password sudo bisa disimpan sekali di Kelola
+  user lalu dipilih di form host dan Quick connect. Mengubahnya berlaku untuk semua host yang memakainya. Password
+  root dan passphrase key tetap diisi per host. `HostSecrets` kini menerima id dan jenis password, supaya dipakai
+  bersama oleh form host dan profil user.
+- **Tombol mata di kolom dialog password Windows** (permintaan user, ADR 0024), untuk memeriksa password yang diketik.
+  Isian selalu tersembunyi saat dialog dibuka, dan password yang sudah tersimpan tetap tidak bisa dilihat. Ikonnya
+  `show` dan `hide` dari prototyper `termul-icon-pack`, mengikuti gaya ikon Line atau Flat di Pengaturan.
+- **Tab dan Enter di dialog native Windows** (laporan user). Tab memindah fokus antar tombol, tetapi Enter tetap menekan
+  tombol default: Tab ke "Ya" lalu Enter menjawab "Tidak", dan di dialog password, Tab ke "Batal" lalu Enter mengirim
+  password. Kini Enter menekan tombol yang sedang difokus. Fokus awal dan jawaban bawaan pertanyaan berisiko tetap
+  "Tidak".
+- **Tombol password di terminal saat server memintanya** (permintaan user, ADR 0022). Seperti versi Java: saat baris
+  kursor berupa prompt sudo atau su, tombol "Password sudo" atau "Password root" muncul di tengah bawah terminal. Klik
+  mengirimnya dari vault lewat jalur yang sama dengan hotkey. Ikonnya `password` dari paket ikon. `ssh_inject` kini
+  memberi tahu apakah password terkirim, supaya tombolnya kembali kalau dialognya dibatalkan. Pembacaan baris kursor
+  dipakai bersama konfirmasi `exit` (`cursorLine` di `TerminalView.tsx`).
+
 ## 2026-12-16
 
 - **File workspace VS Code keluar dari repo** (permintaan user). `termul-desktop-rust.code-workspace` tidak lagi

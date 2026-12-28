@@ -17,6 +17,7 @@ import { MessagesContext, messagesFor } from "./i18n";
 import {
   changeHosts,
   deleteHosts,
+  deleteUser,
   type EditRow,
   type Host,
   type HostChange,
@@ -32,6 +33,7 @@ import {
   rememberVault,
   type SessionNotice,
   saveHost,
+  saveUser,
   type ShellChoice,
   shellList,
   sshSession,
@@ -42,6 +44,7 @@ import {
   vaultState,
   windowAction,
   windowReady,
+  type UserProfile,
 } from "./ipc";
 import { LogPanel } from "./LogPanel";
 import { Menu } from "./Menu";
@@ -55,6 +58,7 @@ import { ShortcutsContext, withKey } from "./ShortcutsContext";
 import { actionFor, CLOSE_WINDOW, comboOf, isGlobal, resolveShortcuts, tabNumberOf, zoomed } from "./shortcuts";
 import { cycledTab, numberedTab, toggledTab } from "./tabs";
 import { QuickConnectDialog } from "./QuickConnectDialog";
+import { UserDialog } from "./UserDialog";
 import { SnippetManager } from "./SnippetManager";
 import { StatusBar } from "./StatusBar";
 import { SessionToast, Toast } from "./Toast";
@@ -86,7 +90,7 @@ const tabName = (tab: Tab) => (tab.kind === "ssh" ? tab.host.name : tab.shell.na
 /** Shortcut yang bekerja pada tab: aksinya, atau nomor tab untuk Ctrl+1..9. */
 type TabKey = "closeTab" | "nextTab" | "previousTab" | "duplicateTab" | "reconnect" | "toggleFiles" | number;
 
-const NO_HOSTS: HostList = { groups: [], favorites: [], recent: [] };
+const NO_HOSTS: HostList = { groups: [], favorites: [], recent: [], users: [] };
 
 export function App() {
   const [maximized, setMaximized] = useState(false);
@@ -100,6 +104,8 @@ export function App() {
   const [editsOpen, setEditsOpen] = useState(false);
   const [snippetsOpen, setSnippetsOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
+  /** Kelola user yang dibuka dari Quick connect. */
+  const [usersOpen, setUsersOpen] = useState(false);
   /** Tab yang panel file-nya dibuka user. Per tab, supaya tab baru selalu mulai dari terminal saja. */
   const [filesTabs, setFilesTabs] = useState<number[]>([]);
   const [connected, setConnected] = useState<ReadonlySet<TerminalSession>>(new Set());
@@ -499,6 +505,12 @@ export function App() {
     setList(await deleteHosts(ids));
     changeSettings({ disabledHosts: withDisabled(settings.disabledHosts, ids, false) });
   };
+  const storeUser = async (user: UserProfile) => {
+    const result = await saveUser(user);
+    setList(result.list);
+    return result;
+  };
+  const removeUser = async (id: string) => setList(await deleteUser(id));
   const setDisabled = (keys: string[], off: boolean) =>
     changeSettings({ disabledHosts: withDisabled(settings.disabledHosts, keys, off) });
   const appToasts = (
@@ -838,6 +850,8 @@ export function App() {
               start={manager.start}
               onChange={change}
               onDelete={removeHosts}
+              onSaveUser={storeUser}
+              onDeleteUser={removeUser}
               onConnect={(hosts) => {
                 setManager(null);
                 hosts.forEach((host) => connect(host));
@@ -911,8 +925,19 @@ export function App() {
           {quickOpen && (
             <QuickConnectDialog
               hosts={hostsIn(list, { kind: "all" })}
+              users={list.users}
+              onManageUsers={() => setUsersOpen(true)}
               onConnect={(host) => connect(host)}
               onClose={() => setQuickOpen(false)}
+            />
+          )}
+          {usersOpen && (
+            <UserDialog
+              users={list.users}
+              hosts={hostsIn(list, { kind: "all" })}
+              onSave={storeUser}
+              onDelete={removeUser}
+              onClose={() => setUsersOpen(false)}
             />
           )}
           {snippetsOpen && (

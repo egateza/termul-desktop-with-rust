@@ -1,6 +1,6 @@
 # ADR 0020: Quick connect dengan profil sementara
 
-- Status: Diterima
+- Status: Diterima; butir 3 diperluas oleh ADR 0023 (profil user)
 - Tanggal: 2026-12-16
 - Terkait: ADR 0003 (koneksi SSH), ADR 0004 (login dari vault), ADR 0018 (FTP)
 

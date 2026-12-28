@@ -1,13 +1,14 @@
 //! Pertanyaan selama menyambung, lewat dialog native. Secret dari sini langsung ke `termul-ssh`, tanpa webview.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, PoisonError, RwLock};
 
 use serde::Deserialize;
 use tauri::{State, WebviewWindow};
 use termul_core::Secret;
-use termul_platform::dialog::{self, DialogError, Palette, Prompt, Rgb};
+use termul_core::config::IconPack;
+use termul_platform::dialog::{self, DialogError, Palette, Prompt, Reveal, Rgb};
 use termul_platform::dpapi;
 use termul_platform::open_file::{self, FileType};
 use termul_sftp::ftp::Certificate;
@@ -18,6 +19,13 @@ use tokio::sync::Mutex;
 
 use crate::texts;
 use crate::vault::VaultDialogs;
+
+static FLAT_ICONS: AtomicBool = AtomicBool::new(false);
+
+/// Ikon di dialog native mengikuti paket ikon UI. Diisi bersama `texts::set_language`.
+pub fn set_icons(icons: IconPack) {
+    FLAT_ICONS.store(icons == IconPack::Flat, Ordering::Relaxed);
+}
 
 #[derive(Clone, Default)]
 pub struct NativePrompter {
@@ -311,7 +319,12 @@ impl NativePrompter {
                         reject: texts.cancel,
                         palette,
                     };
-                    dialog::ask_secret(owner, prompt)
+                    let reveal = Reveal {
+                        show: texts.show_secret,
+                        hide: texts.hide_secret,
+                        flat: FLAT_ICONS.load(Ordering::Relaxed),
+                    };
+                    dialog::ask_secret(owner, prompt, reveal)
                 })
                 .await;
             secret.map(Secret::from)

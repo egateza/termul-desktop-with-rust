@@ -152,13 +152,25 @@ pub struct Prompt<'a> {
     pub palette: Palette,
 }
 
-/// Meminta secret. Hasilnya UTF-8, atau `None` kalau dibatalkan. `owner` adalah HWND, atau 0 tanpa pemilik.
+/// Nama tombol mata di kolom secret, saat isiannya tersembunyi dan saat terlihat. Untuk pembaca layar; yang tampil hanya
+/// ikonnya.
+#[derive(Debug, Clone, Copy)]
+pub struct Reveal<'a> {
+    pub show: &'a str,
+    pub hide: &'a str,
+    /// Ikonnya bergaya Flat, mengikuti paket ikon UI; kalau tidak, Line.
+    pub flat: bool,
+}
+
+/// Meminta secret. Hasilnya UTF-8, atau `None` kalau dibatalkan. `owner` adalah HWND, atau 0 tanpa pemilik. Isiannya
+/// selalu tersembunyi di awal, dan hanya terlihat kalau user menekan tombol `reveal`.
 #[cfg(windows)]
 pub fn ask_secret(
     owner: isize,
     prompt: Prompt<'_>,
+    reveal: Reveal<'_>,
 ) -> Result<Option<Zeroizing<Vec<u8>>>, DialogError> {
-    windows_impl::ask_secret(owner, prompt)
+    windows_impl::ask_secret(owner, prompt, reveal)
 }
 
 /// Pertanyaan ya/tidak dengan jawaban default "tidak". Escape dan tombol tutup juga berarti "tidak".
@@ -167,11 +179,13 @@ pub fn confirm_risky(owner: isize, prompt: Prompt<'_>) -> Result<bool, DialogErr
     windows_impl::confirm_risky(owner, prompt)
 }
 
-/// Meminta secret. Hasilnya UTF-8, atau `None` kalau dibatalkan. `owner` tidak dipakai: dialognya app-modal.
+/// Meminta secret. Hasilnya UTF-8, atau `None` kalau dibatalkan. `owner` tidak dipakai: dialognya app-modal. `reveal`
+/// belum didukung: `NSSecureTextField` tidak bisa memperlihatkan isinya.
 #[cfg(target_os = "macos")]
 pub fn ask_secret(
     _owner: isize,
     prompt: Prompt<'_>,
+    _reveal: Reveal<'_>,
 ) -> Result<Option<Zeroizing<Vec<u8>>>, DialogError> {
     macos_impl::ask_secret(prompt)
 }
@@ -186,6 +200,7 @@ pub fn confirm_risky(_owner: isize, prompt: Prompt<'_>) -> Result<bool, DialogEr
 pub fn ask_secret(
     _owner: isize,
     _prompt: Prompt<'_>,
+    _reveal: Reveal<'_>,
 ) -> Result<Option<Zeroizing<Vec<u8>>>, DialogError> {
     Err(DialogError::Unsupported)
 }
@@ -319,6 +334,8 @@ struct Layout {
     label: Area,
     /// Kotak kolom yang digambar dialog, dan kontrol edit di dalamnya.
     field: Option<(Area, Area)>,
+    /// Tombol mata di ujung kanan kolom.
+    reveal: Option<Area>,
     /// Kiri lalu kanan.
     buttons: [Area; 2],
 }
@@ -336,6 +353,9 @@ const WIDTH: i32 = 400;
 const PADDING: i32 = 20;
 const FIELD_HEIGHT: i32 = 34;
 const BUTTON_WIDTH: i32 = 88;
+/// Tombol mata di dalam kolom, dan jaraknya ke garis kolom.
+const REVEAL_WIDTH: i32 = 32;
+const REVEAL_INSET: i32 = 3;
 const BUTTON_HEIGHT: i32 = 30;
 
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -374,7 +394,7 @@ fn layout(dpi: u32, label_height: i32, line_height: i32, with_field: bool) -> La
         let edit = Area {
             x: field.x + inset,
             y: field.y + (field_height - line_height) / 2,
-            width: field.width - 2 * inset,
+            width: field.width - 2 * inset - px(REVEAL_WIDTH),
             height: line_height,
         };
         (field, edit)
@@ -390,17 +410,28 @@ fn layout(dpi: u32, label_height: i32, line_height: i32, with_field: bool) -> La
         x: right.x - px(8) - right.width,
         ..right
     };
+    let reveal = field.map(|(field, _)| {
+        let inset = px(REVEAL_INSET);
+        Area {
+            x: field.x + field.width - inset - px(REVEAL_WIDTH),
+            y: field.y + inset,
+            width: px(REVEAL_WIDTH),
+            height: field.height - 2 * inset,
+        }
+    });
     Layout {
         width,
         height: y + right.height + px(18),
         label,
         field,
+        reveal,
         buttons: [left, right],
     }
 }
 
 #[cfg(windows)]
 mod windows_impl {
+    use std::cell::Cell;
     use std::ffi::c_void;
 
     use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, RECT, WPARAM};
@@ -416,31 +447,39 @@ mod windows_impl {
     };
     use windows::Win32::System::Diagnostics::Debug::MessageBeep;
     use windows::Win32::UI::Controls::{
-        DRAWITEMSTRUCT, EM_SETLIMITTEXT, ODS_FOCUS, ODS_NOFOCUSRECT, ODS_SELECTED,
+        DRAWITEMSTRUCT, EM_GETPASSWORDCHAR, EM_SETLIMITTEXT, EM_SETPASSWORDCHAR, ODS_FOCUS,
+        ODS_NOFOCUSRECT, ODS_SELECTED,
     };
     use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
     use windows::Win32::UI::WindowsAndMessaging::{
-        BS_OWNERDRAW, DLGTEMPLATE, DM_SETDEFID, DS_CENTER, DS_MODALFRAME, DS_SETFONT,
-        DialogBoxIndirectParamW, EN_KILLFOCUS, EN_SETFOCUS, ES_AUTOHSCROLL, ES_PASSWORD, EndDialog,
-        GWL_EXSTYLE, GWL_STYLE, GWLP_USERDATA, GetDlgItem, GetWindowLongPtrW, GetWindowLongW,
-        GetWindowRect, GetWindowTextLengthW, GetWindowTextW, IDCANCEL, IDNO, IDOK, IDYES,
-        MB_ICONWARNING, MoveWindow, SWP_NOZORDER, SendMessageW, SetForegroundWindow,
-        SetWindowLongPtrW, SetWindowPos, SetWindowTextW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_COMMAND,
-        WM_CTLCOLORBTN, WM_CTLCOLORDLG, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DRAWITEM,
-        WM_GETFONT, WM_INITDIALOG, WM_PAINT, WS_CAPTION, WS_CHILD, WS_POPUP, WS_SYSMENU,
-        WS_TABSTOP, WS_VISIBLE,
+        BN_CLICKED, BN_DOUBLECLICKED, BN_SETFOCUS, BS_NOTIFY, BS_OWNERDRAW, DLGTEMPLATE,
+        DM_SETDEFID, DS_CENTER, DS_MODALFRAME, DS_SETFONT, DialogBoxIndirectParamW, EN_KILLFOCUS,
+        EN_SETFOCUS, ES_AUTOHSCROLL, ES_PASSWORD, EndDialog, GWL_EXSTYLE, GWL_STYLE, GWLP_USERDATA,
+        GetDlgItem, GetWindowLongPtrW, GetWindowLongW, GetWindowRect, GetWindowTextLengthW,
+        GetWindowTextW, IDCANCEL, IDNO, IDOK, IDYES, MB_ICONWARNING, MoveWindow, SWP_NOZORDER,
+        SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowTextW,
+        WINDOW_EX_STYLE, WINDOW_STYLE, WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLORDLG, WM_CTLCOLOREDIT,
+        WM_CTLCOLORSTATIC, WM_DRAWITEM, WM_GETFONT, WM_INITDIALOG, WM_PAINT, WS_CAPTION, WS_CHILD,
+        WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
     };
-    use windows::core::{PCWSTR, w};
+    use windows::core::{HSTRING, PCWSTR, w};
     use zeroize::{Zeroize, Zeroizing};
 
+    use crate::eye::{GdiPlus, Look};
+
     use super::{
-        Area, DialogError, Layout, MAX_LENGTH, Palette, Prompt, Rgb, label_width, layout, scale,
-        to_utf8,
+        Area, DialogError, Layout, MAX_LENGTH, Palette, Prompt, Reveal, Rgb, label_width, layout,
+        scale, to_utf8,
     };
 
     pub const EDIT_ID: i32 = 100;
     const LABEL_ID: i32 = 101;
+    pub const REVEAL_ID: i32 = 102;
+
+    /// Sama dengan `--icon-accent` di theme.ts.
+    const ICON_ACCENT_DARK: Rgb = Rgb(0xf0, 0xb3, 0x4a);
+    const ICON_ACCENT_LIGHT: Rgb = Rgb(0xb0, 0x74, 0x10);
 
     const CLASS_BUTTON: u16 = 0x80;
     const CLASS_EDIT: u16 = 0x81;
@@ -465,6 +504,13 @@ mod windows_impl {
         /// Kotak kolom secret dalam px, diisi saat dialog disusun.
         field: Option<RECT>,
         dpi: u32,
+        /// Nama tombol mata: tampilkan, lalu sembunyikan.
+        reveal: [HSTRING; 2],
+        /// Ikon mata bergaya Flat.
+        flat: bool,
+        gdi_plus: GdiPlus,
+        /// Karakter penyamar kolom selama isinya terlihat; 0 = sedang tersembunyi.
+        mask: Cell<usize>,
         secret: Zeroizing<Vec<u8>>,
     }
 
@@ -505,10 +551,17 @@ mod windows_impl {
     pub fn ask_secret(
         owner: isize,
         prompt: Prompt<'_>,
+        reveal: Reveal<'_>,
     ) -> Result<Option<Zeroizing<Vec<u8>>>, DialogError> {
-        let buttons = [(IDOK.0, prompt.accept), (IDCANCEL.0, prompt.reject)];
+        let buttons = [
+            (REVEAL_ID, reveal.show),
+            (IDOK.0, prompt.accept),
+            (IDCANCEL.0, prompt.reject),
+        ];
         let mut state = State::new(owner, Kind::Secret, prompt.palette);
-        let template = template(prompt.title, prompt.message, Kind::Secret, buttons);
+        state.reveal = [reveal.show.into(), reveal.hide.into()];
+        state.flat = reveal.flat;
+        let template = template(prompt.title, prompt.message, Kind::Secret, &buttons);
         match show(&template, &mut state)? {
             id if id == IDOK.0 => Ok(Some(std::mem::take(&mut state.secret))),
             _ => Ok(None),
@@ -519,7 +572,7 @@ mod windows_impl {
         // "Tidak" lebih dulu, supaya menjadi kontrol pertama yang difokus. Di layar "Ya" tetap di kiri.
         let buttons = [(IDNO.0, prompt.reject), (IDYES.0, prompt.accept)];
         let mut state = State::new(owner, Kind::Confirm, prompt.palette);
-        let template = template(prompt.title, prompt.message, Kind::Confirm, buttons);
+        let template = template(prompt.title, prompt.message, Kind::Confirm, &buttons);
         // SAFETY: tanpa syarat. Bunyi hanya pelengkap, jadi kegagalannya diabaikan.
         let _ = unsafe { MessageBeep(MB_ICONWARNING) };
         Ok(show(&template, &mut state)? == IDYES.0)
@@ -533,6 +586,10 @@ mod windows_impl {
                 colors: Brushes::new(palette.readable().unwrap_or_else(|fallback| fallback)),
                 field: None,
                 dpi: 96,
+                reveal: Default::default(),
+                flat: false,
+                gdi_plus: GdiPlus::start(),
+                mask: Cell::new(0),
                 secret: Zeroizing::default(),
             }
         }
@@ -593,6 +650,25 @@ mod windows_impl {
                         let _ =
                             unsafe { InvalidateRect(Some(dialog), Some(&raw const area), true) };
                     }
+                    if notification == EN_SETFOCUS {
+                        set_default(dialog, IDOK.0);
+                    }
+                    return 0;
+                }
+                if notification == BN_SETFOCUS {
+                    // Windows tidak memindahkan tombol default ke tombol BS_OWNERDRAW yang difokus, sehingga Enter
+                    // tetap menekan tombol default awal walaupun user sudah memilih tombol lain dengan Tab.
+                    set_default(dialog, id);
+                    return 0;
+                }
+                // Klik kedua yang cepat dikirim sebagai klik ganda, dan tetap berarti satu tekanan.
+                if id == REVEAL_ID && [BN_CLICKED, BN_DOUBLECLICKED].contains(&notification) {
+                    toggle_reveal(dialog, current);
+                    return 1;
+                }
+                // BS_NOTIFY juga mengirim notifikasi lain, misalnya kehilangan fokus. Enter dan Escape bernilai sama
+                // dengan BN_CLICKED.
+                if notification != BN_CLICKED {
                     return 0;
                 }
                 if [IDOK.0, IDCANCEL.0, IDYES.0, IDNO.0].contains(&id) {
@@ -653,6 +729,40 @@ mod windows_impl {
         }
     }
 
+    /// Memperlihatkan isi kolom secret, atau menyembunyikannya lagi. Fokus kembali ke kolom supaya user bisa langsung
+    /// memperbaiki isinya, dan Enter kembali berarti kirim.
+    fn toggle_reveal(dialog: HWND, state: &State) {
+        // SAFETY: dialog dan kontrolnya masih hidup di thread ini, dan teks label hidup selama panggilan.
+        unsafe {
+            let (Ok(edit), Ok(button)) = (
+                GetDlgItem(Some(dialog), EDIT_ID),
+                GetDlgItem(Some(dialog), REVEAL_ID),
+            ) else {
+                return;
+            };
+            let hidden = state.mask.get() == 0;
+            let mask = if hidden {
+                state
+                    .mask
+                    .set(SendMessageW(edit, EM_GETPASSWORDCHAR, None, None).0 as usize);
+                0
+            } else {
+                state.mask.take()
+            };
+            SendMessageW(edit, EM_SETPASSWORDCHAR, Some(WPARAM(mask)), None);
+            let _ = InvalidateRect(Some(edit), None, true);
+            let _ = SetWindowTextW(button, &state.reveal[usize::from(hidden)]);
+            let _ = InvalidateRect(Some(button), None, true);
+            let _ = SetFocus(Some(edit));
+        }
+    }
+
+    /// Tombol yang ditekan Enter.
+    fn set_default(dialog: HWND, id: i32) {
+        // SAFETY: dialog masih hidup dan milik thread ini; pesannya tidak membawa pointer.
+        unsafe { SendMessageW(dialog, DM_SETDEFID, Some(WPARAM(id as usize)), None) };
+    }
+
     /// Menyusun ukuran dan posisi isi dialog. `true` kalau fokus sudah dipindah sendiri.
     fn init(dialog: HWND, state: &mut State) -> bool {
         // SAFETY: dialog dan kontrolnya baru dibuat di thread ini. Kegagalan di sini hanya memengaruhi tampilan.
@@ -671,6 +781,9 @@ mod windows_impl {
                 SendMessageW(edit, EM_SETLIMITTEXT, Some(WPARAM(MAX_LENGTH)), None);
                 state.field = Some(rect(field));
             }
+            if let Some(area) = layout.reveal {
+                place(GetDlgItem(Some(dialog), REVEAL_ID).ok(), area);
+            }
             let order = match state.kind {
                 Kind::Secret => [IDOK.0, IDCANCEL.0],
                 Kind::Confirm => [IDYES.0, IDNO.0],
@@ -683,7 +796,7 @@ mod windows_impl {
             let _ = SetForegroundWindow(dialog);
 
             if state.kind == Kind::Confirm {
-                SendMessageW(dialog, DM_SETDEFID, Some(WPARAM(IDNO.0 as usize)), None);
+                set_default(dialog, IDNO.0);
                 if let Ok(no) = GetDlgItem(Some(dialog), IDNO.0) {
                     let _ = SetFocus(Some(no));
                     return true;
@@ -800,6 +913,38 @@ mod windows_impl {
         set(DWMWA_BORDER_COLOR, color(palette.border).0);
     }
 
+    /// Ikon mata, atau mata dicoret selama isinya terlihat.
+    fn draw_reveal(item: &DRAWITEMSTRUCT, state: &State, pressed: bool, focused: bool) {
+        let palette = &state.colors.palette;
+        let fill = if pressed {
+            palette.field.mix(palette.foreground, 0.15)
+        } else {
+            palette.field
+        };
+        let (line, width) = if focused {
+            (palette.accent, scale(2, state.dpi))
+        } else {
+            (fill, scale(1, state.dpi).max(1))
+        };
+        let look = Look {
+            flat: state.flat,
+            crossed: state.mask.get() != 0,
+            line: palette.foreground,
+            accent: if palette.dark {
+                ICON_ACCENT_DARK
+            } else {
+                ICON_ACCENT_LIGHT
+            },
+        };
+        let (hdc, area) = (item.hDC, item.rcItem);
+        // SAFETY: hDC berlaku selama WM_DRAWITEM diproses.
+        unsafe {
+            let _ = FillRect(hdc, &raw const area, state.colors.field);
+            round_rect(hdc, area, fill, line, width, state);
+        }
+        state.gdi_plus.draw(hdc, area, scale(16, state.dpi), &look);
+    }
+
     fn draw_button(item: &DRAWITEMSTRUCT, state: &State) {
         let palette = &state.colors.palette;
         let id = item.CtlID as i32;
@@ -807,6 +952,10 @@ mod windows_impl {
         let pressed = item.itemState.0 & ODS_SELECTED.0 != 0;
         let focused =
             item.itemState.0 & ODS_FOCUS.0 != 0 && !item.itemState.0 & ODS_NOFOCUSRECT.0 != 0;
+        if id == REVEAL_ID {
+            draw_reveal(item, state, pressed, focused);
+            return;
+        }
 
         let (fill, text) = if primary {
             (palette.accent, palette.on_accent)
@@ -922,14 +1071,15 @@ mod windows_impl {
 
     /// `DLGTEMPLATE` di memori. Ukuran dan posisi kontrol diatur ulang dalam px di [`init`], setelah tinggi teks
     /// pesannya diketahui.
-    fn template(title: &str, message: &str, kind: Kind, buttons: [(i32, &str); 2]) -> Vec<u32> {
+    fn template(title: &str, message: &str, kind: Kind, buttons: &[(i32, &str)]) -> Vec<u32> {
         let mut t = Template::default();
         let style = (DS_MODALFRAME | DS_SETFONT | DS_CENTER) as u32
             | (WS_POPUP | WS_CAPTION | WS_SYSMENU).0;
         let with_field = kind == Kind::Secret;
         t.u32(style);
         t.u32(0);
-        t.u16(if with_field { 4 } else { 3 });
+        // Teks pesan, kolom, lalu tombol.
+        t.u16(1 + u16::from(with_field) + buttons.len() as u16);
         t.rect(0, 0, 240, 90);
         t.u16(0); // Tanpa menu.
         t.u16(0); // Class dialog bawaan.
@@ -944,9 +1094,9 @@ mod windows_impl {
             let edit = visible | WS_TABSTOP | WINDOW_STYLE((ES_PASSWORD | ES_AUTOHSCROLL) as u32);
             t.control(CLASS_EDIT, edit, EDIT_ID, "");
         }
-        let button = visible | WS_TABSTOP | WINDOW_STYLE(BS_OWNERDRAW as u32);
+        let button = visible | WS_TABSTOP | WINDOW_STYLE((BS_OWNERDRAW | BS_NOTIFY) as u32);
         for (id, text) in buttons {
-            t.control(CLASS_BUTTON, button, id, text);
+            t.control(CLASS_BUTTON, button, *id, text);
         }
         t.finish()
     }
@@ -1075,10 +1225,14 @@ mod palette_tests {
         assert!(kiri.x + kiri.width < kanan.x);
         assert!(kanan.y >= kotak.y + kotak.height);
         assert_eq!(kanan.x + kanan.width, WIDTH - PADDING);
+        let mata = pendek.reveal.unwrap_or_else(|| panic!("tombol tidak ada"));
+        assert!(edit.x + edit.width <= mata.x);
+        assert!(mata.x + mata.width < kotak.x + kotak.width);
+        assert!(mata.y > kotak.y && mata.y + mata.height < kotak.y + kotak.height);
 
         let besar = layout(192, 32, 32, false);
         assert_eq!(besar.width, WIDTH * 2);
-        assert!(besar.field.is_none());
+        assert!(besar.field.is_none() && besar.reveal.is_none());
     }
 }
 
@@ -1113,17 +1267,25 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use windows::Win32::Foundation::{HWND, RECT, WPARAM};
+    use windows::Win32::UI::Controls::EM_GETPASSWORDCHAR;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_RETURN, VK_TAB};
     use windows::Win32::UI::WindowsAndMessaging::{
-        DM_GETDEFID, FindWindowW, GetDlgItem, GetWindowRect, IDCANCEL, IDNO, IDOK, IDYES,
-        IsWindowVisible, PostMessageW, SendMessageW, SetWindowTextW, WM_COMMAND,
+        DM_GETDEFID, FindWindowW, GUITHREADINFO, GetDlgCtrlID, GetDlgItem, GetGUIThreadInfo,
+        GetWindowRect, GetWindowThreadProcessId, IDCANCEL, IDNO, IDOK, IDYES, IsWindowVisible,
+        PostMessageW, SendMessageW, SetWindowTextW, WM_COMMAND, WM_KEYDOWN,
     };
     use windows::core::{HSTRING, PCWSTR};
 
-    use super::windows_impl::EDIT_ID;
+    use super::windows_impl::{EDIT_ID, REVEAL_ID};
     use super::*;
 
     /// Membuka dialog sungguhan, mengisi kolomnya, lalu menekan tombol `button`.
     fn answer(name: &str, text: &str, button: i32) -> Option<Zeroizing<Vec<u8>>> {
+        // SAFETY: dialog masih terbuka saat dipanggil.
+        answer_with(name, text, |window| unsafe { press(window, button) })
+    }
+
+    fn answer_with(name: &str, text: &str, act: impl FnOnce(HWND)) -> Option<Zeroizing<Vec<u8>>> {
         let title = format!("Uji TermUL {name} {}", std::process::id());
         let dialog_title = title.clone();
         let dialog = thread::spawn(move || {
@@ -1134,7 +1296,12 @@ mod tests {
                 reject: "Batal",
                 palette: Palette::DARK,
             };
-            ask_secret(0, prompt)
+            let reveal = Reveal {
+                show: "Tampilkan",
+                hide: "Sembunyikan",
+                flat: false,
+            };
+            ask_secret(0, prompt, reveal)
         });
 
         let window = find(&HSTRING::from(title));
@@ -1149,13 +1316,18 @@ mod tests {
                 "kolom terlalu pendek: {area:?}"
             );
             SetWindowTextW(edit, &HSTRING::from(text)).unwrap();
-            press(window, button);
         }
+        act(window);
         dialog.join().unwrap().unwrap()
     }
 
     /// Membuka pertanyaan ya/tidak, mengembalikan tombol default-nya, lalu menekan `button`.
     fn confirm(name: &str, button: i32) -> (i32, bool) {
+        // SAFETY: dialog masih terbuka saat dipanggil.
+        confirm_with(name, |window| unsafe { press(window, button) })
+    }
+
+    fn confirm_with(name: &str, act: impl FnOnce(HWND)) -> (i32, bool) {
         let title = format!("Uji TermUL tanya {name} {}", std::process::id());
         let dialog_title = title.clone();
         let dialog = thread::spawn(move || {
@@ -1171,11 +1343,8 @@ mod tests {
 
         let window = find(&HSTRING::from(title));
         // SAFETY: window ditemukan dan tetap ada sampai tombolnya ditekan di bawah.
-        let default = unsafe {
-            let default = SendMessageW(window, DM_GETDEFID, None, None).0 & 0xffff;
-            press(window, button);
-            default as i32
-        };
+        let default = unsafe { (SendMessageW(window, DM_GETDEFID, None, None).0 & 0xffff) as i32 };
+        act(window);
         (default, dialog.join().unwrap().unwrap())
     }
 
@@ -1185,6 +1354,33 @@ mod tests {
         let id = WPARAM(usize::try_from(button).unwrap());
         // SAFETY: sesuai syarat fungsi ini.
         unsafe { PostMessageW(Some(window), WM_COMMAND, id, Default::default()).unwrap() };
+    }
+
+    /// Menunggu fokus sampai di kontrol `id`, lalu menekan `key` di sana.
+    fn key(window: HWND, id: i32, key: VIRTUAL_KEY) {
+        let started = Instant::now();
+        loop {
+            let mut info = GUITHREADINFO {
+                cbSize: size_of::<GUITHREADINFO>() as u32,
+                ..Default::default()
+            };
+            // SAFETY: window adalah dialog yang masih terbuka, dan info hidup selama panggilan.
+            unsafe {
+                let thread = GetWindowThreadProcessId(window, None);
+                GetGUIThreadInfo(thread, &raw mut info).unwrap();
+                if !info.hwndFocus.is_invalid() && GetDlgCtrlID(info.hwndFocus) == id {
+                    let code = WPARAM(usize::from(key.0));
+                    PostMessageW(Some(info.hwndFocus), WM_KEYDOWN, code, Default::default())
+                        .unwrap();
+                    return;
+                }
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(10),
+                "fokus tidak sampai di kontrol {id}"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
     }
 
     fn find(title: &HSTRING) -> HWND {
@@ -1221,6 +1417,75 @@ mod tests {
     #[test]
     fn batal_tidak_mengembalikan_isi_kolom() {
         assert!(answer("batal", "palsu", IDCANCEL.0).is_none());
+    }
+
+    #[test]
+    fn enter_menekan_tombol_yang_dipilih_dengan_tab() {
+        let tanya = |name: &str, keys: &[(i32, VIRTUAL_KEY)]| {
+            confirm_with(name, |window| {
+                for (id, code) in keys {
+                    key(window, *id, *code);
+                }
+            })
+            .1
+        };
+        assert!(!tanya("enter", &[(IDNO.0, VK_RETURN)]));
+        assert!(tanya("tab", &[(IDNO.0, VK_TAB), (IDYES.0, VK_RETURN)]));
+        let kembali = [(IDNO.0, VK_TAB), (IDYES.0, VK_TAB), (IDNO.0, VK_RETURN)];
+        assert!(!tanya("tab dua kali", &kembali));
+    }
+
+    #[test]
+    fn isian_terlihat_hanya_selama_diminta() {
+        let secret = answer_with("lihat", "palsu", |window| {
+            // SAFETY: dialog masih terbuka, dan SendMessageW menunggu sampai pesannya selesai diproses.
+            let (mask, toggle) = unsafe {
+                let edit = GetDlgItem(Some(window), EDIT_ID).unwrap();
+                let click = WPARAM(REVEAL_ID as usize);
+                (
+                    move || SendMessageW(edit, EM_GETPASSWORDCHAR, None, None).0,
+                    move || SendMessageW(window, WM_COMMAND, Some(click), None),
+                )
+            };
+            let hidden = mask();
+            assert_ne!(hidden, 0, "tersembunyi di awal");
+            toggle();
+            assert_eq!(mask(), 0);
+            toggle();
+            assert_eq!(mask(), hidden);
+            // Enter di tombolnya memperlihatkan isi, tidak mengirimnya. Sesudahnya fokus kembali ke kolom.
+            key(window, EDIT_ID, VK_TAB);
+            key(window, REVEAL_ID, VK_RETURN);
+            key(window, EDIT_ID, VK_RETURN);
+        });
+        assert_eq!(**secret.as_ref().unwrap(), *b"palsu");
+    }
+
+    #[test]
+    fn enter_di_tombol_batal_tidak_mengirim_secret() {
+        let isi = |name: &str, keys: &[(i32, VIRTUAL_KEY)]| {
+            answer_with(name, "palsu", |window| {
+                for (id, code) in keys {
+                    key(window, *id, *code);
+                }
+            })
+        };
+        let batal = [
+            (EDIT_ID, VK_TAB),
+            (REVEAL_ID, VK_TAB),
+            (IDOK.0, VK_TAB),
+            (IDCANCEL.0, VK_RETURN),
+        ];
+        assert!(isi("tab batal", &batal).is_none());
+        // Kembali ke kolom: Enter mengirim lagi, bukan membatalkan.
+        let kolom = [
+            (EDIT_ID, VK_TAB),
+            (REVEAL_ID, VK_TAB),
+            (IDOK.0, VK_TAB),
+            (IDCANCEL.0, VK_TAB),
+            (EDIT_ID, VK_RETURN),
+        ];
+        assert_eq!(**isi("tab kolom", &kolom).as_ref().unwrap(), *b"palsu");
     }
 
     #[test]

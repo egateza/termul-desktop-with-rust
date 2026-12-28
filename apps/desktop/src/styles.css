@@ -1107,6 +1107,10 @@ li:hover .host-edit,
   margin: 8px;
 }
 
+.manager nav .manage-groups + .manage-groups {
+  margin-top: 0;
+}
+
 .manager nav h2,
 .detail-content h3 {
   margin: 14px 0 6px;
@@ -1415,6 +1419,17 @@ li:hover .host-edit,
   display: grid;
   grid-template-columns: minmax(0, 1fr) 92px;
   gap: var(--gap);
+}
+
+.user-pick {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+}
+
+.form-grid p {
+  margin: 0;
 }
 
 .host-port .wide {
@@ -1928,6 +1943,11 @@ li:hover .host-edit,
   gap: 8px;
 }
 
+.groups .user-form {
+  display: block;
+  margin-top: 12px;
+}
+
 .groups li {
   min-height: calc(var(--control-height) + 8px);
 }
@@ -2310,6 +2330,30 @@ main[data-terminal][data-image] {
   position: absolute;
   right: 12px;
   bottom: 12px;
+}
+
+/* Tombol password saat server memintanya; di tengah, supaya tidak menimpa tombol snippet di sudut. */
+.inject-button {
+  position: absolute;
+  z-index: 9;
+  bottom: 12px;
+  left: 0;
+  right: 0;
+  display: flex;
+  gap: 1px;
+  width: fit-content;
+  margin-inline: auto;
+}
+
+.inject-button > :not(:last-child) {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.inject-button > :not(:first-child) {
+  padding: 0 6px;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
 }
 
 /* Terminal host sensitif yang terkunci sampai Enter; menutupi terminal dan tombol snippet. */

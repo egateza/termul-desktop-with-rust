@@ -183,7 +183,10 @@ export interface HostInput {
   group: string;
   host: string;
   port: number;
+  /** Kalau `userId` terisi, diganti Rust dengan username profil user itu. */
   username: string;
+  /** Profil user yang username dan password-nya dipakai host ini. */
+  userId?: string | null;
   /** Selain SSH hanya membuka panel file, login dengan password (ADR 0018). */
   protocol: "SSH" | "FTPS" | "FTPS_IMPLICIT" | "FTP";
   /** `AGENT` = key default di ~/.ssh, lalu password. */
@@ -214,6 +217,13 @@ export interface Host extends HostInput {
   guarded: boolean;
 }
 
+/** Username yang dipakai bersama oleh beberapa host. Password-nya di vault dengan id ini. */
+export interface UserProfile {
+  id: string;
+  name: string;
+  username: string;
+}
+
 export interface HostGroup {
   name: string;
   hosts: Host[];
@@ -225,6 +235,7 @@ export interface HostList {
   favorites: string[];
   /** Yang terakhir dipakai di depan. */
   recent: string[];
+  users: UserProfile[];
 }
 
 /** Sama dengan `Change` di termul-core. */
@@ -261,7 +272,7 @@ export function changeHosts(change: HostChange): Promise<HostList> {
 
 export interface SaveResult {
   list: HostList;
-  /** Host-nya tersimpan, tetapi password yang diisi bersamanya tidak. */
+  /** Host atau profil user-nya tersimpan, tetapi password yang diisi bersamanya tidak. */
   secretsProblem: string | null;
 }
 
@@ -284,6 +295,16 @@ export function quickConnect(host: HostInput): Promise<Host | null> {
 /** Semuanya, atau tidak satu pun. */
 export function deleteHosts(ids: string[]): Promise<HostList> {
   return invoke("host_delete", { ids });
+}
+
+/** Menambah, atau mengganti yang id-nya sama. Password profil baru diisi dulu lewat `draftSecret(user.id, …)`. */
+export function saveUser(user: UserProfile): Promise<SaveResult> {
+  return invoke("user_save", { user });
+}
+
+/** Password-nya di vault ikut dihapus. Host yang memakainya tetap ada dengan username yang sama. */
+export function deleteUser(id: string): Promise<HostList> {
+  return invoke("user_delete", { id });
 }
 
 /** Versi Java pernah dipakai di PC ini. */
@@ -406,8 +427,18 @@ export function stopHostTest(host: string): Promise<void> {
 }
 
 export type SecretKind = "login" | "passphrase" | "sudo" | "root";
+/** Password yang bisa dikirim ke terminal. */
+export type InjectKind = Exclude<SecretKind, "passphrase">;
+/** Password yang diminta prompt di terminal. */
+export type PromptKind = "sudo" | "root";
 
-/** Hanya jenisnya. Isi secret diketik di dialog native dan tidak pernah sampai ke sini. */
+export interface InjectChoice {
+  kind: InjectKind;
+  /** `null` = password milik host di tab itu. */
+  user: UserProfile | null;
+}
+
+/** `host` boleh juga id profil user. Hanya jenisnya. Isi secret diketik di dialog native dan tidak pernah sampai ke sini. */
 export function listSecrets(host: string): Promise<SecretKind[]> {
   return invoke("secret_list", { host });
 }
@@ -417,7 +448,8 @@ export function storeSecret(host: string, kind: SecretKind): Promise<void> {
 }
 
 /**
- * Mengisi password untuk host yang belum disimpan. Isinya menunggu di Rust sampai `saveHost`. `false` kalau user
+ * Mengisi password untuk host atau profil user yang belum disimpan. Isinya menunggu di Rust sampai `saveHost` atau
+ * `saveUser`. `false` kalau user
  * membatalkan.
  */
 export function draftSecret(draft: string, kind: SecretKind): Promise<boolean> {
@@ -959,9 +991,11 @@ export interface TerminalSession {
   input(data: string): Promise<void>;
   /**
    * Mengirim password tersimpan beserta Enter. Hanya untuk tombol yang ditekan user, dan tidak ada di terminal lokal:
-   * secret tidak pernah dikirim ke proses lokal (Rust juga menolaknya).
+   * secret tidak pernah dikirim ke proses lokal (Rust juga menolaknya). `false` = user membatalkan dialognya.
    */
-  inject?(kind: "sudo" | "root"): Promise<void>;
+  inject?(kind: InjectKind, user?: string): Promise<boolean>;
+  /** Password tersimpan yang bisa dipilih untuk prompt itu. Hanya nama pemilik dan jenisnya. */
+  injectChoices?(prompt: PromptKind): Promise<InjectChoice[]>;
   resize(size: TerminalSize): Promise<void>;
   /** Memberi tahu Rust bahwa output sebanyak ini sudah diproses. */
   ack(bytes: number): Promise<void>;
@@ -982,7 +1016,8 @@ export function sshSession(id: number, host: string, filesOnly = false): Termina
         onOutput: new Channel<ArrayBuffer>(onOutput),
         onState: new Channel<TabState>(onState),
       }),
-    inject: (kind) => invoke("ssh_inject", { id, kind }),
+    inject: (kind, user) => invoke("ssh_inject", { id, kind, user }),
+    injectChoices: (prompt) => invoke("ssh_inject_choices", { id, prompt }),
     ...tabCommands(id),
   };
 }

@@ -51,6 +51,7 @@ pub fn settings_save(
 ) -> Result<Settings, String> {
     let settings = settings.normalized();
     crate::texts::set_language(&settings.language);
+    crate::prompts::set_icons(settings.icons);
     let saved = settings.clone();
     config
         .update(|config| config.settings = saved)
