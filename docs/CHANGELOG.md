@@ -4,6 +4,10 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
 ## 2026-12-28
 
+- **Tab bisa digeser untuk mengubah urutannya** (permintaan user), seperti di browser: tab
+  mengikuti mouse dan tab lain bergeser memberi tempat (versi Java memakai garis penanda). Melepasnya jauh dari bilah tab membatalkannya. Urutannya berlaku juga untuk
+  Ctrl+Tab, Ctrl+1 sampai Ctrl+9, dan "Tutup tab di kanan". Melepas tab ke window baru tetap di Backlog. Pelacakan
+  seret kini dipakai bersama dengan seret file antar panel (`pointerDrag.ts`).
 - **Pilih password di tombol inject** (permintaan user, ADR 0022). Panah di samping tombol membuka daftar password yang
   tersimpan: milik host itu, lalu milik profil user. Klik tombolnya sendiri tetap mengirim password host, atau membuka
   daftar itu kalau host-nya belum punya. Hotkey tidak berubah.

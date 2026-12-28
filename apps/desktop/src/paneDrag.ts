@@ -1,12 +1,7 @@
 import type { PointerEvent as ReactPointerEvent } from "react";
+import { trackDrag } from "./pointerDrag";
 
-/**
- * Menarik file dari satu panel ke panel lain (PC ke server atau sebaliknya). Memakai pointer event, karena di Windows
- * penanganan file yang dijatuhkan dari Explorer membuat drag & drop HTML di dalam window tidak berjalan.
- */
-
-/** Jarak sebelum dianggap menarik, supaya klik biasa tetap klik. */
-const THRESHOLD = 6;
+/** Menarik file dari satu panel ke panel lain (PC ke server atau sebaliknya). */
 
 type Drop = (target: string) => void;
 
@@ -18,10 +13,6 @@ export const DROP_ATTRIBUTE = "data-pane-drop";
  * dengan id panel itu.
  */
 export function startPaneDrag(event: ReactPointerEvent, source: string, label: string, drop: Drop): void {
-  if (event.button !== 0) {
-    return;
-  }
-  const start = { x: event.clientX, y: event.clientY };
   let ghost: HTMLDivElement | null = null;
   let over: Element | null = null;
 
@@ -29,42 +20,30 @@ export function startPaneDrag(event: ReactPointerEvent, source: string, label: s
     const found = document.elementFromPoint(x, y)?.closest(`[${DROP_ATTRIBUTE}]`) ?? null;
     return found?.getAttribute(DROP_ATTRIBUTE) === source ? null : found;
   };
-  const move = (moved: PointerEvent) => {
-    if (!ghost) {
-      if (Math.hypot(moved.clientX - start.x, moved.clientY - start.y) < THRESHOLD) {
-        return;
+  trackDrag(event, {
+    move: ({ x, y }) => {
+      if (!ghost) {
+        ghost = document.createElement("div");
+        ghost.className = "pane-drag-ghost";
+        ghost.textContent = label;
+        document.body.append(ghost);
       }
-      ghost = document.createElement("div");
-      ghost.className = "pane-drag-ghost";
-      ghost.textContent = label;
-      document.body.append(ghost);
-    }
-    ghost.style.left = `${moved.clientX + 12}px`;
-    ghost.style.top = `${moved.clientY + 12}px`;
-    const target = targetAt(moved.clientX, moved.clientY);
-    if (target !== over) {
+      ghost.style.left = `${x + 12}px`;
+      ghost.style.top = `${y + 12}px`;
+      const target = targetAt(x, y);
+      if (target !== over) {
+        over?.removeAttribute("data-pane-over");
+        target?.setAttribute("data-pane-over", "");
+        over = target;
+      }
+    },
+    end: (point) => {
       over?.removeAttribute("data-pane-over");
-      target?.setAttribute("data-pane-over", "");
-      over = target;
-    }
-  };
-  const finish = (ended: PointerEvent) => {
-    window.removeEventListener("pointermove", move);
-    window.removeEventListener("pointerup", finish);
-    window.removeEventListener("pointercancel", cancel);
-    over?.removeAttribute("data-pane-over");
-    if (!ghost) {
-      return;
-    }
-    ghost.remove();
-    const target = ended.type === "pointerup" ? targetAt(ended.clientX, ended.clientY) : null;
-    const id = target?.getAttribute(DROP_ATTRIBUTE);
-    if (id) {
-      drop(id);
-    }
-  };
-  const cancel = (ended: PointerEvent) => finish(ended);
-  window.addEventListener("pointermove", move);
-  window.addEventListener("pointerup", finish);
-  window.addEventListener("pointercancel", cancel);
+      ghost?.remove();
+      const id = point && targetAt(point.x, point.y)?.getAttribute(DROP_ATTRIBUTE);
+      if (id) {
+        drop(id);
+      }
+    },
+  });
 }
