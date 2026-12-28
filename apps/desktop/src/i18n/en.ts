@@ -49,6 +49,7 @@ export const en: Messages = {
     closeTabBody: (name, address) => `End the session to ${name} (${address})?`,
     closeTabsBody: (count) => `Close ${count} tabs and end what is still active?`,
     tabMenu: (name) => `Tab menu for ${name}`,
+    moreTabs: (count) => (count === 1 ? "1 more tab" : `${count} more tabs`),
     closeOtherTabs: "Close other tabs",
     closeTabsRight: "Close tabs to the right",
     closeTabTransfers: (count) => `${count} file transfer${count === 1 ? "" : "s"} will be cancelled.`,

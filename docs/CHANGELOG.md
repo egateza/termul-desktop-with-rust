@@ -4,6 +4,10 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
 ## 2026-12-28
 
+- **Tab yang tidak muat dikumpulkan di satu menu** (permintaan user). Bilah tab tidak lagi bergulir ke samping: tab yang
+  muat tetap tampil, sisanya ada di tombol berisi jumlahnya di ujung kanan. Tab yang dipilih dari menu langsung tampil
+  di bilah, dan tab aktif tidak pernah terkumpul. Urutan tab tidak berubah, jadi Ctrl+Tab dan Ctrl+1 sampai Ctrl+9
+  tetap sama. Bilah tab dipindah dari `App.tsx` ke `TabStrip.tsx`.
 - **Fokus tetap di terminal setelah tab diklik atau digeser.** Sebelumnya, menggeser atau mengklik tab yang sudah aktif
   memindahkan fokus ke tombol tab, jadi ketikan berikutnya tidak masuk ke terminal. Ditemukan saat mencoba geser tab
   dengan sesi SSH sungguhan. `keepFocus`, yang tadinya disalin di beberapa komponen, kini satu fungsi.

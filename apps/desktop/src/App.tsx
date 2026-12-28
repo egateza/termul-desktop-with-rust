@@ -10,7 +10,7 @@ import { HostPanelMenu } from "./HostPanelMenu";
 import type { ImportSource } from "./ImportButton";
 import { type ActiveWork, activeWork, editsClosedBy, type OpenTab, tabsNeedConfirm } from "./closing";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { address, hostsIn, isFtp, withDisabled } from "./hosts";
+import { address, hostsIn, isFtp, osIcon, withDisabled } from "./hosts";
 import { HostIcon } from "./HostIcon";
 import { Icon, IconPackContext } from "./icons";
 import { MessagesContext, messagesFor } from "./i18n";
@@ -46,7 +46,6 @@ import {
   windowReady,
   type UserProfile,
 } from "./ipc";
-import { keepFocus } from "./keepFocus";
 import { LogPanel } from "./LogPanel";
 import { Menu } from "./Menu";
 import { addNotice, type Notice } from "./notices";
@@ -57,7 +56,7 @@ import { SettingsDialog } from "./SettingsDialog";
 import { useTerminalImage } from "./terminalImage";
 import { ShortcutsContext, withKey } from "./ShortcutsContext";
 import { actionFor, CLOSE_WINDOW, comboOf, isGlobal, resolveShortcuts, tabNumberOf, zoomed } from "./shortcuts";
-import { startTabDrag } from "./tabDrag";
+import { TabStrip } from "./TabStrip";
 import { cycledTab, movedTab, numberedTab, toggledTab } from "./tabs";
 import { QuickConnectDialog } from "./QuickConnectDialog";
 import { UserDialog } from "./UserDialog";
@@ -86,6 +85,9 @@ type Tab = {
     }
   | { kind: "local"; shell: ShellChoice }
 );
+
+const focusTerminal = () =>
+  document.querySelector<HTMLElement>(".terminal-pane:not([hidden]) textarea")?.focus();
 
 const tabName = (tab: Tab) => (tab.kind === "ssh" ? tab.host.name : tab.shell.name);
 
@@ -642,50 +644,30 @@ export function App() {
               }
             >
               {current.length > 0 && (
-                <nav className="tabs tab-strip" aria-label={t.app.tabs}>
-                  {current.map((tab) => (
-                    <span
-                      key={tab.id}
-                      className={tab.id === active ? "tab active" : "tab"}
-                      onContextMenu={(event) => {
-                        event.preventDefault();
-                        // Seperti versi Java: tab-nya dipilih dulu, jadi jelas tab mana yang dimaksud menu. Menunya dibuka
-                        // sesudah terminal tab itu mengambil fokus, supaya Esc dan tombol panah sampai ke menu.
-                        setActive(tab.id);
-                        const at = { id: tab.id, x: event.clientX, y: event.clientY };
-                        requestAnimationFrame(() => setTabMenu(at));
-                      }}
-                    >
-                      <button
-                        type="button"
-                        onMouseDown={keepFocus}
-                        onPointerDown={(event) =>
-                          startTabDrag(event, {
-                            start: () => setActive(tab.id),
-                            drop: (insertion) => setTabs((existing) => movedTab(existing, tab.id, insertion)),
-                          })
-                        }
-                        onClick={() => setActive(tab.id)}
-                      >
-                        {tab.kind === "ssh" ? (
-                          <>
-                            <HostIcon host={tab.host} icon={tab.filesOnly ? "sftp" : undefined} />
-                          </>
-                        ) : (
-                          <Icon name="terminal" className="shell-icon" />
-                        )}
-                        {tabName(tab)}
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={t.app.closeTab(tabName(tab))}
-                        onClick={() => askCloseTab(tab.id)}
-                      >
-                        <Icon name="close" />
-                      </button>
-                    </span>
-                  ))}
-                </nav>
+                <TabStrip
+                  tabs={current.map((tab) => ({
+                    id: tab.id,
+                    name: tabName(tab),
+                    icon:
+                      tab.kind === "ssh" ? (
+                        <HostIcon host={tab.host} icon={tab.filesOnly ? "sftp" : undefined} />
+                      ) : (
+                        <Icon name="terminal" className="shell-icon" />
+                      ),
+                    menuIcon: tab.kind === "local" ? "terminal" : tab.filesOnly ? "sftp" : osIcon(tab.host.os),
+                  }))}
+                  active={active}
+                  onSelect={setActive}
+                  onClose={askCloseTab}
+                  onContextMenu={(id, at) => {
+                    // Seperti versi Java: tab-nya dipilih dulu, jadi jelas tab mana yang dimaksud menu. Menunya dibuka
+                    // sesudah terminal tab itu mengambil fokus, supaya Esc dan tombol panah sampai ke menu.
+                    setActive(id);
+                    requestAnimationFrame(() => setTabMenu({ id, ...at }));
+                  }}
+                  onMove={(id, insertion) => setTabs((existing) => movedTab(existing, id, insertion))}
+                  onMenuClosed={focusTerminal}
+                />
               )}
               {tabMenu && menuTab && (
                 <Menu
@@ -735,7 +717,7 @@ export function App() {
                   ]}
                   onClose={() => {
                     setTabMenu(null);
-                    document.querySelector<HTMLElement>(".terminal-pane:not([hidden]) textarea")?.focus();
+                    focusTerminal();
                   }}
                 />
               )}
@@ -924,7 +906,7 @@ export function App() {
                 setClosing(null);
                 if (!accepted || !answered) {
                   // Seperti versi Java: batal kembali ke terminal.
-                  document.querySelector<HTMLElement>(".terminal-pane:not([hidden]) textarea")?.focus();
+                  focusTerminal();
                   return;
                 }
                 if (answered.kind === "app") {

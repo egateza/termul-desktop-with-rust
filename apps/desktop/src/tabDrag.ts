@@ -11,8 +11,8 @@ const SLIDE_MS = 160;
 interface Options {
   /** Tab mulai bergerak. */
   start: () => void;
-  /** Dilepas di posisi sisip ini, dari 0 sampai banyaknya tab. */
-  drop: (insertion: number) => void;
+  /** Dilepas di posisi sisip ini di antara tab yang tampil, dari 0 sampai banyaknya. `null` = dibatalkan. */
+  end: (insertion: number | null) => void;
 }
 
 /**
@@ -22,17 +22,17 @@ interface Options {
  * Digeser dengan `left`, bukan `translate`: `translate` membuat stacking context, dan latar tab bergaya browser akan
  * menutupi tab lain.
  */
-export function startTabDrag(event: ReactPointerEvent, { start, drop }: Options): void {
+export function startTabDrag(event: ReactPointerEvent, { start, end }: Options): void {
   const tab = event.currentTarget.closest<HTMLElement>(".tab");
   const strip = tab?.closest<HTMLElement>(".tab-strip");
   if (!tab || !strip) {
     return;
   }
-  const tabsNow = () => [...strip.querySelectorAll<HTMLElement>(".tab")];
+  const tabsNow = () => [...strip.querySelectorAll<HTMLElement>(".tab:not([data-collected])")];
   const tabs = tabsNow();
   const from = tabs.indexOf(tab);
   const bounds = tabs.map((element) => element.getBoundingClientRect());
-  const origin = event.clientX + strip.scrollLeft;
+  const origin = event.clientX;
   let started = false;
   let insertion = from;
 
@@ -62,11 +62,9 @@ export function startTabDrag(event: ReactPointerEvent, { start, drop }: Options)
         place([]);
         return;
       }
-      const layout = dragLayout(bounds, from, x + strip.scrollLeft - origin);
+      const layout = dragLayout(bounds, from, x - origin);
       insertion = layout.insertion;
       place(layout.shifts);
-      // Bilah yang penuh ikut bergulir saat tab dibawa ke tepinya.
-      tab.scrollIntoView({ block: "nearest", inline: "nearest" });
     },
     end: (point) => {
       const before = tabs.map((element) => element.getBoundingClientRect().left);
@@ -74,9 +72,7 @@ export function startTabDrag(event: ReactPointerEvent, { start, drop }: Options)
       strip.removeAttribute("data-sorting");
       tab.removeAttribute("data-dragging");
       place([]);
-      if (valid) {
-        flushSync(() => drop(insertion));
-      }
+      flushSync(() => end(valid ? insertion : null));
       if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
         return;
       }

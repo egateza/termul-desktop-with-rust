@@ -94,6 +94,7 @@ export const id = {
     closeTabBody: (name: string, address: string) => `Akhiri sesi ke ${name} (${address})?`,
     closeTabsBody: (count: number) => `Tutup ${count} tab dan akhiri yang masih aktif?`,
     tabMenu: (name: string) => `Menu tab ${name}`,
+    moreTabs: (count: number) => `${count} tab lain`,
     closeOtherTabs: "Tutup tab lain",
     closeTabsRight: "Tutup tab di kanan",
     closeTabTransfers: (count: number) => `${count} transfer file akan dibatalkan.`,

@@ -74,3 +74,52 @@ export function movedTab<T extends { id: number }>(tabs: readonly T[], id: numbe
   others.splice(insertion > from ? insertion - 1 : insertion, 0, tab);
   return others;
 }
+
+/**
+ * Nomor tab yang tampil di bilah selebar `available`. Kalau semuanya tidak muat, tempat selebar `more` disisakan untuk
+ * tombol kumpulan tab. Tab aktif selalu tampil: kalau letaknya di luar yang muat, ia menggantikan yang terakhir.
+ */
+export function fittedTabs(
+  widths: readonly number[],
+  gap: number,
+  available: number,
+  more: number,
+  active: number,
+): number[] {
+  const all = widths.map((_, index) => index);
+  const used = (tabs: readonly number[]) => tabs.reduce((total, index) => total + (widths[index] ?? 0) + gap, -gap);
+  if (used(all) <= available) {
+    return all;
+  }
+  const room = available - more;
+  let count = all.length;
+  while (count > 0 && used(all.slice(0, count)) > room) {
+    count--;
+  }
+  if (active < count) {
+    return all.slice(0, Math.max(count, 1));
+  }
+  while (count > 0 && used([...all.slice(0, count), active]) > room) {
+    count--;
+  }
+  return [...all.slice(0, count), active];
+}
+
+/**
+ * Posisi sisip di antara semua tab, dari posisi sisip di antara tab yang tampil: tepat di sebelah tab yang dilewati.
+ * `null` kalau tab-nya tidak berpindah.
+ */
+export function fullInsertion(
+  ids: readonly number[],
+  shown: readonly number[],
+  id: number,
+  insertion: number,
+): number | null {
+  const from = shown.indexOf(id);
+  const passed = shown[insertion > from ? insertion - 1 : insertion];
+  if (from < 0 || passed === undefined || passed === id) {
+    return null;
+  }
+  const index = ids.indexOf(passed);
+  return index < 0 ? null : insertion > from ? index + 1 : index;
+}
