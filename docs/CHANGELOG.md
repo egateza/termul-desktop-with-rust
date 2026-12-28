@@ -2,6 +2,13 @@
 
 Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
+## 2026-12-28
+
+- **Tab dan Enter di dialog native Windows** (laporan user). Tab memindah fokus antar tombol, tetapi Enter tetap menekan
+  tombol default: Tab ke "Ya" lalu Enter menjawab "Tidak", dan di dialog password, Tab ke "Batal" lalu Enter mengirim
+  password. Kini Enter menekan tombol yang sedang difokus. Fokus awal dan jawaban bawaan pertanyaan berisiko tetap
+  "Tidak".
+
 ## 2026-12-16
 
 - **File workspace VS Code keluar dari repo** (permintaan user). `termul-desktop-rust.code-workspace` tidak lagi

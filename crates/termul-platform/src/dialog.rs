@@ -421,15 +421,15 @@ mod windows_impl {
     use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
     use windows::Win32::UI::WindowsAndMessaging::{
-        BS_OWNERDRAW, DLGTEMPLATE, DM_SETDEFID, DS_CENTER, DS_MODALFRAME, DS_SETFONT,
-        DialogBoxIndirectParamW, EN_KILLFOCUS, EN_SETFOCUS, ES_AUTOHSCROLL, ES_PASSWORD, EndDialog,
-        GWL_EXSTYLE, GWL_STYLE, GWLP_USERDATA, GetDlgItem, GetWindowLongPtrW, GetWindowLongW,
-        GetWindowRect, GetWindowTextLengthW, GetWindowTextW, IDCANCEL, IDNO, IDOK, IDYES,
-        MB_ICONWARNING, MoveWindow, SWP_NOZORDER, SendMessageW, SetForegroundWindow,
-        SetWindowLongPtrW, SetWindowPos, SetWindowTextW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_COMMAND,
-        WM_CTLCOLORBTN, WM_CTLCOLORDLG, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DRAWITEM,
-        WM_GETFONT, WM_INITDIALOG, WM_PAINT, WS_CAPTION, WS_CHILD, WS_POPUP, WS_SYSMENU,
-        WS_TABSTOP, WS_VISIBLE,
+        BN_CLICKED, BN_SETFOCUS, BS_NOTIFY, BS_OWNERDRAW, DLGTEMPLATE, DM_SETDEFID, DS_CENTER,
+        DS_MODALFRAME, DS_SETFONT, DialogBoxIndirectParamW, EN_KILLFOCUS, EN_SETFOCUS,
+        ES_AUTOHSCROLL, ES_PASSWORD, EndDialog, GWL_EXSTYLE, GWL_STYLE, GWLP_USERDATA, GetDlgItem,
+        GetWindowLongPtrW, GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
+        IDCANCEL, IDNO, IDOK, IDYES, MB_ICONWARNING, MoveWindow, SWP_NOZORDER, SendMessageW,
+        SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, WINDOW_EX_STYLE,
+        WINDOW_STYLE, WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLORDLG, WM_CTLCOLOREDIT,
+        WM_CTLCOLORSTATIC, WM_DRAWITEM, WM_GETFONT, WM_INITDIALOG, WM_PAINT, WS_CAPTION, WS_CHILD,
+        WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
     };
     use windows::core::{PCWSTR, w};
     use zeroize::{Zeroize, Zeroizing};
@@ -593,6 +593,20 @@ mod windows_impl {
                         let _ =
                             unsafe { InvalidateRect(Some(dialog), Some(&raw const area), true) };
                     }
+                    if notification == EN_SETFOCUS {
+                        set_default(dialog, IDOK.0);
+                    }
+                    return 0;
+                }
+                if notification == BN_SETFOCUS {
+                    // Windows tidak memindahkan tombol default ke tombol BS_OWNERDRAW yang difokus, sehingga Enter
+                    // tetap menekan tombol default awal walaupun user sudah memilih tombol lain dengan Tab.
+                    set_default(dialog, id);
+                    return 0;
+                }
+                // BS_NOTIFY juga mengirim notifikasi lain, misalnya kehilangan fokus. Enter dan Escape bernilai sama
+                // dengan BN_CLICKED.
+                if notification != BN_CLICKED {
                     return 0;
                 }
                 if [IDOK.0, IDCANCEL.0, IDYES.0, IDNO.0].contains(&id) {
@@ -653,6 +667,12 @@ mod windows_impl {
         }
     }
 
+    /// Tombol yang ditekan Enter.
+    fn set_default(dialog: HWND, id: i32) {
+        // SAFETY: dialog masih hidup dan milik thread ini; pesannya tidak membawa pointer.
+        unsafe { SendMessageW(dialog, DM_SETDEFID, Some(WPARAM(id as usize)), None) };
+    }
+
     /// Menyusun ukuran dan posisi isi dialog. `true` kalau fokus sudah dipindah sendiri.
     fn init(dialog: HWND, state: &mut State) -> bool {
         // SAFETY: dialog dan kontrolnya baru dibuat di thread ini. Kegagalan di sini hanya memengaruhi tampilan.
@@ -683,7 +703,7 @@ mod windows_impl {
             let _ = SetForegroundWindow(dialog);
 
             if state.kind == Kind::Confirm {
-                SendMessageW(dialog, DM_SETDEFID, Some(WPARAM(IDNO.0 as usize)), None);
+                set_default(dialog, IDNO.0);
                 if let Ok(no) = GetDlgItem(Some(dialog), IDNO.0) {
                     let _ = SetFocus(Some(no));
                     return true;
@@ -944,7 +964,7 @@ mod windows_impl {
             let edit = visible | WS_TABSTOP | WINDOW_STYLE((ES_PASSWORD | ES_AUTOHSCROLL) as u32);
             t.control(CLASS_EDIT, edit, EDIT_ID, "");
         }
-        let button = visible | WS_TABSTOP | WINDOW_STYLE(BS_OWNERDRAW as u32);
+        let button = visible | WS_TABSTOP | WINDOW_STYLE((BS_OWNERDRAW | BS_NOTIFY) as u32);
         for (id, text) in buttons {
             t.control(CLASS_BUTTON, button, id, text);
         }
@@ -1113,9 +1133,11 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use windows::Win32::Foundation::{HWND, RECT, WPARAM};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_RETURN, VK_TAB};
     use windows::Win32::UI::WindowsAndMessaging::{
-        DM_GETDEFID, FindWindowW, GetDlgItem, GetWindowRect, IDCANCEL, IDNO, IDOK, IDYES,
-        IsWindowVisible, PostMessageW, SendMessageW, SetWindowTextW, WM_COMMAND,
+        DM_GETDEFID, FindWindowW, GUITHREADINFO, GetDlgCtrlID, GetDlgItem, GetGUIThreadInfo,
+        GetWindowRect, GetWindowThreadProcessId, IDCANCEL, IDNO, IDOK, IDYES, IsWindowVisible,
+        PostMessageW, SendMessageW, SetWindowTextW, WM_COMMAND, WM_KEYDOWN,
     };
     use windows::core::{HSTRING, PCWSTR};
 
@@ -1124,6 +1146,11 @@ mod tests {
 
     /// Membuka dialog sungguhan, mengisi kolomnya, lalu menekan tombol `button`.
     fn answer(name: &str, text: &str, button: i32) -> Option<Zeroizing<Vec<u8>>> {
+        // SAFETY: dialog masih terbuka saat dipanggil.
+        answer_with(name, text, |window| unsafe { press(window, button) })
+    }
+
+    fn answer_with(name: &str, text: &str, act: impl FnOnce(HWND)) -> Option<Zeroizing<Vec<u8>>> {
         let title = format!("Uji TermUL {name} {}", std::process::id());
         let dialog_title = title.clone();
         let dialog = thread::spawn(move || {
@@ -1149,13 +1176,18 @@ mod tests {
                 "kolom terlalu pendek: {area:?}"
             );
             SetWindowTextW(edit, &HSTRING::from(text)).unwrap();
-            press(window, button);
         }
+        act(window);
         dialog.join().unwrap().unwrap()
     }
 
     /// Membuka pertanyaan ya/tidak, mengembalikan tombol default-nya, lalu menekan `button`.
     fn confirm(name: &str, button: i32) -> (i32, bool) {
+        // SAFETY: dialog masih terbuka saat dipanggil.
+        confirm_with(name, |window| unsafe { press(window, button) })
+    }
+
+    fn confirm_with(name: &str, act: impl FnOnce(HWND)) -> (i32, bool) {
         let title = format!("Uji TermUL tanya {name} {}", std::process::id());
         let dialog_title = title.clone();
         let dialog = thread::spawn(move || {
@@ -1171,11 +1203,8 @@ mod tests {
 
         let window = find(&HSTRING::from(title));
         // SAFETY: window ditemukan dan tetap ada sampai tombolnya ditekan di bawah.
-        let default = unsafe {
-            let default = SendMessageW(window, DM_GETDEFID, None, None).0 & 0xffff;
-            press(window, button);
-            default as i32
-        };
+        let default = unsafe { (SendMessageW(window, DM_GETDEFID, None, None).0 & 0xffff) as i32 };
+        act(window);
         (default, dialog.join().unwrap().unwrap())
     }
 
@@ -1185,6 +1214,33 @@ mod tests {
         let id = WPARAM(usize::try_from(button).unwrap());
         // SAFETY: sesuai syarat fungsi ini.
         unsafe { PostMessageW(Some(window), WM_COMMAND, id, Default::default()).unwrap() };
+    }
+
+    /// Menunggu fokus sampai di kontrol `id`, lalu menekan `key` di sana.
+    fn key(window: HWND, id: i32, key: VIRTUAL_KEY) {
+        let started = Instant::now();
+        loop {
+            let mut info = GUITHREADINFO {
+                cbSize: size_of::<GUITHREADINFO>() as u32,
+                ..Default::default()
+            };
+            // SAFETY: window adalah dialog yang masih terbuka, dan info hidup selama panggilan.
+            unsafe {
+                let thread = GetWindowThreadProcessId(window, None);
+                GetGUIThreadInfo(thread, &raw mut info).unwrap();
+                if !info.hwndFocus.is_invalid() && GetDlgCtrlID(info.hwndFocus) == id {
+                    let code = WPARAM(usize::from(key.0));
+                    PostMessageW(Some(info.hwndFocus), WM_KEYDOWN, code, Default::default())
+                        .unwrap();
+                    return;
+                }
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(10),
+                "fokus tidak sampai di kontrol {id}"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
     }
 
     fn find(title: &HSTRING) -> HWND {
@@ -1221,6 +1277,43 @@ mod tests {
     #[test]
     fn batal_tidak_mengembalikan_isi_kolom() {
         assert!(answer("batal", "palsu", IDCANCEL.0).is_none());
+    }
+
+    #[test]
+    fn enter_menekan_tombol_yang_dipilih_dengan_tab() {
+        let tanya = |name: &str, keys: &[(i32, VIRTUAL_KEY)]| {
+            confirm_with(name, |window| {
+                for (id, code) in keys {
+                    key(window, *id, *code);
+                }
+            })
+            .1
+        };
+        assert!(!tanya("enter", &[(IDNO.0, VK_RETURN)]));
+        assert!(tanya("tab", &[(IDNO.0, VK_TAB), (IDYES.0, VK_RETURN)]));
+        let kembali = [(IDNO.0, VK_TAB), (IDYES.0, VK_TAB), (IDNO.0, VK_RETURN)];
+        assert!(!tanya("tab dua kali", &kembali));
+    }
+
+    #[test]
+    fn enter_di_tombol_batal_tidak_mengirim_secret() {
+        let isi = |name: &str, keys: &[(i32, VIRTUAL_KEY)]| {
+            answer_with(name, "palsu", |window| {
+                for (id, code) in keys {
+                    key(window, *id, *code);
+                }
+            })
+        };
+        let batal = [(EDIT_ID, VK_TAB), (IDOK.0, VK_TAB), (IDCANCEL.0, VK_RETURN)];
+        assert!(isi("tab batal", &batal).is_none());
+        // Kembali ke kolom: Enter mengirim lagi, bukan membatalkan.
+        let kolom = [
+            (EDIT_ID, VK_TAB),
+            (IDOK.0, VK_TAB),
+            (IDCANCEL.0, VK_TAB),
+            (EDIT_ID, VK_RETURN),
+        ];
+        assert_eq!(**isi("tab kolom", &kolom).as_ref().unwrap(), *b"palsu");
     }
 
     #[test]
