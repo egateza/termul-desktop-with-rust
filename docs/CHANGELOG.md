@@ -4,6 +4,9 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
 ## 2026-12-28
 
+- **Pilih password di tombol inject** (permintaan user, ADR 0022). Panah di samping tombol membuka daftar password yang
+  tersimpan: milik host itu, lalu milik profil user. Klik tombolnya sendiri tetap mengirim password host, atau membuka
+  daftar itu kalau host-nya belum punya. Hotkey tidak berubah.
 - **Profil user** (permintaan user, ADR 0023). Username, password login, dan password sudo bisa disimpan sekali di Kelola
   user lalu dipilih di form host dan Quick connect. Mengubahnya berlaku untuk semua host yang memakainya. Password
   root dan passphrase key tetap diisi per host. `HostSecrets` kini menerima id dan jenis password, supaya dipakai

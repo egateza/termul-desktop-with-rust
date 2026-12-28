@@ -54,6 +54,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "ssh_open",
         "ssh_input",
         "ssh_inject",
+        "ssh_inject_choices",
         "ssh_resize",
         "ssh_ack",
         "ssh_close",

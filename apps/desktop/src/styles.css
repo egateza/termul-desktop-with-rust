@@ -2339,8 +2339,21 @@ main[data-terminal][data-image] {
   bottom: 12px;
   left: 0;
   right: 0;
+  display: flex;
+  gap: 1px;
   width: fit-content;
   margin-inline: auto;
+}
+
+.inject-button > :not(:last-child) {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.inject-button > :not(:first-child) {
+  padding: 0 6px;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
 }
 
 /* Terminal host sensitif yang terkunci sampai Enter; menutupi terminal dan tombol snippet. */

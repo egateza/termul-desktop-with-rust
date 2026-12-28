@@ -450,6 +450,9 @@ export const id = {
     closeSearch: "Tutup pencarian",
     injectLabel: { sudo: "Password sudo", root: "Password root" },
     injectTip: "Kirim password yang tersimpan di vault, lalu Enter",
+    injectPick: "Pilih password lain",
+    injectHost: "Host ini",
+    injectUsers: "Profil user",
   },
 
   ftps: {

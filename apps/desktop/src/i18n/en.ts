@@ -426,6 +426,9 @@ export const en: Messages = {
     closeSearch: "Close search",
     injectLabel: { sudo: "Sudo password", root: "Root password" },
     injectTip: "Send the password saved in the vault, then Enter",
+    injectPick: "Choose another password",
+    injectHost: "This host",
+    injectUsers: "User profiles",
   },
 
   ftps: {

@@ -164,6 +164,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ssh::ssh_open,
             ssh::ssh_input,
             ssh::ssh_inject,
+            ssh::ssh_inject_choices,
             ssh::ssh_resize,
             ssh::ssh_ack,
             ssh::ssh_close,

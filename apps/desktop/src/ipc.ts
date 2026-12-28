@@ -427,6 +427,16 @@ export function stopHostTest(host: string): Promise<void> {
 }
 
 export type SecretKind = "login" | "passphrase" | "sudo" | "root";
+/** Password yang bisa dikirim ke terminal. */
+export type InjectKind = Exclude<SecretKind, "passphrase">;
+/** Password yang diminta prompt di terminal. */
+export type PromptKind = "sudo" | "root";
+
+export interface InjectChoice {
+  kind: InjectKind;
+  /** `null` = password milik host di tab itu. */
+  user: UserProfile | null;
+}
 
 /** `host` boleh juga id profil user. Hanya jenisnya. Isi secret diketik di dialog native dan tidak pernah sampai ke sini. */
 export function listSecrets(host: string): Promise<SecretKind[]> {
@@ -983,7 +993,9 @@ export interface TerminalSession {
    * Mengirim password tersimpan beserta Enter. Hanya untuk tombol yang ditekan user, dan tidak ada di terminal lokal:
    * secret tidak pernah dikirim ke proses lokal (Rust juga menolaknya). `false` = user membatalkan dialognya.
    */
-  inject?(kind: "sudo" | "root"): Promise<boolean>;
+  inject?(kind: InjectKind, user?: string): Promise<boolean>;
+  /** Password tersimpan yang bisa dipilih untuk prompt itu. Hanya nama pemilik dan jenisnya. */
+  injectChoices?(prompt: PromptKind): Promise<InjectChoice[]>;
   resize(size: TerminalSize): Promise<void>;
   /** Memberi tahu Rust bahwa output sebanyak ini sudah diproses. */
   ack(bytes: number): Promise<void>;
@@ -1004,7 +1016,8 @@ export function sshSession(id: number, host: string, filesOnly = false): Termina
         onOutput: new Channel<ArrayBuffer>(onOutput),
         onState: new Channel<TabState>(onState),
       }),
-    inject: (kind) => invoke("ssh_inject", { id, kind }),
+    inject: (kind, user) => invoke("ssh_inject", { id, kind, user }),
+    injectChoices: (prompt) => invoke("ssh_inject_choices", { id, prompt }),
     ...tabCommands(id),
   };
 }

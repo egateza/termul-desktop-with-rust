@@ -1,3 +1,5 @@
+import type { PromptKind } from "./ipc";
+
 /**
  * Prompt password sudo dan su, seperti `PromptResponder.passwordPrompt` versi Java. Teksnya dari server dan bisa dipalsukan,
  * jadi hanya untuk menawarkan tombol yang diklik user (ADR 0022), tidak pernah untuk mengirim password sendiri.
@@ -11,7 +13,7 @@ const SUDO_PROMPTS = [
 const SU_PROMPT = /^(?:Password|Kata sandi):$/;
 
 /** Password yang diminta di baris kursor, atau `null` kalau barisnya bukan prompt password. */
-export function passwordPrompt(cursorLine: string | null | undefined): "sudo" | "root" | null {
+export function passwordPrompt(cursorLine: string | null | undefined): PromptKind | null {
   const line = cursorLine?.trim() ?? "";
   if (SUDO_PROMPTS.some((prompt) => prompt.test(line))) {
     return "sudo";

@@ -9,7 +9,7 @@ import { isEmptyPrompt, isExitCommand } from "./exitGuard";
 import { useMessages } from "./i18n";
 import { Icon } from "./icons";
 import { InjectButton } from "./InjectButton";
-import { clipboardText, nativeDialogOpen, type SessionNotice, type Settings, type TabState, type TerminalSession } from "./ipc";
+import { clipboardText, type InjectKind, nativeDialogOpen, type PromptKind, type SessionNotice, type Settings, type TabState, type TerminalSession } from "./ipc";
 import { PasteDialog } from "./PasteDialog";
 import { passwordPrompt } from "./passwordPrompt";
 import { delayBefore } from "./reconnect";
@@ -101,7 +101,7 @@ export function TerminalView(props: Props) {
   const [exitAsk, setExitAsk] = useState<"enter" | "ctrlD" | null>(null);
   const [state, setState] = useState<TabState["kind"] | "connecting">("connecting");
   /** Password yang sedang diminta di baris kursor. */
-  const [prompt, setPrompt] = useState<"sudo" | "root" | null>(null);
+  const [prompt, setPrompt] = useState<PromptKind | null>(null);
   const [lock] = useState(() => new SensitiveLock());
   const [locked, setLocked] = useState(false);
   /** Selama terminal ditinggalkan, user sempat memegang tab lain atau aplikasi lain. */
@@ -499,7 +499,7 @@ export function TerminalView(props: Props) {
     setSnippets(false);
     terminal.current?.focus();
   };
-  const injectPrompted = (kind: "sudo" | "root") => {
+  const injectPrompted = (kind: InjectKind, user?: string) => {
     // Disembunyikan sampai ada output berikutnya: klik kedua akan mengetik password di shell, terlihat di layar.
     setPrompt(null);
     const offerAgain = () => {
@@ -509,7 +509,7 @@ export function TerminalView(props: Props) {
       }
     };
     session
-      .inject?.(kind)
+      .inject?.(kind, user)
       .then((sent) => !sent && offerAgain())
       .catch((reason: unknown) => {
         offerAgain();
@@ -581,7 +581,14 @@ export function TerminalView(props: Props) {
         />
       )}
       {prompt && state === "connected" && !locked && (
-        <InjectButton kind={prompt} onInject={() => injectPrompted(prompt)} />
+        <InjectButton
+          key={prompt}
+          prompt={prompt}
+          choices={session.injectChoices}
+          onInject={injectPrompted}
+          onError={onError}
+          onClose={() => terminal.current?.focus()}
+        />
       )}
       {snippets && (
         <SnippetMenu

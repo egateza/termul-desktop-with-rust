@@ -2,7 +2,7 @@
 
 - Status: Diterima
 - Tanggal: 2026-12-28
-- Terkait: ADR 0005 (inject dan kelola vault)
+- Terkait: ADR 0005 (inject dan kelola vault), ADR 0023 (profil user)
 
 ## Konteks
 
@@ -18,9 +18,16 @@ menampilkan tombol di atas terminal saat server meminta password.
 3. **Tombol hilang begitu diklik** sampai ada output berikutnya, supaya klik kedua tidak mengetik password di shell.
    Kalau dialognya dibatalkan atau pengirimannya gagal, tombolnya kembali.
 4. **Tidak ada di terminal lokal**, saat tab tidak tersambung, atau saat host sensitif terkunci.
+5. **User bisa memilih password lain** lewat panah di tombolnya: password lain milik host itu, atau milik profil user mana
+   pun. Prompt sudo menawarkan password sudo dan login. Prompt su menawarkan password root host dan password login
+   profil user, karena su bisa meminta password user lain. Kalau password bawaannya belum tersimpan, klik langsung
+   membuka pilihannya. Pilihannya tidak diingat.
+6. **Webview hanya menerima nama pemilik dan jenis password.** Rust hanya menerima host tab itu atau id profil user,
+   jadi password milik host lain tidak bisa diminta lewat jalur ini.
 
 ## Konsekuensi
 
 - (+) Tombol tampil hanya saat ada yang meminta password, jadi lebih kecil kemungkinannya salah kirim daripada hotkey.
 - (−) Teks prompt berasal dari server dan bisa dipalsukan, termasuk oleh server lain yang dibuka lewat `ssh` di dalam
-  tab. `Password:` juga dipakai program selain su. User tetap harus memastikan siapa yang meminta sebelum mengklik.
+  tab. Dengan memilih profil user, password yang bukan milik host itu pun bisa terkirim. `Password:` juga dipakai
+  program selain su. User tetap harus memastikan siapa yang meminta sebelum mengklik.

@@ -67,6 +67,7 @@
     "allow-ssh-open",
     "allow-ssh-input",
     "allow-ssh-inject",
+    "allow-ssh-inject-choices",
     "allow-ssh-resize",
     "allow-ssh-ack",
     "allow-ssh-close",

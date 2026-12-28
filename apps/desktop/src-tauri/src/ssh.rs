@@ -32,7 +32,7 @@ use crate::ftp::{self, FtpEnd, FtpHost};
 use crate::prompts::NativePrompter;
 use crate::sftp::Files;
 use crate::texts;
-use crate::vault::{Found, SecretKind, Vault, VaultPrompter, label};
+use crate::vault::{Found, InjectChoice, SecretKind, Vault, VaultPrompter, label};
 
 /// Byte yang boleh dikirim tanpa konfirmasi UI. Harus jauh di atas `ACK_EVERY` di TerminalView.tsx.
 const MAX_IN_FLIGHT: usize = 512 * 1024;
@@ -545,12 +545,43 @@ pub fn ssh_input(sessions: State<'_, Sessions>, id: u32, data: String) -> Result
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum InjectKind {
+    Login,
     Sudo,
     Root,
 }
 
+impl From<InjectKind> for SecretKind {
+    fn from(kind: InjectKind) -> Self {
+        match kind {
+            InjectKind::Login => Self::Login,
+            InjectKind::Sudo => Self::Sudo,
+            InjectKind::Root => Self::Root,
+        }
+    }
+}
+
+/// Secret dari vault tidak pernah dikirim ke proses lokal.
+const LOCAL_TAB: &str = "Password tersimpan hanya dikirim ke tab SSH";
+
+/// Password tersimpan yang bisa dipilih user untuk prompt sudo atau root di tab ini.
+#[tauri::command]
+pub async fn ssh_inject_choices(
+    sessions: State<'_, Sessions>,
+    id: u32,
+    prompt: InjectKind,
+) -> Result<Vec<InjectChoice>, String> {
+    let host = {
+        let tabs = sessions.lock();
+        let tab = tabs.get(&id).ok_or("Tab tidak ditemukan")?;
+        tab.host.ok_or(LOCAL_TAB)?
+    };
+    let choices = sessions.vault.inject_choices(host, prompt.into());
+    choices.await.map_err(|error| error.to_string())
+}
+
 /// Mengirim password tersimpan beserta Enter ke shell, langsung dari vault. Hanya dipanggil hotkey atau tombol
-/// yang diklik user. `false` = user membatalkan dialognya.
+/// yang diklik user. `user` adalah profil user yang dipilih; tanpa itu password milik host tab ini yang dikirim. `false` =
+/// user membatalkan dialognya.
 #[tauri::command]
 pub async fn ssh_inject(
     window: WebviewWindow,
@@ -558,6 +589,7 @@ pub async fn ssh_inject(
     prompter: State<'_, NativePrompter>,
     id: u32,
     kind: InjectKind,
+    user: Option<Uuid>,
 ) -> Result<bool, String> {
     const NOT_CONNECTED: &str = "Password tidak dikirim karena tab belum tersambung";
     // Terikat ke koneksi saat ini: kalau selama dialog terbuka tab-nya menyambung ulang, password tidak ikut terkirim.
@@ -565,25 +597,30 @@ pub async fn ssh_inject(
     let (host, connected, input) = {
         let tabs = sessions.lock();
         let tab = tabs.get(&id).ok_or("Tab tidak ditemukan")?;
-        // Secret dari vault tidak pernah dikirim ke proses lokal.
-        let host = tab
-            .host
-            .ok_or("Password tersimpan hanya dikirim ke tab SSH")?;
+        let host = tab.host.ok_or(LOCAL_TAB)?;
         (host, Arc::clone(&tab.connected), tab.input.downgrade())
     };
     if !connected.load(Ordering::Relaxed) {
         return Err(NOT_CONNECTED.to_owned());
     }
-    let kind = match kind {
-        InjectKind::Sudo => SecretKind::Sudo,
-        InjectKind::Root => SecretKind::Root,
+    let kind = SecretKind::from(kind);
+    let owner = match user {
+        None => host,
+        Some(user) => {
+            // Password host lain tidak bisa diminta lewat jalur ini.
+            let known = sessions.vault.is_user(user).await;
+            if !known.map_err(|error| error.to_string())? {
+                return Err("Profil user tidak ditemukan".to_owned());
+            }
+            user
+        }
     };
-    let label = label(&sessions.profiles, host, kind).await?;
+    let label = label(&sessions.profiles, owner, kind).await?;
     let dialogs = prompter.for_window(&window);
     let purpose = (texts::current().for_sending)(&label);
     let found = sessions
         .vault
-        .find(host, kind.secret_type(), &purpose, &dialogs);
+        .find(owner, kind.secret_type(), &purpose, &dialogs);
     let secret = match found.await.map_err(|error| error.to_string())? {
         Found::Secret(secret) => secret.with_suffix(b'\r'),
         Found::Missing => {

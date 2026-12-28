@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::{State, WebviewWindow};
 use termul_core::files::write_atomic;
-use termul_core::profile::{ProfileError, ProfileStore};
+use termul_core::profile::{ProfileError, ProfileStore, Profiles, UserProfile};
 use termul_core::{AppPaths, Secret};
 use termul_ssh::host_key::HostKeyInfo;
 use termul_ssh::{Answer, Prompter, Target};
@@ -40,6 +40,14 @@ pub enum Error {
     Protector(#[from] KeyProtectorError),
     #[error(transparent)]
     Profiles(#[from] ProfileError),
+}
+
+/// Password tersimpan yang bisa dikirim ke prompt di terminal. Isinya tidak ikut.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct InjectChoice {
+    kind: SecretKind,
+    /// Pemilik password-nya; kosong = host di tab itu, termasuk lewat profil user yang dipakainya.
+    user: Option<UserProfile>,
 }
 
 /// Pertanyaan ke user tentang vault itu sendiri.
@@ -341,16 +349,62 @@ impl Vault {
 
     /// Id pemilik secret `host` di vault: profil user-nya untuk password login dan sudo, selain itu host itu sendiri.
     async fn owner(&self, host: Uuid, secret_type: SecretType) -> Result<Uuid, Error> {
-        if !matches!(
-            secret_type,
-            SecretType::LoginPassword | SecretType::SudoPassword
-        ) {
-            return Ok(host);
-        }
+        Ok(owner_in(&self.load_profiles().await?, host, secret_type))
+    }
+
+    async fn load_profiles(&self) -> Result<Profiles, Error> {
         let profiles = Arc::clone(&self.profiles);
-        let loaded = spawn_blocking(move || profiles.load_with_temporary()).await??;
-        let user = loaded.find(host).and_then(|profile| profile.user_id);
-        Ok(user.unwrap_or(host))
+        Ok(spawn_blocking(move || profiles.load_with_temporary()).await??)
+    }
+
+    pub async fn is_user(&self, id: Uuid) -> Result<bool, Error> {
+        Ok(self.load_profiles().await?.find_user(id).is_some())
+    }
+
+    /// Password tersimpan yang cocok untuk prompt `prompt` di tab `host`: milik host dulu, lalu profil user. Vault tidak
+    /// dibuka. sudo meminta password user itu sendiri, jadi password login ikut ditawarkan; su bisa meminta password user
+    /// lain, yaitu password login profil user-nya.
+    pub async fn inject_choices(
+        &self,
+        host: Uuid,
+        prompt: SecretKind,
+    ) -> Result<Vec<InjectChoice>, Error> {
+        let (of_host, of_users): (&[SecretKind], &[SecretKind]) = match prompt {
+            SecretKind::Sudo => (
+                &[SecretKind::Sudo, SecretKind::Login],
+                &[SecretKind::Sudo, SecretKind::Login],
+            ),
+            SecretKind::Root => (&[SecretKind::Root], &[SecretKind::Login]),
+            SecretKind::Login | SecretKind::Passphrase => return Ok(Vec::new()),
+        };
+        let Some(file) = self.file().await? else {
+            return Ok(Vec::new());
+        };
+        let profiles = self.load_profiles().await?;
+        let owner = |kind: SecretKind| owner_in(&profiles, host, kind.secret_type());
+        let stored = |id: Uuid, kind: SecretKind| file.contains(id, kind.secret_type());
+
+        let mut choices: Vec<InjectChoice> = of_host
+            .iter()
+            .filter(|kind| stored(owner(**kind), **kind))
+            .map(|kind| InjectChoice {
+                kind: *kind,
+                user: None,
+            })
+            .collect();
+        for user in profiles.users() {
+            for kind in of_users {
+                // Password profil user yang dipakai host ini sudah ada di atas.
+                let listed = of_host.contains(kind) && owner(*kind) == user.id;
+                if !listed && stored(user.id, *kind) {
+                    choices.push(InjectChoice {
+                        kind: *kind,
+                        user: Some(user.clone()),
+                    });
+                }
+            }
+        }
+        Ok(choices)
     }
 
     /// Secret yang dipakai `host`, termasuk dari profil user-nya. Vault hanya dibuka kalau secret-nya memang tersimpan.
@@ -636,6 +690,16 @@ pub async fn vault_import(
     let dialogs = prompter.for_window(&window);
     let imported = vault.import(&dialogs).await;
     imported.map_err(|error| format!("Vault versi Java gagal diimpor. {error}"))
+}
+
+/// Lihat [`Vault::owner`].
+fn owner_in(profiles: &Profiles, host: Uuid, secret_type: SecretType) -> Uuid {
+    let shared = matches!(
+        secret_type,
+        SecretType::LoginPassword | SecretType::SudoPassword
+    );
+    let user = profiles.find(host).and_then(|profile| profile.user_id);
+    user.filter(|_| shared).unwrap_or(host)
 }
 
 /// Keadaan vault sekarang. `on_change` dipanggil setiap kali berubah, termasuk saat terkunci sendiri.
@@ -1079,6 +1143,59 @@ mod tests {
             .unwrap();
         let sudo = vault.find(OTHER, SecretType::SudoPassword, "uji", manual);
         assert!(matches!(sudo.await, Ok(Found::Missing)));
+    }
+
+    #[tokio::test]
+    async fn pilihan_inject_berisi_password_host_lalu_profil_user() {
+        let fixture = Fixture::imported(&[MASTER], IDLE_LOCK).await;
+        let vault = &fixture.prompter.vault;
+        let choices = async |host, prompt| {
+            let choices = vault.inject_choices(host, prompt).await.unwrap();
+            let named = |choice: InjectChoice| (choice.user.map(|user| user.name), choice.kind);
+            choices.into_iter().map(named).collect::<Vec<_>>()
+        };
+        let deploy = || Some("Deploy".to_owned());
+        let add = |id: Uuid, user: Option<Uuid>| {
+            let host = serde_json::from_value(serde_json::json!({
+                "id": id, "name": "web", "host": "h", "port": 22, "username": "dev", "userId": user
+            }));
+            vault
+                .profiles
+                .update(|profiles| profiles.save(host.unwrap()))
+                .unwrap();
+        };
+        // STORED adalah profil user; OTHER host yang belum memakainya.
+        let user = serde_json::from_value(serde_json::json!({
+            "id": STORED, "name": "Deploy", "username": "dev"
+        }));
+        let saved = vault
+            .profiles
+            .update(|profiles| profiles.save_user(user.unwrap()));
+        saved.unwrap();
+        add(OTHER, None);
+
+        let from_user = [(deploy(), SecretKind::Sudo), (deploy(), SecretKind::Login)];
+        assert_eq!(choices(OTHER, SecretKind::Sudo).await, from_user);
+        assert_eq!(
+            choices(OTHER, SecretKind::Root).await,
+            [(None, SecretKind::Root), (deploy(), SecretKind::Login)]
+        );
+        // Hanya menampilkan daftar, jadi vault tetap terkunci.
+        assert!(fixture.asked().is_empty());
+
+        fixture.store(OTHER, SecretType::SudoPassword).await;
+        let mut both = vec![(None, SecretKind::Sudo)];
+        both.extend(from_user);
+        assert_eq!(choices(OTHER, SecretKind::Sudo).await, both);
+
+        // Setelah dipakai host-nya, password profil user itu hanya muncul sekali.
+        add(OTHER, Some(STORED));
+        assert_eq!(
+            choices(OTHER, SecretKind::Sudo).await,
+            [(None, SecretKind::Sudo), (None, SecretKind::Login)]
+        );
+        assert!(vault.is_user(STORED).await.unwrap());
+        assert!(!vault.is_user(OTHER).await.unwrap());
     }
 
     #[tokio::test]
