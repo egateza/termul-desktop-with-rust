@@ -959,9 +959,9 @@ export interface TerminalSession {
   input(data: string): Promise<void>;
   /**
    * Mengirim password tersimpan beserta Enter. Hanya untuk tombol yang ditekan user, dan tidak ada di terminal lokal:
-   * secret tidak pernah dikirim ke proses lokal (Rust juga menolaknya).
+   * secret tidak pernah dikirim ke proses lokal (Rust juga menolaknya). `false` = user membatalkan dialognya.
    */
-  inject?(kind: "sudo" | "root"): Promise<void>;
+  inject?(kind: "sudo" | "root"): Promise<boolean>;
   resize(size: TerminalSize): Promise<void>;
   /** Memberi tahu Rust bahwa output sebanyak ini sudah diproses. */
   ack(bytes: number): Promise<void>;
