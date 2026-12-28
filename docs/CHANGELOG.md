@@ -15,6 +15,11 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
   tombol default: Tab ke "Ya" lalu Enter menjawab "Tidak", dan di dialog password, Tab ke "Batal" lalu Enter mengirim
   password. Kini Enter menekan tombol yang sedang difokus. Fokus awal dan jawaban bawaan pertanyaan berisiko tetap
   "Tidak".
+- **Tombol password di terminal saat server memintanya** (permintaan user, ADR 0022). Seperti versi Java: saat baris
+  kursor berupa prompt sudo atau su, tombol "Password sudo" atau "Password root" muncul di tengah bawah terminal. Klik
+  mengirimnya dari vault lewat jalur yang sama dengan hotkey. Ikonnya `password` dari paket ikon. `ssh_inject` kini
+  memberi tahu apakah password terkirim, supaya tombolnya kembali kalau dialognya dibatalkan. Pembacaan baris kursor
+  dipakai bersama konfirmasi `exit` (`cursorLine` di `TerminalView.tsx`).
 
 ## 2026-12-16
 

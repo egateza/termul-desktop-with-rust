@@ -54,6 +54,7 @@ export const ICON_NAMES = [
   "os-redhat",
   "os-ubuntu",
   "open-external",
+  "password",
   "permissions",
   "reconnect",
   "refresh",

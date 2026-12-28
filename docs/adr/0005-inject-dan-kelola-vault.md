@@ -1,6 +1,6 @@
 # ADR 0005: Hotkey password, mengelola vault, dan satu aplikasi per folder data
 
-- Status: Diterima
+- Status: Diterima; butir 1 diperluas oleh ADR 0022 (tombol selain hotkey)
 - Tanggal: 2026-12-08
 
 ## Keputusan

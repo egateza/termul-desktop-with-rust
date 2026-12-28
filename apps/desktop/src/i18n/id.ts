@@ -448,6 +448,8 @@ export const id = {
     previous: "Sebelumnya",
     next: "Berikutnya",
     closeSearch: "Tutup pencarian",
+    injectLabel: { sudo: "Password sudo", root: "Password root" },
+    injectTip: "Kirim password yang tersimpan di vault, lalu Enter",
   },
 
   ftps: {

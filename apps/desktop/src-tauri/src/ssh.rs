@@ -549,7 +549,8 @@ pub enum InjectKind {
     Root,
 }
 
-/// Mengirim password tersimpan beserta Enter ke shell, langsung dari vault. Hanya dipanggil hotkey user.
+/// Mengirim password tersimpan beserta Enter ke shell, langsung dari vault. Hanya dipanggil hotkey atau tombol
+/// yang diklik user. `false` = user membatalkan dialognya.
 #[tauri::command]
 pub async fn ssh_inject(
     window: WebviewWindow,
@@ -557,7 +558,7 @@ pub async fn ssh_inject(
     prompter: State<'_, NativePrompter>,
     id: u32,
     kind: InjectKind,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     const NOT_CONNECTED: &str = "Password tidak dikirim karena tab belum tersambung";
     // Terikat ke koneksi saat ini: kalau selama dialog terbuka tab-nya menyambung ulang, password tidak ikut terkirim.
     // Sender-nya lemah, supaya dialog yang terbuka tidak menahan task tab yang sudah ditutup.
@@ -590,7 +591,7 @@ pub async fn ssh_inject(
                 "Belum tersimpan: {label}. Simpan lewat Edit host atau Kelola user"
             ));
         }
-        Found::Cancelled => return Ok(()),
+        Found::Cancelled => return Ok(false),
     };
     let input = input
         .upgrade()
@@ -600,7 +601,7 @@ pub async fn ssh_inject(
         .try_send(Input::Secret(secret))
         .map_err(|_| "Password tidak dikirim karena server belum menerima input sebelumnya")?;
     log::info!("Terkirim dari vault: {label}");
-    Ok(())
+    Ok(true)
 }
 
 #[tauri::command]

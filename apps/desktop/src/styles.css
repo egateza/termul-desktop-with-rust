@@ -2332,6 +2332,17 @@ main[data-terminal][data-image] {
   bottom: 12px;
 }
 
+/* Tombol password saat server memintanya; di tengah, supaya tidak menimpa tombol snippet di sudut. */
+.inject-button {
+  position: absolute;
+  z-index: 9;
+  bottom: 12px;
+  left: 0;
+  right: 0;
+  width: fit-content;
+  margin-inline: auto;
+}
+
 /* Terminal host sensitif yang terkunci sampai Enter; menutupi terminal dan tombol snippet. */
 .sensitive-lock {
   position: absolute;
