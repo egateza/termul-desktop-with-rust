@@ -55,7 +55,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ));
     let config = Arc::new(ConfigStore::new(paths.config_file()));
     // Dialog native bisa muncul sebelum UI memuat pengaturannya.
-    texts::set_language(&config.load().settings.language);
+    let settings = config.load().settings;
+    texts::set_language(&settings.language);
+    prompts::set_icons(settings.icons);
     let vault = Arc::new(vault::Vault::new(
         &paths,
         Arc::new(prompts::WindowsKeyProtector),

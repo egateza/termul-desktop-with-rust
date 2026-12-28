@@ -10,7 +10,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use termul_core::Secret;
-use termul_platform::dialog::{Palette, Prompt, ask_secret};
+use termul_platform::dialog::{Palette, Prompt, Reveal, ask_secret};
 use termul_platform::dpapi;
 use termul_vault::{DataKey, VaultFile};
 
@@ -36,7 +36,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         reject: "Batal",
         palette: Palette::DARK,
     };
-    match ask_secret(0, prompt)? {
+    let reveal = Reveal {
+        show: "Tampilkan",
+        hide: "Sembunyikan",
+        flat: false,
+    };
+    match ask_secret(0, prompt, reveal)? {
         Some(password) => {
             let key = vault.unlock(&Secret::from(password))?;
             println!("Master password: {}", check(&vault, &key));

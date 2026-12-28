@@ -38,6 +38,9 @@ pub struct Texts {
     // Tombol.
     pub ok: &'static str,
     pub cancel: &'static str,
+    /// Nama tombol mata di dialog password, untuk pembaca layar.
+    pub show_secret: &'static str,
+    pub hide_secret: &'static str,
     pub yes: &'static str,
     pub no: &'static str,
 
@@ -150,6 +153,8 @@ pub struct Texts {
 pub static ID: Texts = Texts {
     ok: "Lanjut",
     cancel: "Batal",
+    show_secret: "Tampilkan password",
+    hide_secret: "Sembunyikan password",
     yes: "Ya",
     no: "Tidak",
 
@@ -323,6 +328,8 @@ pub static ID: Texts = Texts {
 pub static EN: Texts = Texts {
     ok: "Continue",
     cancel: "Cancel",
+    show_secret: "Show password",
+    hide_secret: "Hide password",
     yes: "Yes",
     no: "No",
 

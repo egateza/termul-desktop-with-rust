@@ -11,6 +11,8 @@ pub mod clipboard;
 pub mod dialog;
 pub mod dpapi;
 pub mod environment;
+#[cfg(windows)]
+mod eye;
 pub mod file_icon;
 pub mod folder;
 pub mod fonts;

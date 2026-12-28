@@ -8,6 +8,9 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
   user lalu dipilih di form host dan Quick connect. Mengubahnya berlaku untuk semua host yang memakainya. Password
   root dan passphrase key tetap diisi per host. `HostSecrets` kini menerima id dan jenis password, supaya dipakai
   bersama oleh form host dan profil user.
+- **Tombol mata di kolom dialog password Windows** (permintaan user, ADR 0024), untuk memeriksa password yang diketik.
+  Isian selalu tersembunyi saat dialog dibuka, dan password yang sudah tersimpan tetap tidak bisa dilihat. Ikonnya
+  `show` dan `hide` dari prototyper `termul-icon-pack`, mengikuti gaya ikon Line atau Flat di Pengaturan.
 - **Tab dan Enter di dialog native Windows** (laporan user). Tab memindah fokus antar tombol, tetapi Enter tetap menekan
   tombol default: Tab ke "Ya" lalu Enter menjawab "Tidak", dan di dialog password, Tab ke "Batal" lalu Enter mengirim
   password. Kini Enter menekan tombol yang sedang difokus. Fokus awal dan jawaban bawaan pertanyaan berisiko tetap
