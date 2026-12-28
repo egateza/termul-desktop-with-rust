@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useRef } from "react";
 import { useMessages } from "./i18n";
 import { Icon, type IconName } from "./icons";
 import type { SessionNotice } from "./ipc";
+import { keepFocus } from "./keepFocus";
 
 interface ToastProps {
   title?: string;
@@ -17,9 +18,6 @@ interface ToastProps {
   /** Tombol aksi. */
   children?: ReactNode;
 }
-
-// Fokus tetap di terminal, supaya Enter masih menyambung lagi.
-const keepFocus = (event: { preventDefault: () => void }) => event.preventDefault();
 
 /** Lama notifikasi yang hilang sendiri, dalam ms. */
 const TOAST_MS = 8000;

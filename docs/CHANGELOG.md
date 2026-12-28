@@ -4,6 +4,9 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
 ## 2026-12-28
 
+- **Fokus tetap di terminal setelah tab diklik atau digeser.** Sebelumnya, menggeser atau mengklik tab yang sudah aktif
+  memindahkan fokus ke tombol tab, jadi ketikan berikutnya tidak masuk ke terminal. Ditemukan saat mencoba geser tab
+  dengan sesi SSH sungguhan. `keepFocus`, yang tadinya disalin di beberapa komponen, kini satu fungsi.
 - **Tab bisa digeser untuk mengubah urutannya** (permintaan user), seperti di browser: tab
   mengikuti mouse dan tab lain bergeser memberi tempat (versi Java memakai garis penanda). Melepasnya jauh dari bilah tab membatalkannya. Urutannya berlaku juga untuk
   Ctrl+Tab, Ctrl+1 sampai Ctrl+9, dan "Tutup tab di kanan". Melepas tab ke window baru tetap di Backlog. Pelacakan
