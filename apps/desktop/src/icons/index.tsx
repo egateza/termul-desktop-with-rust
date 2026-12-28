@@ -70,6 +70,7 @@ export const ICON_NAMES = [
   "terminal",
   "unlock",
   "upload",
+  "user",
   "warning",
 ] as const;
 

@@ -31,6 +31,8 @@
     "allow-host-change",
     "allow-host-save",
     "allow-host-delete",
+    "allow-user-delete",
+    "allow-user-save",
     "allow-host-import",
     "allow-host-import-file",
     "allow-host-export-preview",

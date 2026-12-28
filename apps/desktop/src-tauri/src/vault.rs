@@ -23,6 +23,9 @@ use uuid::Uuid;
 use crate::prompts::NativePrompter;
 use crate::texts;
 
+/// Form host baru, dan form profil user baru yang dibuka di atasnya.
+const MAX_DRAFTS: usize = 2;
+
 const IDLE_LOCK: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Debug, thiserror::Error)]
@@ -35,6 +38,8 @@ pub enum Error {
     Stopped(#[from] JoinError),
     #[error(transparent)]
     Protector(#[from] KeyProtectorError),
+    #[error(transparent)]
+    Profiles(#[from] ProfileError),
 }
 
 /// Pertanyaan ke user tentang vault itu sendiri.
@@ -132,7 +137,7 @@ struct Access {
     locked_by_user: bool,
 }
 
-/// Secret yang sudah diisi untuk host yang belum disimpan. Hanya di memori, dan di-zero saat dibuang.
+/// Secret yang sudah diisi untuk host atau profil user yang belum disimpan. Hanya di memori, dan di-zero saat dibuang.
 struct Draft {
     id: Uuid,
     secrets: Vec<(SecretKind, Secret)>,
@@ -143,24 +148,31 @@ pub struct Vault {
     java_path: PathBuf,
     idle_lock: Duration,
     protector: Arc<dyn KeyProtector>,
+    /// Untuk mengetahui profil user yang dipakai sebuah host.
+    profiles: Arc<ProfileStore>,
     access: std::sync::Mutex<Access>,
     /// Satu operasi pada satu waktu, supaya master password tidak ditanyakan dua kali dan tulisan tidak bertabrakan.
     turn: Mutex<()>,
-    /// Paling banyak satu, karena hanya satu form yang bisa terbuka.
-    draft: std::sync::Mutex<Option<Draft>>,
+    /// Paling banyak [`MAX_DRAFTS`]; yang terlama dibuang.
+    drafts: std::sync::Mutex<Vec<Draft>>,
     on_change: std::sync::Mutex<Option<Channel<VaultStatus>>>,
 }
 
 impl Vault {
-    pub fn new(paths: &AppPaths, protector: Arc<dyn KeyProtector>) -> Self {
+    pub fn new(
+        paths: &AppPaths,
+        protector: Arc<dyn KeyProtector>,
+        profiles: Arc<ProfileStore>,
+    ) -> Self {
         Self {
             path: paths.vault_file(),
             java_path: paths.java_config_dir().join("vault.bin"),
             idle_lock: IDLE_LOCK,
             protector,
+            profiles,
             access: std::sync::Mutex::default(),
             turn: Mutex::default(),
-            draft: std::sync::Mutex::default(),
+            drafts: std::sync::Mutex::default(),
             on_change: std::sync::Mutex::default(),
         }
     }
@@ -327,14 +339,29 @@ impl Vault {
         }
     }
 
-    /// Vault hanya dibuka kalau secret-nya memang tersimpan.
+    /// Id pemilik secret `host` di vault: profil user-nya untuk password login dan sudo, selain itu host itu sendiri.
+    async fn owner(&self, host: Uuid, secret_type: SecretType) -> Result<Uuid, Error> {
+        if !matches!(
+            secret_type,
+            SecretType::LoginPassword | SecretType::SudoPassword
+        ) {
+            return Ok(host);
+        }
+        let profiles = Arc::clone(&self.profiles);
+        let loaded = spawn_blocking(move || profiles.load_with_temporary()).await??;
+        let user = loaded.find(host).and_then(|profile| profile.user_id);
+        Ok(user.unwrap_or(host))
+    }
+
+    /// Secret yang dipakai `host`, termasuk dari profil user-nya. Vault hanya dibuka kalau secret-nya memang tersimpan.
     pub async fn find(
         self: &Arc<Self>,
-        profile: Uuid,
+        host: Uuid,
         secret_type: SecretType,
         purpose: &str,
         dialogs: &dyn VaultDialogs,
     ) -> Result<Found, Error> {
+        let profile = self.owner(host, secret_type).await?;
         let _turn = self.turn.lock().await;
         let file = self.file().await?;
         if !file.is_some_and(|file| file.contains(profile, secret_type)) {
@@ -397,46 +424,51 @@ impl Vault {
         Ok(true)
     }
 
-    fn draft(&self) -> MutexGuard<'_, Option<Draft>> {
-        self.draft.lock().unwrap_or_else(PoisonError::into_inner)
+    fn drafts(&self) -> MutexGuard<'_, Vec<Draft>> {
+        self.drafts.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Meminta secret untuk host yang belum disimpan. Vault belum dibuka. `false` kalau user membatalkan.
+    /// Meminta secret untuk host atau profil user yang belum disimpan. Vault belum dibuka. `false` kalau user membatalkan.
     async fn fill_draft(
         &self,
         id: Uuid,
         kind: SecretKind,
         dialogs: &dyn VaultDialogs,
     ) -> Result<bool, Error> {
-        let label = (texts::current().new_host_secret)(kind.label());
+        let label = (texts::current().unsaved_secret)(kind.label());
         let Some(secret) = dialogs.new_secret(&label).await else {
             return Ok(false);
         };
         if secret.is_empty() {
             return Err(VaultError::InvalidSecret.into());
         }
-        let mut draft = self.draft();
+        let mut drafts = self.drafts();
         // Isian form lain tidak boleh ikut tersimpan ke host ini.
-        let draft = match &mut *draft {
-            Some(draft) if draft.id == id => draft,
-            other => other.insert(Draft {
+        if let Some(draft) = drafts.iter_mut().find(|draft| draft.id == id) {
+            draft.secrets.retain(|(filled, _)| *filled != kind);
+            draft.secrets.push((kind, secret));
+        } else {
+            if drafts.len() >= MAX_DRAFTS {
+                drafts.remove(0);
+            }
+            drafts.push(Draft {
                 id,
-                secrets: Vec::new(),
-            }),
-        };
-        draft.secrets.retain(|(filled, _)| *filled != kind);
-        draft.secrets.push((kind, secret));
+                secrets: vec![(kind, secret)],
+            });
+        }
         Ok(true)
     }
 
     /// Tanpa `kind` berarti semuanya.
     fn discard_draft(&self, id: Uuid, kind: Option<SecretKind>) {
-        let mut draft = self.draft();
-        if let Some(open) = draft.as_mut().filter(|draft| draft.id == id) {
-            match kind {
-                Some(kind) => open.secrets.retain(|(filled, _)| *filled != kind),
-                None => *draft = None,
+        let mut drafts = self.drafts();
+        match kind {
+            Some(kind) => {
+                for draft in drafts.iter_mut().filter(|draft| draft.id == id) {
+                    draft.secrets.retain(|(filled, _)| *filled != kind);
+                }
             }
+            None => drafts.retain(|draft| draft.id != id),
         }
     }
 
@@ -448,7 +480,12 @@ impl Vault {
         host_name: &str,
         dialogs: &dyn VaultDialogs,
     ) -> Result<bool, Error> {
-        let Some(draft) = self.draft().take_if(|draft| draft.id == id) else {
+        let draft = {
+            let mut drafts = self.drafts();
+            let index = drafts.iter().position(|draft| draft.id == id);
+            index.map(|index| drafts.remove(index))
+        };
+        let Some(draft) = draft else {
             return Ok(true);
         };
         let secrets: Vec<_> = draft
@@ -480,8 +517,8 @@ impl Vault {
         Ok(())
     }
 
-    /// Membuang semua secret milik host yang dihapus.
-    pub async fn forget_host(&self, profile: Uuid) -> Result<(), Error> {
+    /// Membuang semua secret milik host atau profil user yang dihapus.
+    pub async fn forget_profile(&self, profile: Uuid) -> Result<(), Error> {
         self.remove(profile, &SecretType::ALL).await
     }
 
@@ -706,7 +743,7 @@ pub async fn secret_remove(
     Ok(())
 }
 
-/// Misalnya `password sudo Server Web (dev@web)`, untuk dialog dan pesan.
+/// Misalnya `password sudo Server Web (dev@web)`, untuk dialog dan pesan. `host` boleh juga id profil user.
 pub async fn label(
     profiles: &Arc<ProfileStore>,
     host: Uuid,
@@ -715,6 +752,14 @@ pub async fn label(
     let profiles = Arc::clone(profiles);
     let loaded = spawn_blocking(move || {
         let profiles = profiles.load_with_temporary()?;
+        if let Some(user) = profiles.find_user(host) {
+            return Ok(format!(
+                "{} {} ({})",
+                kind.label(),
+                user.name,
+                user.username
+            ));
+        }
         let host = profiles.get(host)?;
         let address = format!("{}@{}", host.username, host.host);
         Ok(format!("{} {} ({address})", kind.label(), host.name))
@@ -915,7 +960,9 @@ mod tests {
     impl Fixture {
         fn new(masters: &[&'static str], idle_lock: Duration) -> Self {
             let dir = tempfile::tempdir().unwrap();
-            let mut vault = Vault::new(&AppPaths::under_root(dir.path()), Arc::new(FakeOs));
+            let paths = AppPaths::under_root(dir.path());
+            let profiles = Arc::new(ProfileStore::new(paths.profiles_file()));
+            let mut vault = Vault::new(&paths, Arc::new(FakeOs), profiles);
             vault.idle_lock = idle_lock;
             fs::create_dir(dir.path().join("java")).unwrap();
             let manual = User {
@@ -999,6 +1046,39 @@ mod tests {
         assert_eq!(fixture.passphrase(OTHER).await, b"manual");
 
         assert_eq!(fixture.asked(), ["password 1", "passphrase 1"]);
+    }
+
+    #[tokio::test]
+    async fn host_memakai_password_login_dan_sudo_profil_user() {
+        let fixture = Fixture::imported(&[MASTER], IDLE_LOCK).await;
+        let VaultPrompter { vault, manual } = &fixture.prompter;
+        // STORED di sini adalah profil user; OTHER host yang memakainya.
+        let user = serde_json::from_value(serde_json::json!({
+            "id": STORED, "name": "Deploy", "username": "dev"
+        }));
+        let host = serde_json::from_value(serde_json::json!({
+            "id": OTHER, "name": "web", "host": "h", "port": 22, "username": "", "userId": STORED
+        }));
+        let saved = vault.profiles.update(|profiles| {
+            profiles.save_user(user.unwrap())?;
+            profiles.save(host.unwrap())
+        });
+        saved.unwrap();
+
+        assert_eq!(fixture.password(OTHER, 1).await, b"login-palsu");
+        assert_eq!(fixture.asked(), ["master 1: memakai password dev@h"]);
+        // Passphrase dan password root tetap milik host.
+        assert_eq!(fixture.passphrase(OTHER).await, b"manual");
+        assert_eq!(fixture.asked(), ["passphrase 1"]);
+
+        // Password lama milik host tidak dipakai selama host itu memakai profil user.
+        fixture.store(OTHER, SecretType::SudoPassword).await;
+        vault
+            .remove(STORED, &[SecretType::SudoPassword])
+            .await
+            .unwrap();
+        let sudo = vault.find(OTHER, SecretType::SudoPassword, "uji", manual);
+        assert!(matches!(sudo.await, Ok(Found::Missing)));
     }
 
     #[tokio::test]
@@ -1143,7 +1223,7 @@ mod tests {
         assert_eq!(stored.iter().filter(|stored| **stored).count(), 2);
         assert!(file.contains(host, SecretType::LoginPassword));
         assert!(file.contains(host, SecretType::SudoPassword));
-        assert!(vault.draft().is_none());
+        assert!(vault.drafts().is_empty());
     }
 
     #[tokio::test]
@@ -1165,7 +1245,31 @@ mod tests {
 
         fill(new, SecretKind::Login).await.unwrap();
         vault.discard_draft(new, None);
-        assert!(vault.draft().is_none());
+        assert!(vault.drafts().is_empty());
+    }
+
+    #[tokio::test]
+    async fn profil_user_baru_tidak_membuang_isian_host_baru_di_bawahnya() {
+        let fixture = Fixture::imported(&[], IDLE_LOCK).await;
+        let VaultPrompter { vault, manual } = &fixture.prompter;
+        let ids = [1, 2, 3].map(Uuid::from_u128);
+        let filled = || {
+            vault
+                .drafts()
+                .iter()
+                .map(|draft| draft.id)
+                .collect::<Vec<_>>()
+        };
+
+        for id in &ids[..2] {
+            let filling = vault.fill_draft(*id, SecretKind::Login, manual);
+            assert!(filling.await.unwrap());
+        }
+        assert_eq!(filled(), ids[..2]);
+
+        let filling = vault.fill_draft(ids[2], SecretKind::Login, manual);
+        assert!(filling.await.unwrap());
+        assert_eq!(filled(), ids[1..], "jumlahnya tetap dibatasi");
     }
 
     #[tokio::test]
@@ -1182,7 +1286,7 @@ mod tests {
                 .unwrap()
         );
 
-        assert!(vault.draft().is_none());
+        assert!(vault.drafts().is_empty());
         assert_eq!(fs::read(&vault.path).unwrap(), JAVA);
     }
 
@@ -1220,7 +1324,7 @@ mod tests {
         let fixture = Fixture::imported(&[], IDLE_LOCK).await;
         let vault = &fixture.prompter.vault;
 
-        vault.forget_host(STORED).await.unwrap();
+        vault.forget_profile(STORED).await.unwrap();
 
         let file = vault.file().await.unwrap().unwrap();
         let left: Vec<_> = file.entries().collect();

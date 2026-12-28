@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { address, isFtp, osLabel, sshCommand } from "./hosts";
+import { address, isFtp, osLabel, sshCommand, USER_SECRETS } from "./hosts";
 import { KnownHostsDialog } from "./KnownHostsDialog";
 import { HostTest } from "./HostTest";
 import { useMessages } from "./i18n";
@@ -119,11 +119,19 @@ function OneHost({ host, list, hosts, onError, ...actions }: Props & { host: Hos
   useEffect(() => {
     let mounted = true;
     const show = (kinds: SecretKind[] | null) => mounted && setSecrets(kinds);
-    listSecrets(host.id).then(show, () => show(null));
+    const own = listSecrets(host.id);
+    const { userId } = host;
+    const used = userId
+      ? Promise.all([listSecrets(userId), own]).then(([shared, kinds]) => [
+          ...shared.filter((kind) => USER_SECRETS.includes(kind)),
+          ...kinds.filter((kind) => !USER_SECRETS.includes(kind)),
+        ])
+      : own;
+    used.then(show, () => show(null));
     return () => {
       mounted = false;
     };
-  }, [host.id]);
+  }, [host.id, host.userId]);
 
   const [keysOpen, setKeysOpen] = useState(false);
   /** `result` null = tes masih berjalan. `hops` dan `reached` adalah kemajuannya sejauh ini. */
@@ -173,6 +181,7 @@ function OneHost({ host, list, hosts, onError, ...actions }: Props & { host: Hos
   const facts: [label: string, value: string | null][] = [
     [t.form.protocol, t.form.protocols[host.protocol]],
     [t.form.auth, t.form.authMethods[host.authMethod]],
+    [t.users.profile, list.users.find(({ id }) => id === host.userId)?.name ?? null],
     [t.manager.secrets, secrets ? stored || t.manager.noSecrets : "–"],
     [t.form.jump, ftp ? null : (jump?.name ?? t.manager.noJump)],
     [t.manager.usedBy, usedBy.map(({ name }) => name).join(", ")],

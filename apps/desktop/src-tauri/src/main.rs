@@ -59,6 +59,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let vault = Arc::new(vault::Vault::new(
         &paths,
         Arc::new(prompts::WindowsKeyProtector),
+        Arc::clone(&profiles),
     ));
 
     tauri::Builder::default()
@@ -135,6 +136,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             hosts::host_change,
             hosts::host_save,
             hosts::host_delete,
+            hosts::user_delete,
+            hosts::user_save,
             hosts::host_import,
             hosts::host_import_file,
             hosts::host_export_preview,

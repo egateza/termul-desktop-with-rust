@@ -394,7 +394,7 @@ export const id = {
   quick: {
     title: "Quick connect",
     connect: "Sambungkan",
-    note: "Profil ini tidak disimpan dan hilang saat tabnya ditutup. Password ditanyakan saat menyambung dan tidak masuk vault. Host key tetap diingat.",
+    note: "Host ini tidak disimpan dan hilang saat tabnya ditutup. Tanpa profil user, password ditanyakan saat menyambung dan tidak masuk vault. Host key tetap diingat.",
   },
 
   secrets: {
@@ -715,6 +715,7 @@ export const id = {
     recent: "Terakhir dipakai",
     groups: "Grup",
     manageGroups: "Kelola grup…",
+    manageUsers: "Kelola user…",
     list: "Daftar host",
     columnName: "Nama",
     columnAddress: "Alamat",
@@ -929,6 +930,26 @@ export const id = {
           ? `Hapus kategori ${name}?`
           : `Hapus kategori ${name}? ${count} snippet di dalamnya menjadi tanpa kategori.`,
     },
+  },
+
+  users: {
+    title: "Kelola user",
+    subtitle: "Username dan password yang bisa dipakai beberapa host sekaligus. Mengubahnya di sini berlaku untuk semua host itu.",
+    empty: "Belum ada profil user.",
+    newTitle: "Profil user baru",
+    editTitle: "Edit profil user",
+    nameHint: "mis. Deploy produksi",
+    deleteTitle: (name: string) => `Hapus profil user ${name}`,
+    deleteBody: (hosts: number) =>
+      hosts === 0
+        ? "Profil user ini dan password-nya di vault dihapus."
+        : `Profil user ini dan password-nya di vault dihapus. ${hosts} host yang memakainya tetap ada dengan username yang sama, tetapi password-nya ditanyakan saat menyambung.`,
+    profile: "Profil user",
+    none: "Isi sendiri",
+    manage: "Kelola…",
+    manageTip: "Tambah atau ubah profil user",
+    hint: (ftp: boolean): string =>
+      ftp ? "Username dan password memakai profil user ini." : "Username, password login, dan password sudo memakai profil user ini.",
   },
 
   groups: {

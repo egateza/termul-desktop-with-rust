@@ -1,5 +1,5 @@
 import type { IconName } from "./icons";
-import type { Host, HostChange, HostGroup, HostInput, HostList, OsInfo } from "./ipc";
+import type { Host, HostChange, HostGroup, HostInput, HostList, OsInfo, SecretKind, UserProfile } from "./ipc";
 import { matchesWords } from "./search";
 
 /** Yang dipilih di kolom kiri pengelola host. `local` berisi terminal lokal, bukan host. */
@@ -21,6 +21,15 @@ export const EMPTY_HOST: HostInput = {
   notes: null,
   sensitive: null,
 };
+
+/** Secret yang berasal dari profil user kalau host memakainya; sama dengan `Vault::owner` di Rust. */
+export const USER_SECRETS: readonly SecretKind[] = ["login", "sudo"];
+
+/** Menyamakan username dengan profil user yang dipilih. Pilihan yang profilnya sudah dihapus dilepas. */
+export function withUser(host: HostInput, users: readonly UserProfile[]): HostInput {
+  const user = users.find(({ id }) => id === host.userId);
+  return user ? { ...host, username: user.username } : { ...host, userId: null };
+}
 
 /** Kunci terminal lokal di pengaturan `disabledHosts`; host memakai id-nya sendiri. */
 export const shellKey = (key: string) => `shell:${key}`;

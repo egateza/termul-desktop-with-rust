@@ -585,7 +585,11 @@ pub async fn ssh_inject(
         .find(host, kind.secret_type(), &purpose, &dialogs);
     let secret = match found.await.map_err(|error| error.to_string())? {
         Found::Secret(secret) => secret.with_suffix(b'\r'),
-        Found::Missing => return Err(format!("Belum tersimpan: {label}. Simpan lewat Edit host")),
+        Found::Missing => {
+            return Err(format!(
+                "Belum tersimpan: {label}. Simpan lewat Edit host atau Kelola user"
+            ));
+        }
         Found::Cancelled => return Ok(()),
     };
     let input = input

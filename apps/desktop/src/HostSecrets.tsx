@@ -5,31 +5,25 @@ import { useShortcut, withKey } from "./ShortcutsContext";
 import {
   discardDraft,
   draftSecret,
-  type Host,
   listSecrets,
   removeSecret,
   type SecretKind,
   storeSecret,
 } from "./ipc";
 
-const KINDS: SecretKind[] = ["login", "passphrase", "sudo", "root"];
-/** FTP hanya login dengan password. */
-const FTP_KINDS: SecretKind[] = ["login"];
-
 interface Props {
-  /** `null` = host baru: password menunggu di Rust sampai form disimpan. */
-  host: Host | null;
+  /** Id host atau profil user. Kosong = belum disimpan: password menunggu di Rust sampai form disimpan, dengan id `draft`. */
+  id?: string;
   draft: string;
-  ftp: boolean;
-  /** Password host baru terisi, tetapi belum disimpan. */
-  onDraft: () => void;
+  kinds: readonly SecretKind[];
+  /** Password terisi, tetapi belum disimpan. */
+  onDraft?: () => void;
   onError: (reason: unknown) => void;
 }
 
 /** Password diketik di dialog native, jadi di sini hanya terlihat mana yang sudah diisi. */
-export function HostSecrets({ host, draft, ftp, onDraft, onError }: Props) {
+export function HostSecrets({ id, draft, kinds, onDraft, onError }: Props) {
   const t = useMessages();
-  const id = host?.id;
   const [filled, setFilled] = useState<SecretKind[]>([]);
 
   useEffect(() => {
@@ -46,7 +40,7 @@ export function HostSecrets({ host, draft, ftp, onDraft, onError }: Props) {
       await storeSecret(id, kind);
       setFilled(await listSecrets(id));
     } else if (await draftSecret(draft, kind)) {
-      onDraft();
+      onDraft?.();
       setFilled((existing) => [...existing.filter((other) => other !== kind), kind]);
     }
   };
@@ -65,7 +59,7 @@ export function HostSecrets({ host, draft, ftp, onDraft, onError }: Props) {
   return (
     <fieldset className="secrets wide">
       <legend>{t.secrets.title}</legend>
-      {(ftp ? FTP_KINDS : KINDS).map((kind) => {
+      {kinds.map((kind) => {
         const combo = kind === "sudo" ? sudoKey : kind === "root" ? rootKey : "";
         const label = withKey(t.secrets.kinds[kind], combo);
         const exists = filled.includes(kind);

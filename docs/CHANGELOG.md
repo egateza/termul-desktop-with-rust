@@ -2,6 +2,13 @@
 
 Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
 
+## 2026-12-28
+
+- **Profil user** (permintaan user, ADR 0023). Username, password login, dan password sudo bisa disimpan sekali di Kelola
+  user lalu dipilih di form host dan Quick connect. Mengubahnya berlaku untuk semua host yang memakainya. Password
+  root dan passphrase key tetap diisi per host. `HostSecrets` kini menerima id dan jenis password, supaya dipakai
+  bersama oleh form host dan profil user.
+
 ## 2026-12-16
 
 - **File workspace VS Code keluar dari repo** (permintaan user). `termul-desktop-rust.code-workspace` tidak lagi

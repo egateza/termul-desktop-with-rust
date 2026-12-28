@@ -11,7 +11,7 @@ use tauri::{State, WebviewWindow};
 use termul_core::AppPaths;
 use termul_core::files::write_atomic;
 use termul_core::profile::{
-    Change, HostProfile, ImportReport, ProfileError, ProfileStore, Profiles, Protocol,
+    Change, HostProfile, ImportReport, ProfileError, ProfileStore, Profiles, Protocol, UserProfile,
 };
 use termul_ssh::KnownHosts;
 use tokio::task::spawn_blocking;
@@ -162,6 +162,7 @@ pub struct HostList {
     favorites: Vec<Uuid>,
     /// Yang terakhir dipakai di depan.
     recent: Vec<Uuid>,
+    users: Vec<UserProfile>,
 }
 
 impl From<&Profiles> for HostList {
@@ -178,6 +179,7 @@ impl From<&Profiles> for HostList {
             groups: groups.collect(),
             favorites: profiles.favorites().to_vec(),
             recent: profiles.recent().to_vec(),
+            users: profiles.users(),
         }
     }
 }
@@ -204,7 +206,7 @@ pub fn host_change(hosts: State<'_, Hosts>, change: Change) -> Result<HostList, 
 #[serde(rename_all = "camelCase")]
 pub struct SaveResult {
     list: HostList,
-    /// Host-nya tersimpan, tetapi password yang diisi bersamanya tidak.
+    /// Host atau profil user-nya tersimpan, tetapi password yang diisi bersamanya tidak.
     secrets_problem: Option<String>,
 }
 
@@ -252,12 +254,8 @@ pub async fn host_save(
         None => None,
         Some(draft) => {
             let dialogs = prompter.for_window(&window);
-            let reason = match vault.store_draft(draft, id, &name, &dialogs).await {
-                Ok(true) => None,
-                Ok(false) => Some("vault tidak dibuka".to_owned()),
-                Err(error) => Some(error.to_string()),
-            };
-            reason.map(|reason| {
+            let stored = store_draft(&vault, draft, id, &name, &dialogs).await;
+            stored.map(|reason| {
                 format!("Host tersimpan, tetapi password-nya tidak: {reason}. Isi lagi lewat Edit")
             })
         }
@@ -266,6 +264,45 @@ pub async fn host_save(
         list: HostList::from(&profiles),
         secrets_problem,
     }))
+}
+
+/// Memindahkan password yang diisi di form ke vault. Hasilnya alasan kalau tidak tersimpan.
+async fn store_draft(
+    vault: &Arc<Vault>,
+    draft: Uuid,
+    owner: Uuid,
+    name: &str,
+    dialogs: &NativePrompter,
+) -> Option<String> {
+    match vault.store_draft(draft, owner, name, dialogs).await {
+        Ok(true) => None,
+        Ok(false) => Some("vault tidak dibuka".to_owned()),
+        Err(error) => Some(error.to_string()),
+    }
+}
+
+/// Menambah atau mengubah profil user. Password yang diisi di form profil user baru menunggu dengan id user itu.
+#[tauri::command]
+pub async fn user_save(
+    window: WebviewWindow,
+    hosts: State<'_, Hosts>,
+    vault: State<'_, Arc<Vault>>,
+    prompter: State<'_, NativePrompter>,
+    user: UserProfile,
+) -> Result<SaveResult, String> {
+    let (id, name) = (user.id, user.name.clone());
+    let profiles = Arc::clone(&hosts.profiles);
+    let saved = spawn_blocking(move || profiles.update(|profiles| profiles.save_user(user)));
+    let saved = saved.await.map_err(|_| "Daftar host gagal diproses")?;
+    let (profiles, ()) = saved.map_err(message)?;
+    let dialogs = prompter.for_window(&window);
+    let problem = store_draft(&vault, id, id, &name, &dialogs).await;
+    Ok(SaveResult {
+        list: HostList::from(&profiles),
+        secrets_problem: problem.map(|reason| {
+            format!("Profil user tersimpan, tetapi password-nya tidak: {reason}. Isi lagi di sini")
+        }),
+    })
 }
 
 /// "Quick connect": profil sementara yang hanya ada selama tab-nya terbuka. Tidak masuk daftar host, file profil, atau
@@ -307,9 +344,31 @@ pub async fn host_delete(
     let deleted = deleted.await.map_err(|_| "Daftar host gagal diproses")?;
     let (profiles, _) = deleted.map_err(message)?;
     for id in ids {
-        if let Err(error) = vault.forget_host(id).await {
+        if let Err(error) = vault.forget_profile(id).await {
             log::warn!("Password host yang dihapus masih tertinggal di vault. {error}");
         }
+    }
+    Ok(HostList::from(&profiles))
+}
+
+/// Password profil user itu di vault ikut dihapus. Host yang memakainya tetap ada.
+#[tauri::command]
+pub async fn user_delete(
+    hosts: State<'_, Hosts>,
+    vault: State<'_, Arc<Vault>>,
+    id: Uuid,
+) -> Result<HostList, String> {
+    let profiles = Arc::clone(&hosts.profiles);
+    let deleted = spawn_blocking(move || {
+        profiles.update(|profiles| {
+            profiles.delete_user(id);
+            Ok(())
+        })
+    });
+    let deleted = deleted.await.map_err(|_| "Daftar host gagal diproses")?;
+    let (profiles, ()) = deleted.map_err(message)?;
+    if let Err(error) = vault.forget_profile(id).await {
+        log::warn!("Password profil user yang dihapus masih tertinggal di vault. {error}");
     }
     Ok(HostList::from(&profiles))
 }

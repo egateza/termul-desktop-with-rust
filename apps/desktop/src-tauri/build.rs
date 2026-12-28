@@ -29,6 +29,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "host_change",
         "host_save",
         "host_delete",
+        "user_delete",
+        "user_save",
         "host_import",
         "host_import_file",
         "host_export_preview",

@@ -75,7 +75,11 @@ pub struct HostProfile {
     pub group: String,
     pub host: String,
     pub port: u16,
+    /// Kalau `user_id` terisi, ini salinan username profil user itu.
     pub username: String,
+    /// Profil user yang username dan password-nya dipakai host ini (ADR 0023).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_id: Option<Uuid>,
     #[serde(default, deserialize_with = "or_default")]
     pub protocol: Protocol,
     #[serde(default, deserialize_with = "or_default")]
@@ -105,6 +109,15 @@ pub struct HostProfile {
     other: Map<String, Value>,
 }
 
+/// Username yang dipakai bersama oleh beberapa host. Password-nya ada di vault dengan `id` ini.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UserProfile {
+    pub id: Uuid,
+    pub name: String,
+    pub username: String,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum ProfileError {
     #[error("{0} wajib diisi")]
@@ -127,6 +140,10 @@ pub enum ProfileError {
     NotFound,
     #[error("Id host sudah dipakai")]
     IdTaken,
+    #[error("Profil user tidak ditemukan. Pilih ulang di pengaturan host")]
+    UserNotFound,
+    #[error("Profil user dengan nama itu sudah ada")]
+    UserExists,
     #[error("Grup tidak ditemukan")]
     GroupNotFound,
     #[error("Grup dengan nama itu sudah ada")]
@@ -160,7 +177,7 @@ impl HostProfile {
     fn normalized(mut self) -> Result<Self, ProfileError> {
         self.name = required(&self.name, "Nama")?;
         self.host = required(&self.host, "Alamat host")?;
-        self.username = required(&self.username, "Username")?;
+        self.username = checked_username(&self.username)?;
         self.group = normalize_group(&self.group);
         for text in [
             &mut self.private_key_path,
@@ -172,12 +189,8 @@ impl HostProfile {
                 .map(|value| value.trim().to_owned())
                 .filter(|value| !value.is_empty());
         }
-        let spaced = |text: &str| text.contains(|c: char| c.is_whitespace() || c.is_control());
         if spaced(&self.host) {
             return Err(ProfileError::InvalidText("Alamat host"));
-        }
-        if spaced(&self.username) {
-            return Err(ProfileError::InvalidText("Username"));
         }
         // Folder awal diketik ke shell, jadi baris baru di dalamnya akan menjalankan perintah lain.
         let directory = self.initial_directory.as_deref().unwrap_or_default();
@@ -198,6 +211,18 @@ impl HostProfile {
         }
         Ok(self)
     }
+}
+
+fn spaced(text: &str) -> bool {
+    text.contains(|c: char| c.is_whitespace() || c.is_control())
+}
+
+fn checked_username(username: &str) -> Result<String, ProfileError> {
+    let username = required(username, "Username")?;
+    if spaced(&username) {
+        return Err(ProfileError::InvalidText("Username"));
+    }
+    Ok(username)
 }
 
 fn required(text: &str, field: &'static str) -> Result<String, ProfileError> {
@@ -249,6 +274,12 @@ pub struct Profiles {
     groups: BTreeSet<String>,
     #[serde(default, deserialize_with = "or_default")]
     profiles: Vec<HostProfile>,
+    #[serde(
+        default,
+        deserialize_with = "or_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    users: Vec<UserProfile>,
     #[serde(default, deserialize_with = "or_default")]
     favorites: Vec<Uuid>,
     #[serde(default, deserialize_with = "or_default")]
@@ -268,6 +299,7 @@ impl Default for Profiles {
             version: VERSION,
             groups: BTreeSet::new(),
             profiles: Vec::new(),
+            users: Vec::new(),
             favorites: Vec::new(),
             recent: Vec::new(),
             group_order: Vec::new(),
@@ -344,7 +376,7 @@ pub struct SkippedHost {
 
 impl Profiles {
     fn parse(bytes: &[u8]) -> Result<Self, ProfileError> {
-        let profiles: Self = serde_json::from_slice(bytes)
+        let mut profiles: Self = serde_json::from_slice(bytes)
             .map_err(|error| ProfileError::Corrupt(error.to_string()))?;
         if profiles.version > VERSION {
             return Err(ProfileError::NewerVersion);
@@ -353,7 +385,56 @@ impl Profiles {
         if !profiles.profiles.iter().all(|p| ids.insert(p.id)) {
             return Err(ProfileError::Corrupt("ada id yang sama".to_owned()));
         }
+        profiles.sync_users();
         Ok(profiles)
+    }
+
+    /// Urut nama.
+    pub fn users(&self) -> Vec<UserProfile> {
+        let mut users = self.users.clone();
+        users.sort_by_key(|user| user.name.to_lowercase());
+        users
+    }
+
+    pub fn find_user(&self, id: Uuid) -> Option<&UserProfile> {
+        self.users.iter().find(|user| user.id == id)
+    }
+
+    /// Menyalin username profil user ke host yang memakainya, dan melepas host dari profil user yang sudah tidak ada.
+    fn sync_users(&mut self) {
+        for host in &mut self.profiles {
+            let Some(id) = host.user_id else { continue };
+            match self.users.iter().find(|user| user.id == id) {
+                Some(user) => host.username.clone_from(&user.username),
+                None => host.user_id = None,
+            }
+        }
+    }
+
+    /// Menambah, atau mengganti yang id-nya sama beserta username semua host yang memakainya.
+    pub fn save_user(&mut self, user: UserProfile) -> Result<(), ProfileError> {
+        let user = UserProfile {
+            id: user.id,
+            name: required(&user.name, "Nama")?,
+            username: checked_username(&user.username)?,
+        };
+        let name = user.name.to_lowercase();
+        let mut others = self.users.iter().filter(|other| other.id != user.id);
+        if others.any(|other| other.name.to_lowercase() == name) {
+            return Err(ProfileError::UserExists);
+        }
+        match self.users.iter_mut().find(|other| other.id == user.id) {
+            Some(existing) => *existing = user,
+            None => self.users.push(user),
+        }
+        self.sync_users();
+        Ok(())
+    }
+
+    /// Host yang memakainya tetap ada dengan username yang sama, tetapi password-nya ditanyakan lagi saat menyambung.
+    pub fn delete_user(&mut self, id: Uuid) {
+        self.users.retain(|user| user.id != id);
+        self.sync_users();
     }
 
     pub fn find(&self, id: Uuid) -> Option<&HostProfile> {
@@ -450,7 +531,11 @@ impl Profiles {
     }
 
     /// Menambah, atau mengganti yang id-nya sama.
-    pub fn save(&mut self, profile: HostProfile) -> Result<(), ProfileError> {
+    pub fn save(&mut self, mut profile: HostProfile) -> Result<(), ProfileError> {
+        if let Some(user) = profile.user_id {
+            let user = self.find_user(user).ok_or(ProfileError::UserNotFound)?;
+            profile.username.clone_from(&user.username);
+        }
         let mut profile = profile.normalized()?;
         let id = profile.id;
         let mut changed = self.clone();
@@ -682,10 +767,10 @@ impl Profiles {
         /// `snippets` selalu `null`: versi ini belum punya snippet.
         #[derive(Serialize)]
         #[serde(rename_all = "camelCase")]
-        struct ExportFile<'a> {
+        struct ExportFile {
             version: u32,
             folders: Vec<String>,
-            profiles: Vec<&'a HostProfile>,
+            profiles: Vec<HostProfile>,
             favorites: Vec<Uuid>,
             profile_order: Vec<Uuid>,
             snippets: Option<()>,
@@ -696,6 +781,11 @@ impl Profiles {
             .iter()
             .filter(|id| chosen.insert(**id))
             .filter_map(|id| self.find(*id))
+            // Profil user hanya ada di komputer ini; username-nya sudah ikut di host.
+            .map(|host| HostProfile {
+                user_id: None,
+                ..host.clone()
+            })
             .collect();
         if profiles.is_empty() {
             return Err(ProfileError::NothingToExport);
@@ -719,7 +809,9 @@ impl Profiles {
 
     fn merge(&mut self, source: Self) -> ImportReport {
         let mut report = ImportReport::default();
-        for profile in source.profiles {
+        for mut profile in source.profiles {
+            // Profil user tidak ikut diimpor. File dari orang lain juga tidak boleh menunjuk password yang ada di sini.
+            profile.user_id = None;
             if self.find(profile.id).is_some() {
                 report.existing += 1;
                 continue;
@@ -826,6 +918,7 @@ impl ProfileStore {
             .filter(|profile| profiles.find(profile.id).is_none());
         let added: Vec<_> = added.cloned().collect();
         profiles.profiles.extend(added);
+        profiles.sync_users();
         Ok(profiles)
     }
 
@@ -915,6 +1008,94 @@ mod tests {
         assert_eq!(route[1].name, "bastion");
         assert!(route[0].needs_guard());
         assert_eq!(route[0].other["autoSudo"], true);
+    }
+
+    fn with_user(username: &str) -> Profiles {
+        let mut profiles = with(vec![profile(1, "web", ""), profile(2, "db", "")]);
+        save_user(&mut profiles, 7, "Deploy", username).unwrap();
+        for number in [1, 2] {
+            let mut host = profiles.get(id(number)).unwrap().clone();
+            host.user_id = Some(id(7));
+            host.username = String::new();
+            profiles.save(host).unwrap();
+        }
+        profiles
+    }
+
+    fn save_user(
+        profiles: &mut Profiles,
+        number: u128,
+        name: &str,
+        username: &str,
+    ) -> Result<(), ProfileError> {
+        let user = UserProfile {
+            id: id(number),
+            name: name.to_owned(),
+            username: username.to_owned(),
+        };
+        profiles.save_user(user)
+    }
+
+    #[test]
+    fn username_host_mengikuti_profil_user() {
+        let mut profiles = with_user("deploy");
+        assert_eq!(profiles.get(id(1)).unwrap().username, "deploy");
+
+        save_user(&mut profiles, 7, "Deploy", "deploy2").unwrap();
+
+        for number in [1, 2] {
+            assert_eq!(profiles.get(id(number)).unwrap().username, "deploy2");
+        }
+        let bytes = serde_json::to_vec(&profiles).unwrap();
+        assert_eq!(Profiles::parse(&bytes).unwrap(), profiles);
+    }
+
+    #[test]
+    fn profil_user_yang_dihapus_melepas_host_tanpa_mengubah_username() {
+        let mut profiles = with_user("deploy");
+
+        profiles.delete_user(id(7));
+
+        let host = profiles.get(id(1)).unwrap();
+        assert_eq!((host.user_id, host.username.as_str()), (None, "deploy"));
+        assert!(profiles.users().is_empty());
+        let mut host = host.clone();
+        host.user_id = Some(id(7));
+        assert!(matches!(
+            profiles.save(host),
+            Err(ProfileError::UserNotFound)
+        ));
+    }
+
+    #[test]
+    fn profil_user_diperiksa_sebelum_disimpan() {
+        let mut profiles = with_user("deploy");
+        let before = profiles.clone();
+
+        assert!(matches!(
+            save_user(&mut profiles, 8, " deploy ", "lain"),
+            Err(ProfileError::UserExists)
+        ));
+        assert!(save_user(&mut profiles, 8, "", "lain").is_err());
+        assert!(save_user(&mut profiles, 8, "Lain", "a b").is_err());
+        assert_eq!(profiles, before);
+    }
+
+    #[test]
+    fn profil_user_tidak_ikut_ekspor_dan_impor() {
+        let profiles = with_user("deploy");
+
+        let exported = profiles.export(&[id(1)]).unwrap();
+        assert!(!String::from_utf8(exported).unwrap().contains("userId"));
+
+        // File yang sengaja menunjuk profil user di komputer ini.
+        let mut target = with(Vec::new());
+        save_user(&mut target, 7, "Deploy", "deploy").unwrap();
+        target
+            .import_file(&serde_json::to_vec(&profiles).unwrap())
+            .unwrap();
+        assert_eq!(target.get(id(1)).unwrap().user_id, None);
+        assert_eq!(target.users().len(), 1);
     }
 
     #[test]

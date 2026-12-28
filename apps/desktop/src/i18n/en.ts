@@ -367,7 +367,7 @@ export const en: Messages = {
   quick: {
     title: "Quick connect",
     connect: "Connect",
-    note: "This profile is not saved and is gone once its tab closes. The password is asked when connecting and never goes into the vault. Host keys are still remembered.",
+    note: "This host is not saved and is gone once its tab closes. Without a user profile, the password is asked when connecting and never goes into the vault. Host keys are still remembered.",
   },
 
   secrets: {
@@ -691,6 +691,7 @@ export const en: Messages = {
     recent: "Last used",
     groups: "Folders",
     manageGroups: "Manage folders…",
+    manageUsers: "Manage users…",
     list: "Host list",
     columnName: "Name",
     columnAddress: "Address",
@@ -902,6 +903,28 @@ export const en: Messages = {
           ? `Delete category ${name}?`
           : `Delete category ${name}? ${plural(count, "snippet")} inside will become uncategorized.`,
     },
+  },
+
+  users: {
+    title: "Manage users",
+    subtitle: "Usernames and passwords that several hosts can share. Changes here apply to all of those hosts.",
+    empty: "No user profiles yet.",
+    newTitle: "New user profile",
+    editTitle: "Edit user profile",
+    nameHint: "e.g. Production deploy",
+    deleteTitle: (name) => `Delete user profile ${name}`,
+    deleteBody: (hosts) =>
+      hosts === 0
+        ? "This user profile and its passwords in the vault are deleted."
+        : `This user profile and its passwords in the vault are deleted. ${plural(hosts, "host")} using it will keep the same username, but the password is asked when connecting.`,
+    profile: "User profile",
+    none: "Enter manually",
+    manage: "Manage…",
+    manageTip: "Add or change user profiles",
+    hint: (ftp) =>
+      ftp
+        ? "The username and password come from this user profile."
+        : "The username, login password and sudo password come from this user profile.",
   },
 
   groups: {

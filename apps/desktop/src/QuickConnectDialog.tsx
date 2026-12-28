@@ -2,22 +2,24 @@ import { useEffect, useRef, useState } from "react";
 import { ConnectionFields } from "./ConnectionFields";
 import { closeOnEscape } from "./dialogs";
 import { printable } from "./files";
-import { address, EMPTY_HOST, jumpHostsFrom } from "./hosts";
+import { address, EMPTY_HOST, jumpHostsFrom, withUser } from "./hosts";
 import { useMessages } from "./i18n";
-import { type Host, type HostInput, quickConnect } from "./ipc";
+import { type Host, type HostInput, quickConnect, type UserProfile } from "./ipc";
 
 interface Props {
   /** Host tersimpan, untuk pilihan jump host. */
   hosts: readonly Host[];
+  users: readonly UserProfile[];
+  onManageUsers: () => void;
   onConnect: (host: Host) => void;
   onClose: () => void;
 }
 
 /**
- * Menyambung tanpa menyimpan profil. Password ditanyakan Rust lewat dialog native saat menyambung, dan profilnya hilang
- * saat tab terakhirnya ditutup. Host key tetap diingat (ADR 0020).
+ * Menyambung tanpa menyimpan profil. Password dari profil user yang dipilih, atau ditanyakan Rust lewat dialog native
+ * saat menyambung. Profil host-nya hilang saat tab terakhirnya ditutup. Host key tetap diingat (ADR 0020).
  */
-export function QuickConnectDialog({ hosts, onConnect, onClose }: Props) {
+export function QuickConnectDialog({ hosts, users, onManageUsers, onConnect, onClose }: Props) {
   const t = useMessages();
   const dialog = useRef<HTMLDialogElement>(null);
   const [value, setValue] = useState<HostInput>(EMPTY_HOST);
@@ -47,7 +49,11 @@ export function QuickConnectDialog({ hosts, onConnect, onClose }: Props) {
           if (busy) {
             return;
           }
-          const input = { ...value, port: Number(port), initialDirectory: value.initialDirectory || null };
+          const input = {
+            ...withUser(value, users),
+            port: Number(port),
+            initialDirectory: value.initialDirectory || null,
+          };
           setBusy(true);
           setError(null);
           quickConnect({ ...input, name: address(input) }).then(
@@ -72,6 +78,8 @@ export function QuickConnectDialog({ hosts, onConnect, onClose }: Props) {
             onChange={set}
             onPort={setPort}
             jumpHosts={jumpHostsFrom(hosts)}
+            users={users}
+            onManageUsers={onManageUsers}
             autoFocus
           />
           <label className="wide">

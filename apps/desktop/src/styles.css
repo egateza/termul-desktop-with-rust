@@ -1107,6 +1107,10 @@ li:hover .host-edit,
   margin: 8px;
 }
 
+.manager nav .manage-groups + .manage-groups {
+  margin-top: 0;
+}
+
 .manager nav h2,
 .detail-content h3 {
   margin: 14px 0 6px;
@@ -1415,6 +1419,17 @@ li:hover .host-edit,
   display: grid;
   grid-template-columns: minmax(0, 1fr) 92px;
   gap: var(--gap);
+}
+
+.user-pick {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+}
+
+.form-grid p {
+  margin: 0;
 }
 
 .host-port .wide {
@@ -1926,6 +1941,11 @@ li:hover .host-edit,
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.groups .user-form {
+  display: block;
+  margin-top: 12px;
 }
 
 .groups li {

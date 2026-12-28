@@ -1,6 +1,7 @@
 import { isFtp, PROTOCOLS, portFor } from "./hosts";
 import { useMessages } from "./i18n";
-import type { Host, HostInput } from "./ipc";
+import { Icon } from "./icons";
+import type { Host, HostInput, UserProfile } from "./ipc";
 
 interface Props {
   value: HostInput;
@@ -10,15 +11,18 @@ interface Props {
   onPort: (port: string) => void;
   /** Host SSH yang boleh jadi jump host. */
   jumpHosts: readonly Host[];
+  users: readonly UserProfile[];
+  onManageUsers: () => void;
   autoFocus?: boolean;
 }
 
 type TextField = "host" | "username" | "privateKeyPath";
 
 /** Alamat, login, protokol, jump host, dan cara login. Dipakai form host dan Quick connect. */
-export function ConnectionFields({ value, port, onChange, onPort, jumpHosts, autoFocus = false }: Props) {
+export function ConnectionFields({ value, port, onChange, onPort, jumpHosts, users, onManageUsers, autoFocus = false }: Props) {
   const t = useMessages();
   const ftp = isFtp(value);
+  const user = users.find(({ id }) => id === value.userId);
   const text = (name: TextField, label: string, hint?: string) => (
     <label className="wide">
       {label}
@@ -54,7 +58,29 @@ export function ConnectionFields({ value, port, onChange, onPort, jumpHosts, aut
           />
         </label>
       </div>
-      {text("username", t.form.username)}
+      <div className="wide user-pick">
+        <label>
+          {t.users.profile}
+          <select
+            className="field"
+            name="userId"
+            value={user?.id ?? ""}
+            onChange={(event) => onChange({ userId: event.target.value || null })}
+          >
+            <option value="">{t.users.none}</option>
+            {users.map(({ id, name, username }) => (
+              <option key={id} value={id}>
+                {name} ({username})
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="button" className="button" data-tip={t.users.manageTip} onClick={onManageUsers}>
+          <Icon name="user" />
+          {t.users.manage}
+        </button>
+      </div>
+      {user ? <p className="wide muted">{t.users.hint(ftp)}</p> : text("username", t.form.username)}
       <label className="wide">
         {t.form.protocol}
         <select
