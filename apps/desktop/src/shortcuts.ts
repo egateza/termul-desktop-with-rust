@@ -57,7 +57,8 @@ export const DEFAULT_SHORTCUTS: Record<Action, string> = {
 export const CLOSE_WINDOW = "Alt+F4";
 
 /** Ctrl+1 sampai Ctrl+9: langsung ke tab ke-N, seperti versi Java. */
-const TAB_NUMBERS = Array.from({ length: 9 }, (_, index) => `Ctrl+${index + 1}`);
+/** Shortcut ke tab ke-1 sampai ke-9. */
+export const TAB_NUMBERS = Array.from({ length: 9 }, (_, index) => `Ctrl+${index + 1}`);
 
 /** Nomor tab untuk kombinasi ini (1 sampai 9), atau `null` kalau bukan shortcut pindah tab. */
 export function tabNumberOf(combo: string | null): number | null {

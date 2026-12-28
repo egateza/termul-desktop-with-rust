@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { cycledTab, dragLayout, insertionIndex, movedTab, numberedTab, toggledTab } from "./tabs";
+import { cycledTab, dragLayout, fittedTabs, fullInsertion, insertionIndex, movedTab, numberedTab, toggledTab } from "./tabs";
 
 it("panel file dibuka dan ditutup per tab, tanpa mengubah tab lain", () => {
   expect(toggledTab([], 3)).toEqual([3]);
@@ -72,4 +72,35 @@ it("tab yang diseret berhenti di ujung barisan dan tetap bisa mencapainya", () =
   expect(dragLayout(bounds, 0, 999)).toEqual({ insertion: 2, shifts: [104, -204] });
   expect(dragLayout(bounds, 1, -999)).toEqual({ insertion: 0, shifts: [104, -204] });
   expect(dragLayout(bounds.slice(0, 1), 0, 50)).toEqual({ insertion: 0, shifts: [0] });
+});
+
+it("semua tab tampil selama muat, tanpa menyisakan tempat untuk tombol kumpulan", () => {
+  expect(fittedTabs([100, 100, 100], 4, 308, 60, 0)).toEqual([0, 1, 2]);
+  expect(fittedTabs([], 4, 308, 60, -1)).toEqual([]);
+});
+
+it("tab yang tidak muat dikumpulkan, dan tab aktif selalu tampil", () => {
+  const widths = [100, 100, 100, 100, 100];
+  expect(fittedTabs(widths, 4, 400, 60, 0)).toEqual([0, 1, 2]);
+  expect(fittedTabs(widths, 4, 400, 60, 4)).toEqual([0, 1, 4]);
+  // Tab aktif yang lebih lebar menggantikan lebih dari satu tab.
+  expect(fittedTabs([100, 100, 100, 200], 4, 400, 60, 3)).toEqual([0, 3]);
+});
+
+it("bilah yang sangat sempit tetap menampilkan satu tab", () => {
+  expect(fittedTabs([100, 100, 100], 4, 50, 60, 0)).toEqual([0]);
+  expect(fittedTabs([100, 100, 100], 4, 50, 60, 2)).toEqual([2]);
+});
+
+it("tab yang diseret pindah ke sebelah tab yang dilewatinya, walaupun ada tab yang terkumpul", () => {
+  const ids = [1, 2, 3, 4, 5, 6];
+  // Tab 6 aktif, jadi tampil di ujung; 3, 4, dan 5 terkumpul.
+  const shown = [1, 2, 6];
+  expect(fullInsertion(ids, shown, 1, 2)).toBe(2);
+  expect(fullInsertion(ids, shown, 6, 0)).toBe(0);
+  expect(fullInsertion(ids, shown, 6, 1)).toBe(1);
+  expect(fullInsertion(ids, shown, 1, 3)).toBe(6);
+  // Dilepas di tempatnya sendiri.
+  expect(fullInsertion(ids, shown, 2, 1)).toBeNull();
+  expect(fullInsertion(ids, shown, 2, 2)).toBeNull();
 });

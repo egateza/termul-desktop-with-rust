@@ -93,9 +93,10 @@ export function Menu({ label, groups, at, titles = [], empty, note, onClose }: P
         .map(({ items, index }) => (
           <div key={index} role="group" aria-label={titles[index]}>
             {titles[index] && <p className="menu-title muted">{titles[index]}</p>}
-            {items.map(({ icon, label: text, keys, danger, checked, image, run }) => (
+            {items.map(({ icon, label: text, keys, danger, checked, image, run }, position) => (
+              // Nomor, bukan teks: dua tab ke host yang sama bernama sama.
               <button
-                key={text}
+                key={position}
                 type="button"
                 role={checked === undefined ? "menuitem" : "menuitemcheckbox"}
                 aria-checked={checked}
