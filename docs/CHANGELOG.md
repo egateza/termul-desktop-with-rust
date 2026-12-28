@@ -8,6 +8,10 @@ Perubahan yang termasuk plan dicatat di [PLAN.md](PLAN.md).
   user lalu dipilih di form host dan Quick connect. Mengubahnya berlaku untuk semua host yang memakainya. Password
   root dan passphrase key tetap diisi per host. `HostSecrets` kini menerima id dan jenis password, supaya dipakai
   bersama oleh form host dan profil user.
+- **Tab dan Enter di dialog native Windows** (laporan user). Tab memindah fokus antar tombol, tetapi Enter tetap menekan
+  tombol default: Tab ke "Ya" lalu Enter menjawab "Tidak", dan di dialog password, Tab ke "Batal" lalu Enter mengirim
+  password. Kini Enter menekan tombol yang sedang difokus. Fokus awal dan jawaban bawaan pertanyaan berisiko tetap
+  "Tidak".
 
 ## 2026-12-16
 
