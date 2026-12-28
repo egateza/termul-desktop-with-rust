@@ -680,6 +680,39 @@ button:not(.button):active:not(:disabled) {
   background: var(--accent);
 }
 
+/* Tab sedang diseret (tabDrag.ts): tab lain bergeser memberi tempat, yang diseret tampil di atasnya. */
+.tab-strip[data-sorting] .tab:not([data-dragging]) {
+  transition: left 160ms ease-out;
+}
+
+.tab[data-dragging] {
+  z-index: 1;
+}
+
+/* Gaya tanpa latar diberi latar, supaya teks tab di bawahnya tidak tembus. */
+:root:is([data-tabs="underline"], [data-tabs="underlined"], [data-tabs="indicator"]) .tab[data-dragging] {
+  background: var(--background);
+}
+
+/* z-index membuat bayangan latar strip milik tab aktif menutupi tab lain, jadi selama diseret strip-nya yang berlatar. */
+:root[data-tabs="browser"] .tab-strip:has(.tab[data-dragging]) {
+  background: var(--chrome);
+}
+
+:root[data-tabs="browser"] .tab[data-dragging] {
+  background: linear-gradient(var(--terminal-fill), var(--terminal-fill)), var(--background);
+}
+
+:root[data-tabs="browser"] .tab[data-dragging] > button:first-child::before {
+  box-shadow: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-strip[data-sorting] .tab:not([data-dragging]) {
+    transition: none;
+  }
+}
+
 /* Footer */
 
 footer {

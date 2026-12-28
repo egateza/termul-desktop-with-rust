@@ -56,7 +56,8 @@ import { SettingsDialog } from "./SettingsDialog";
 import { useTerminalImage } from "./terminalImage";
 import { ShortcutsContext, withKey } from "./ShortcutsContext";
 import { actionFor, CLOSE_WINDOW, comboOf, isGlobal, resolveShortcuts, tabNumberOf, zoomed } from "./shortcuts";
-import { cycledTab, numberedTab, toggledTab } from "./tabs";
+import { startTabDrag } from "./tabDrag";
+import { cycledTab, movedTab, numberedTab, toggledTab } from "./tabs";
 import { QuickConnectDialog } from "./QuickConnectDialog";
 import { UserDialog } from "./UserDialog";
 import { SnippetManager } from "./SnippetManager";
@@ -113,7 +114,7 @@ export function App() {
   const [list, setList] = useState(NO_HOSTS);
   /** `null` = pengelola host tertutup. */
   const [manager, setManager] = useState<{ start: FormTarget | null } | null>(null);
-  const [tabs, setTabs] = useState<Tab[]>([]);
+  const [tabs, setTabs] = useState<readonly Tab[]>([]);
   /** Shell yang terpasang, dideteksi sekali saat aplikasi dibuka. */
   const [shells, setShells] = useState<ShellChoice[]>([]);
   const [active, setActive] = useState(0);
@@ -367,6 +368,8 @@ export function App() {
   const current = tabs.map((tab): Tab =>
     tab.kind === "ssh" ? { ...tab, host: hosts.get(tab.host.id) ?? tab.host } : tab,
   );
+  // Urut waktu dibuka, bukan urut tab: memindah elemen terminal membuatnya kehilangan fokus dan posisi gulir.
+  const panels = [...current].sort((a, b) => a.id - b.id);
   /** Panel file tab lain yang tersambung dan sudah membuka folder, urut posisi tab. */
   const copyTargets = (from: number): CopyTarget[] =>
     current.flatMap((tab) => {
@@ -652,7 +655,16 @@ export function App() {
                         requestAnimationFrame(() => setTabMenu(at));
                       }}
                     >
-                      <button type="button" onClick={() => setActive(tab.id)}>
+                      <button
+                        type="button"
+                        onPointerDown={(event) =>
+                          startTabDrag(event, {
+                            start: () => setActive(tab.id),
+                            drop: (insertion) => setTabs((existing) => movedTab(existing, tab.id, insertion)),
+                          })
+                        }
+                        onClick={() => setActive(tab.id)}
+                      >
                         {tab.kind === "ssh" ? (
                           <>
                             <HostIcon host={tab.host} icon={tab.filesOnly ? "sftp" : undefined} />
@@ -744,7 +756,7 @@ export function App() {
                       </p>
                     </>
                   )}
-                  {current.map((tab) => (
+                  {panels.map((tab) => (
                     <TerminalView
                       key={tab.id}
                       session={tab.session}
@@ -783,7 +795,7 @@ export function App() {
                     {appToasts}
                   </ToastHost>
                 </main>
-                {current.map((tab) =>
+                {panels.map((tab) =>
                   tab.kind === "ssh" && (
                   <FilePanel
                     key={tab.id}
