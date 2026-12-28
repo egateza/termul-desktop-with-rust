@@ -1,7 +1,8 @@
-import { type MouseEvent, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMessages } from "./i18n";
 import { Icon } from "./icons";
 import type { InjectChoice, InjectKind, PromptKind } from "./ipc";
+import { keepFocus } from "./keepFocus";
 import { Menu, type MenuItem } from "./Menu";
 import { useShortcut, withKey } from "./ShortcutsContext";
 
@@ -14,9 +15,6 @@ interface Props {
   /** Menu pilihannya ditutup, jadi fokus kembali ke terminal. */
   onClose: () => void;
 }
-
-/** Fokus tetap di terminal, supaya user bisa langsung mengetik. */
-const keepFocus = (event: MouseEvent) => event.preventDefault();
 
 /**
  * Tombol mengambang saat server meminta password sudo atau root. Klik sama dengan menekan hotkey-nya; panah di sebelahnya

@@ -46,6 +46,7 @@ import {
   windowReady,
   type UserProfile,
 } from "./ipc";
+import { keepFocus } from "./keepFocus";
 import { LogPanel } from "./LogPanel";
 import { Menu } from "./Menu";
 import { addNotice, type Notice } from "./notices";
@@ -657,6 +658,7 @@ export function App() {
                     >
                       <button
                         type="button"
+                        onMouseDown={keepFocus}
                         onPointerDown={(event) =>
                           startTabDrag(event, {
                             start: () => setActive(tab.id),

@@ -10,6 +10,7 @@ import { useMessages } from "./i18n";
 import { Icon } from "./icons";
 import { InjectButton } from "./InjectButton";
 import { clipboardText, type InjectKind, nativeDialogOpen, type PromptKind, type SessionNotice, type Settings, type TabState, type TerminalSession } from "./ipc";
+import { keepFocus } from "./keepFocus";
 import { PasteDialog } from "./PasteDialog";
 import { passwordPrompt } from "./passwordPrompt";
 import { delayBefore } from "./reconnect";
@@ -667,7 +668,7 @@ export function TerminalView(props: Props) {
           role="alertdialog"
           aria-label={t.terminal.lockTitle}
           // Fokus tetap di terminal, supaya Enter sampai ke handler tombolnya.
-          onMouseDown={(event) => event.preventDefault()}
+          onMouseDown={keepFocus}
         >
           <div className="sensitive-lock-card">
             <strong>{t.terminal.lockTitle}</strong>
